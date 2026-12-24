@@ -28,4 +28,19 @@ describe('provider model discovery', () => {
     expect(models).toEqual([expect.objectContaining({ id: 'openai/codex-live-test', openAiAuthMode: 'chatgpt', efforts: ['high'] }), expect.objectContaining({ id: 'openai/older-test' })]);
     expect(discoveredCodexModel('openai/codex-live-test')).toBe(true);
   });
+
+  it('does not replace a newer catalog when an earlier discovery finishes late', async () => {
+    let finishEarlier!: (response: Response) => void;
+    const earlier = new Promise<Response>(resolve => { finishEarlier = resolve; });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockReturnValueOnce(earlier)
+      .mockResolvedValueOnce(Response.json({ models: [{ slug: 'current-model', visibility: 'list' }] })));
+    const provider = getLlmProvider('openai')!;
+    const delayed = discoverProviderModels(provider, '', { accountId: 'earlier-account', accessToken: 'stub' });
+    await discoverProviderModels(provider, '', { accountId: 'current-account', accessToken: 'stub' });
+    finishEarlier(Response.json({ models: [{ slug: 'earlier-model', visibility: 'list' }] }));
+    await delayed;
+    expect(discoveredCodexModel('openai/current-model')).toBe(true);
+    expect(discoveredCodexModel('openai/earlier-model')).toBe(false);
+  });
 });
