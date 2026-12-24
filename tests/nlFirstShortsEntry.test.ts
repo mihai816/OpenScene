@@ -240,6 +240,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     getAssetPlaybackUrl: ReturnType<typeof vi.fn>;
     getTitleFontData: ReturnType<typeof vi.fn>;
     getProviderCredentialStatus: ReturnType<typeof vi.fn>;
+    providerAccounts: ReturnType<typeof vi.fn>;
     providerModels: ReturnType<typeof vi.fn>;
     getChatGptOAuthStatus: ReturnType<typeof vi.fn>;
     agentChatHistoryList: ReturnType<typeof vi.fn>;
@@ -444,6 +445,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       getAssetPlaybackUrl: vi.fn(async () => fail('media stub')),
       getTitleFontData: vi.fn(async () => fail('font stub')),
       getProviderCredentialStatus: vi.fn(async () => ok({ [availableProvider.credentialKey!]: true })),
+      providerAccounts: vi.fn(async () => ok([{ id: 'api-account', label: 'API key', active: true }])),
       providerModels: vi.fn(async () => ok([availableModel])),
       getChatGptOAuthStatus: vi.fn(async () => ok({ kind: 'disconnected' })),
       agentChatHistoryList: vi.fn(async () => ok(historyEntries)),

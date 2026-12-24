@@ -1,12 +1,35 @@
 import { describe, expect, it } from 'vitest';
 
 import { agentModelGroupStatus, buildAgentModelGroups } from '../src/renderer/src/agentModelPickerModel';
+import { aiDomainModelSelectionKey, getDomainModel, resolveAiDomainModelPreference, type AiDomainModelConfig } from '../src/shared/aiDomainModels';
 
 const LOCAL_MODEL_ID = 'qwen2.5-coder';
 const CODEX_MODEL_ID = 'openai/gpt-5.3-codex-spark';
 const allVisible = (): boolean => true;
 
 describe('Edit Agent model picker groups', () => {
+  it('distinguishes overlapping billing routes and matches a saved choice only to its connection', () => {
+    const model = getDomainModel('edit-agent', CODEX_MODEL_ID)!;
+    const api: AiDomainModelConfig = { ...model, connection: { route: 'api-key', id: 'api-a', allowsLegacySelection: true } };
+    const chatgpt: AiDomainModelConfig = {
+      ...model, openAiAuthMode: 'chatgpt',
+      connection: { route: 'codex-device', id: 'chatgpt-a', allowsLegacySelection: true }
+    };
+    const otherAccount: AiDomainModelConfig = { ...chatgpt, connection: { ...chatgpt.connection!, id: 'chatgpt-b' } };
+    const preference = aiDomainModelSelectionKey(chatgpt);
+    const groups = buildAgentModelGroups({
+      activeModelId: preference, credentialStatus: { openaiApiKey: true }, chatGptConnected: true, models: [api, chatgpt]
+    });
+
+    expect(groups[0]?.models).toEqual([api, chatgpt]);
+    expect(groups[0]?.models.map(aiDomainModelSelectionKey)).toEqual([aiDomainModelSelectionKey(api), preference]);
+    expect(resolveAiDomainModelPreference([api, chatgpt], preference)).toBe(chatgpt);
+    expect(resolveAiDomainModelPreference([api, otherAccount], preference)).toBeUndefined();
+    expect(resolveAiDomainModelPreference([api], CODEX_MODEL_ID)).toBeUndefined();
+    expect(resolveAiDomainModelPreference([chatgpt], CODEX_MODEL_ID)).toBeUndefined();
+    expect(resolveAiDomainModelPreference([api, chatgpt], 'openai-codex/gpt-5.3-codex-spark')).toBe(chatgpt);
+  });
+
   it('shows no model when no provider is connected', () => {
     expect(buildAgentModelGroups({ activeModelId: '', credentialStatus: {}, chatGptConnected: false, isModelVisible: allVisible })).toEqual([]);
   });
