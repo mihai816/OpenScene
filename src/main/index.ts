@@ -698,7 +698,7 @@ async function installIpcHandlers(): Promise<void> {
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });
-  const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle);
+  const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle, mcpServerInstance);
   activeAgentChatSessions = agentChatSessions;
   registerLocalChatRuntimeSetup(ipcMain, event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
     && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame);

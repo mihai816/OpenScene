@@ -64,6 +64,34 @@ it('drains the conversation queue in order and lets a follow-up interrupt an act
  } finally { act(() => root.unmount()); }
 });
 
+it('keeps proposal-only mode on a queued CLI turn without saving dirty edits', async () => {
+ const prepare = vi.fn(async () => true);
+ const response = { ok: true, value: { messages: [], pendingApproval: null, status: 'idle' } } as const;
+ let release!: () => void;
+ const send = vi.fn(async (_input: unknown) => response)
+  .mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(response); }));
+ Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send } });
+ let controller!: ReturnType<typeof useAgentChat>;
+ function Probe() { controller = useAgentChat(); return null; }
+ const root = createRoot(document.createElement('div'));
+ try {
+  await act(async () => root.render(createElement(AgentChatProvider, {
+   activeProject: { projectId: 'queue-proposal', name: 'Queue proposal', assetCount: 1, trackCount: 1 },
+   hasUnsavedTimeline: true, prepareProject: prepare
+  }, createElement(Probe))));
+  await act(async () => controller.setLocalChatRuntime('codex'));
+  await act(async () => { void controller.sendMessage('Inspect the footage'); });
+  await act(async () => controller.setInteractionMode('proposal-only'));
+  await act(async () => controller.sendMessage('Trim this to 15 seconds'));
+  expect(controller.interactionMode).toBe('project-tools');
+  await act(async () => release());
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(send.mock.calls[1]?.[0]).toMatchObject({
+   text: 'Trim this to 15 seconds', interactionMode: 'proposal-only', modelId: 'local-cli:codex', hasUnsavedTimeline: true
+  });
+ } finally { await act(async () => root.unmount()); }
+});
+
 it.each(['before', 'during'])('rejects an approval when the project changes %s preparation', async (when) => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  const proposal = {toolCallId:"call-A", toolName:"editProject", args:{projectId:"A", operations:[]}};

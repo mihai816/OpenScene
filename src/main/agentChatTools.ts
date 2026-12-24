@@ -17,6 +17,7 @@ import {
 } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
+import type { AgentChatInteractionMode } from '../shared/agentChat';
 
 /**
  * The tools that read and change nothing.
@@ -52,6 +53,17 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   GOOGLE_FLOW_STATUS_TOOL,
   'getSpeechGenerationOptions'
 ]);
+
+export function toolsForAgentInteractionMode<T extends { readonly name: string }>(
+  tools: readonly T[], mode: AgentChatInteractionMode
+): readonly T[] {
+  return mode === 'proposal-only' ? tools.filter(tool => isAgentProposalTool(tool.name)) : tools;
+}
+
+export function isAgentProposalTool(name: string): boolean {
+  // These read-only tools query external provider account data.
+  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions';
+}
 
 /**
  * Everything the agent can call that is not on that list.

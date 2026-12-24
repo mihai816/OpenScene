@@ -16,13 +16,14 @@ import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { Annotation, END, MemorySaver, START, StateGraph, interrupt } from '@langchain/langgraph';
 import { FFMPEG_EDITING_WORKFLOW } from '../shared/ffmpegEditingWorkflow';
 import { AGENT_SCOPE_POLICY } from '../shared/agentScope';
-import type { AgentToolCallProposal, AgentToolApprovalDecision } from '../shared/agentChat';
+import type { AgentChatInteractionMode, AgentToolCallProposal, AgentToolApprovalDecision } from '../shared/agentChat';
 import type { AgentChatToolActivity, AgentChatToolProgress } from '../shared/agentChat';
 import { parseEditAgentProjectContext, type EditAgentContextAsset, type EditAgentProjectContext } from '../shared/editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { getLlmModel } from '../shared/llmModels';
 import { discoveredOllamaModel } from './ollamaDiscovery';
 import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
+import { isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
@@ -185,7 +186,7 @@ export type AgentChatModelFactory = (config: {
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly ollamaBaseUrl: string | undefined;
-  readonly interactionMode?: 'project-tools';
+  readonly interactionMode?: AgentChatInteractionMode;
 }) => AgentChatModelHandle;
 
 const AgentChatState = Annotation.Root({
@@ -235,6 +236,12 @@ export interface BuildAgentChatGraphOptions {
 }
 
 const AUTO_APPROVABLE_EDITS = TIMELINE_APPROVAL_TOOL_NAMES;
+const PROPOSAL_ONLY_PROMPT =
+  'This is a proposal-only turn. The preceding editing instructions do not authorize any application, save, export, generation or job. ' +
+  'Inspect the saved project using the available read-only tools. If you have enough evidence and exact IDs, ' +
+  'show one exact createProjectEdit payload as a fenced openscene-edit-draft JSON block in your final answer. ' +
+  'Include projectId for the active saved project and either ranges or operations under the existing schema. ' +
+  'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied.';
 
 function failedToolDetail(content: string): string | null {
   try {
@@ -257,7 +264,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
   const builder = new StateGraph(AgentChatState)
     .addNode('agent', async (state, config) => {
       const progress = config.configurable?.agentChatProgress as AgentChatProgressSink | undefined;
-      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: 'project-tools' };
+      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: AgentChatInteractionMode };
       if (!configurable.modelId) {
         throw new Error('agentChatGraph: a modelId must be provided via config.configurable.');
       }
@@ -275,6 +282,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const messages = hasSystemPrompt
         ? [...state.messages]
         : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family)), ...state.messages];
+
+      if (configurable.interactionMode === 'proposal-only') {
+        messages[0] = new SystemMessage(`${String(messages[0]!.content)}\n\n${PROPOSAL_ONLY_PROMPT}`);
+      }
 
       if (state.consecutiveCommentary > 0) {
         messages[0] = new SystemMessage(String(messages[0]!.content) + '\n\nYour previous response was intermediate commentary, not a final answer. Continue the requested work with the next supported tool now, through its normal approval gate, or give a genuine final clarification/blocker/result. Do not stop at a promise. Use actual tool results and do not repeat completed work or retry denied or failed actions merely to continue.');
@@ -310,6 +321,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       return { messages: [response], consecutiveCommentary };
     })
     .addNode('checkApproval', async (state, config) => {
+      if (config.configurable?.interactionMode === 'proposal-only') return {};
       const last = state.messages[state.messages.length - 1];
       if (!last || !isAiLike(last) || !last.tool_calls || last.tool_calls.length === 0) {
         return {};
@@ -373,6 +385,11 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       for (const call of last.tool_calls) {
         if (!call.id) continue;
         const perCall = perCallApprovalToolNames.has(call.name);
+        if (config.configurable?.interactionMode === 'proposal-only' &&
+            (!toolsByName.has(call.name) || !isAgentProposalTool(call.name) || perCall || options.mutatingToolNames.has(call.name))) {
+          results.push(new ToolMessage({ content: 'This action is unavailable during proposal-only review.', tool_call_id: call.id, name: call.name }));
+          continue;
+        }
         if (perCall && (state.executedPerCallIds.includes(call.id) || executedPerCallIds.includes(call.id))) {
           results.push(new ToolMessage({ content: 'This tool call has already settled; do not replay it.', tool_call_id: call.id, name: call.name }));
           continue;

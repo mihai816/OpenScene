@@ -3,7 +3,8 @@ import { ollamaNativeModelId } from '../shared/ollamaModels';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
-import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, toolsForAgentInteractionMode, type LocalChatRuntime } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, type LocalChatRuntime } from '../shared/agentChat';
+import { toolsForAgentInteractionMode } from './agentChatTools';
 import { invokeLocalChat } from './localCliChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { DynamicStructuredTool } from '@langchain/core/tools';

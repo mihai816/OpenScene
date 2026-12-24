@@ -5,7 +5,7 @@ import { prepareProjectAssetImports, resolveImportedAssetAliases } from './proje
 import { getSavedProjectFamily } from './projectEditFamily';
 import { planAutoClipEdit } from '../shared/autoClipPlan';
 import { getMcpServerDefinition, McpResource, McpServer, McpTool } from '@theorvane/type-mcp';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
@@ -25,6 +25,7 @@ import {
   CLIP_MOTION_PRESETS,
   DEFAULT_CLIP_EFFECTS,
   type ClipEffects,
+  type LocalProjectSnapshot,
   type TimelineTrack
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
@@ -57,6 +58,31 @@ import {
 
 /** Clip length used only when an asset has no probed duration yet. */
 const FALLBACK_CLIP_DURATION_MS = 5_000;
+
+function projectEditRevision(source: LocalProjectSnapshot): string {
+  return createHash('sha256').update(JSON.stringify([source.id, source.updatedAt, source.timeline, source.assets])).digest('hex');
+}
+
+function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevision: string): void {
+  if (projectEditRevision(source) !== expectedRevision) {
+    throw new Error('The saved project changed. Create a fresh proposal before applying it.');
+  }
+}
+
+function applyProjectEditTimeline(
+  source: LocalProjectSnapshot,
+  edit: z.infer<typeof projectEditInput>,
+  operations: readonly Record<string, unknown>[]
+) {
+  if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
+  if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) {
+    throw new Error('An import alias conflicts with an existing asset.');
+  }
+  const result = applyEditorOperations(source.timeline, operations, source.assets);
+  if (!result.success) throw new Error(result.error);
+  return result.timeline;
+}
+
 /** Injectable frame extractor so tests never need a real FFmpeg runtime. */
 export type WatchFrameExtractor = (input: {
   readonly filePath: string;
@@ -954,23 +980,45 @@ export class OpenVideoMcpServer {
       retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
   }
 
+  async getProjectEditDraftRevision(projectId: string): Promise<string | null> {
+    const source = await this.projectStore?.open(projectId);
+    return source ? projectEditRevision(source) : null;
+  }
+
+  async validateProjectEditDraft(edit: z.infer<typeof projectEditInput>, expectedRevision: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      const source = await this.projectStore?.open(edit.projectId);
+      if (!source || !this.projectStore) return false;
+      assertProjectEditRevision(source, expectedRevision);
+      const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
+      const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
+      applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations);
+      return true;
+    } catch {
+      signal?.throwIfAborted();
+      return false;
+    }
+  }
+
   @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
-  async createProjectEdit(params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+  async createProjectEdit(
+    params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string
+  ) {
     if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
     const input = projectEditInput.safeParse(params);
     if (!input.success) return { success: false, error: 'Provide either valid operations (with optional same-project imports) or ordered ranges. Imports accept sourceProjectId, assetId and as only.' };
     const edit = input.data;
     try {
       const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
-      const operations = edit.operations ? resolveImportedAssetAliases(edit.operations, imported.aliases) : undefined;
-      const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(), source => {
-        if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
-        if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) throw new Error('An import alias conflicts with an existing asset.');
-        const result = applyEditorOperations(source.timeline, operations!, source.assets);
-        if (!result.success) throw new Error(result.error);
-        return result.timeline;
-      }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), extraAssets: imported.copies });
+      const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
+      const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(),
+        source => applyProjectEditTimeline(source, edit, operations), {
+          ...(signal ? { signal } : {}),
+          ...(onProgress ? { onProgress } : {}),
+          ...(expectedRevision === undefined ? {} : { beforeEdit: (source: LocalProjectSnapshot) => assertProjectEditRevision(source, expectedRevision) }),
+          extraAssets: imported.copies
+        });
       this.notifyProjectTimelineChanged?.(child.id);
       return { success: true, projectId: child.id, parentProjectId: edit.projectId, name: child.name, durationMs: timelineDurationMs(child.timeline),
         ...(imported.aliases.size ? { importedAssets: [...imported.aliases].map(([alias, assetId]) => ({ alias, assetId })) } : {}) };
