@@ -92,6 +92,40 @@ it('keeps proposal-only mode on a queued CLI turn without saving dirty edits', a
  } finally { await act(async () => root.unmount()); }
 });
 
+it('preserves an explicit proposal-only selection while project chat history hydrates', async () => {
+ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+ const activeProject = { projectId: 'hydrate-proposal', name: 'Hydration fixture', assetCount: 1, trackCount: 1 };
+ const conversationId = 'restored-proposal-chat';
+ const updatedAt = '2026-12-24T05:00:00.000Z';
+ const messages = [{ id: 'existing', role: 'assistant', text: 'Restored message' }] as const;
+ const history = { ok: true, value: { id: conversationId, title: 'Recent chat', createdAt: updatedAt, updatedAt, messages } } as const;
+ let release!: () => void;
+ const historyGet = vi.fn((_input: unknown) => new Promise(resolve => { release = () => resolve(history); }));
+ const prepare = vi.fn(async () => true);
+ const send = vi.fn(async (_input: unknown) => ({ ok: true, value: { messages, pendingApproval: null, status: 'idle' } }));
+ Object.assign(window, { videoTool: {
+  agentChatHistoryList: async () => ({ ok: true, value: [{ ...activeProject, projectName: activeProject.name,
+   conversationId, title: 'Recent chat', updatedAt, messageCount: messages.length }] }),
+  agentChatHistoryGet: historyGet, agentChatSend: send
+ } });
+ let controller!: ReturnType<typeof useAgentChat>;
+ function Probe() { controller = useAgentChat(); return null; }
+ const root = createRoot(document.createElement('div'));
+ try {
+  await act(async () => root.render(createElement(AgentChatProvider, { activeProject, hasUnsavedTimeline: true, prepareProject: prepare }, createElement(Probe))));
+  expect(historyGet).toHaveBeenCalledWith({ projectId: activeProject.projectId, conversationId });
+  expect(controller.isBusy).toBe(true);
+  await act(async () => controller.setInteractionMode('proposal-only'));
+  await act(async () => release());
+  expect(controller.messages).toEqual(messages);
+  expect(controller.interactionMode).toBe('proposal-only');
+  await act(async () => controller.sendMessage('Trim the picture to 15 seconds.'));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ conversationId, interactionMode: 'proposal-only', hasUnsavedTimeline: true }));
+  expect(prepare).not.toHaveBeenCalled();
+  expect(controller.interactionMode).toBe('project-tools');
+ } finally { await act(async () => root.unmount()); }
+});
+
 it.each(['before', 'during'])('rejects an approval when the project changes %s preparation', async (when) => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  const proposal = {toolCallId:"call-A", toolName:"editProject", args:{projectId:"A", operations:[]}};

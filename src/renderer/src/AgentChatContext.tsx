@@ -198,11 +198,11 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     contextUsage: AgentChatContextUsage | undefined;
   }>());
 
-  const activateSession = (conversationId: string, transcript: readonly AgentChatDisplayMessage[] | null, draft = ''): void => {
+  const activateSession = (conversationId: string, transcript: readonly AgentChatDisplayMessage[] | null, draft = '', preserveInteractionMode = false): void => {
     conversationIdRef.current = conversationId;
     setActiveConversationId(conversationId);
     restoredSeedRef.current = transcript;
-    setInteractionMode('project-tools');
+    if (!preserveInteractionMode) setInteractionMode('project-tools');
     setEditDraft(null);
     setMessages(transcript ?? []);
     setPendingApproval(null);
@@ -276,7 +276,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setError(response.ok ? 'That conversation is no longer in this project.' : response.error.message);
         return;
       }
-      activateSession(conversationId, response.value.messages, preserveDraft ? input : '');
+      // Automatic hydration belongs to the current composer, including a mode selected during the lookup.
+      activateSession(conversationId, response.value.messages, preserveDraft ? input : '', preserveDraft);
     } catch (cause) {
       if (activeSessionKeyRef.current === sessionKey && conversationIdRef.current === previousConversationId) {
         setStatus('error');
