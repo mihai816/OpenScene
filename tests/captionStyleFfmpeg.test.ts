@@ -22,7 +22,7 @@ async function installedFont(weight: 'regular' | 'bold'): Promise<string | null>
 }
 
 describe('styled title FFmpeg render', () => {
-  it('renders a real boxed bold caption without filter-graph errors', async () => {
+  it('renders boxed caption glyphs and background for the half-open interval', async () => {
     const runtime = await discoverFfmpeg({ environment: process.env, platform: process.platform });
     if (runtime.kind === 'unavailable') return;
     const filterListing = await execFileAsync(runtime.executablePath, [...FILTER_LIST_ARGS]);
@@ -38,10 +38,11 @@ describe('styled title FFmpeg render', () => {
       const source = join(root, 'source.mp4');
       const output = join(root, 'styled.mp4');
       await execFileAsync(runtime.executablePath, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=640x360:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source]);
-      const title = applyCaptionPreset({
-        id: 'auto-caption-real-1', text: 'Xin chào', timelineStartMs: 0, timelineEndMs: 900,
+      const presetTitle = applyCaptionPreset({
+        id: 'auto-caption-real-1', text: 'Xin chào\nOpenScene', timelineStartMs: 200, timelineEndMs: 900,
         sizePx: 64, color: '#ffffff', positionX: 0, positionY: 0
       }, 'boxed');
+      const title = { ...presetTitle, style: { ...presetTitle.style, backgroundColor: '#ff0000', backgroundOpacity: 1 } };
       const timeline = {
         schemaVersion: TIMELINE_SCHEMA_VERSION, transitions: [], titles: [title],
         tracks: [{ id: 'video-1', name: 'Video 1', kind: 'video' as const, clips: [{
@@ -56,6 +57,36 @@ describe('styled title FFmpeg render', () => {
       });
       await execFileAsync(runtime.executablePath, [...compiled.args], { timeout: 30_000 });
       expect((await stat(output)).size).toBeGreaterThan(0);
+
+      const width = 160;
+      const height = 90;
+      const selectedFrames = [5, 6, 26, 27];
+      const selection = selectedFrames.map(index => `eq(n,${index})`).join('+');
+      const { stdout } = await execFileAsync(runtime.executablePath, [
+        '-v', 'error', '-i', output, '-vf', `select='${selection}',scale=${width}:${height},format=rgb24`,
+        '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'
+      ], { encoding: 'buffer', timeout: 30_000 });
+      const frameBytes = width * height * 3;
+      expect(stdout.length).toBe(frameBytes * selectedFrames.length);
+      const visible = selectedFrames.map((_index, sample) => {
+        let textPixels = 0;
+        let backgroundPixels = 0;
+        const frame = stdout.subarray(sample * frameBytes, (sample + 1) * frameBytes);
+        for (let offset = 0; offset < frame.length; offset += 3) {
+          const red = frame[offset]!;
+          const green = frame[offset + 1]!;
+          const blue = frame[offset + 2]!;
+          if (red > 175 && green > 175 && blue > 175) textPixels++;
+          if (red > 175 && green < 80 && blue < 80) backgroundPixels++;
+        }
+        return { text: textPixels > 20, background: backgroundPixels > 20 };
+      });
+      expect(visible).toEqual([
+        { text: false, background: false },
+        { text: true, background: true },
+        { text: true, background: true },
+        { text: false, background: false }
+      ]);
 
       const assPath = join(root, 'styled.ass');
       const assOutput = join(root, 'styled-ass.mp4');
