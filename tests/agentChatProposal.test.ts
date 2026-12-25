@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AIMessage } from '@langchain/core/messages';
+import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { expect, it, vi } from 'vitest';
@@ -104,7 +104,7 @@ async function withProposalProject(run: (
 }
 
 function proposalSession(server: OpenVideoMcpServer, reply: AIMessage) {
-  const invoke = vi.fn(async () => reply);
+  const invoke = vi.fn(async (_messages: readonly BaseMessage[]) => reply);
   const session = new AgentChatSessionManager(buildAgentChatGraph({
     tools: [], mutatingToolNames: new Set(), createModel: () => ({ invoke })
   }), server);
@@ -274,7 +274,11 @@ it('shows a validated draft without saving and applies the exact displayed range
       projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
     } };
     const createEdit = vi.spyOn(server, 'createProjectEdit');
-    const draft = await session.sendMessage({ ...input, text: request, hasUnsavedTimeline: true });
+    const draft = await session.sendMessage({ ...input, text: 'Show the proposed payload only. Keep the 5 to 20 second interval.', hasUnsavedTimeline: true });
+    const systemPrompt = invoke.mock.calls[0]?.[0][0]?.content;
+    expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
+    expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
+    expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
     expect(draft).toMatchObject({ status: 'idle', editDraft: { projectId: source.id }, pendingApproval: null });
     expect(draft.messages.at(-1)?.text).toContain(JSON.stringify(payload));
     expect(createEdit).not.toHaveBeenCalled();
