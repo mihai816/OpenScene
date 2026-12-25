@@ -6,6 +6,13 @@ import { fail, ok } from './ipcResponses';
 const snapshots = new Map<string, OllamaDiscovery>();
 const generations = new Map<string, number>();
 let nextGeneration = 0;
+
+export function isLocalOllamaEditModel(modelId: unknown, baseUrl: unknown, authMode: unknown): boolean {
+  const model = typeof modelId === 'string' ? ollamaNativeModelId(modelId) : null;
+  if (!model || /(?:^|[-:/])cloud(?:$|[-:/])/iu.test(model) || authMode === 'chatgpt') return false;
+  const endpoint = normalizeOllamaEndpoint(baseUrl || 'http://localhost:11434');
+  return endpoint !== null && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname);
+}
 async function json(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) { await response.body?.cancel().catch(() => undefined); throw new Error('Unavailable'); }
   const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;

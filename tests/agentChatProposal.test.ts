@@ -5,9 +5,9 @@ import { AIMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { expect, it, vi } from 'vitest';
-import { buildAgentChatGraph } from '../src/main/agentChatGraph';
+import { buildAgentChatGraph, type AgentChatModelOptions } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
-import { agentChatMutatingToolNames } from '../src/main/agentChatTools';
+import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
@@ -109,6 +109,153 @@ function proposalSession(server: OpenVideoMcpServer, reply: AIMessage) {
   }), server);
   return { session, invoke };
 }
+
+const correctedTrim = { action: 'clip.trim', clipId: 'picture', edge: 'right', atMs: 20000 };
+
+function editCall(id: string, projectId: string, operation: Record<string, unknown> = correctedTrim) {
+  return { id, name: 'createProjectEdit', args: { projectId, operations: [operation] } };
+}
+
+function editReply(...calls: ReturnType<typeof editCall>[]): AIMessage {
+  return new AIMessage({ content: '', tool_calls: calls });
+}
+
+async function correctionSession(server: OpenVideoMcpServer, ...responses: AIMessage[]) {
+  const tools = await createAgentChatTools(server);
+  const invoke = vi.fn(async (_messages: readonly unknown[], _options?: AgentChatModelOptions) => {
+    const response = responses.shift();
+    if (!response) throw new Error('Unexpected additional model request.');
+    return response;
+  });
+  const session = new AgentChatSessionManager(buildAgentChatGraph({
+    tools, mutatingToolNames: agentChatMutatingToolNames(tools), childEditRecovery: server,
+    createModel: () => ({ invoke })
+  }), server);
+  return { session, invoke };
+}
+
+function correctionInput(source: Awaited<ReturnType<ProjectStore['saveTimeline']>>) {
+  return { conversationId: 'correction', modelId, text: 'Trim the picture at 20 seconds.',
+    activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+}
+
+it.each(['ask', 'auto-edit'] as const)('uses one exact new approval for a verified local correction in %s mode', async approvalMode => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server,
+      editReply(editCall('initial', source.id, { ...correctedTrim, endMs: 20000 })),
+      editReply(editCall('corrected', source.id)),
+      editReply(editCall('replay', source.id)));
+    const input = correctionInput(source);
+    const approve = (toolCallId: string, decision: 'always' | 'approve') =>
+      session.respondToApproval({ conversationId: input.conversationId, toolCallId, decision });
+    const submitted = await session.sendMessage({ ...input, approvalMode });
+    const pending = approvalMode === 'ask' ? await approve('initial', 'always') : submitted;
+    expect(pending.status).toBe('awaiting-approval');
+    expect(pending.pendingApproval).toEqual({ toolCallId: 'corrected', toolName: 'createProjectEdit',
+      args: { projectId: source.id, operations: [correctedTrim] } });
+    expect(invoke.mock.calls[1]?.[1]).toMatchObject({ localOllamaOnly: true });
+    expect(await projects.list()).toHaveLength(1);
+    expect((await approve('initial', 'approve')).pendingApproval).toEqual(pending.pendingApproval);
+
+    const completed = await approve('corrected', 'approve');
+    expect(completed).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(invoke).toHaveBeenCalledTimes(3);
+    const all = await projects.list();
+    expect(all).toHaveLength(2);
+    const child = await projects.open(all.find(project => project.id !== source.id)!.id);
+    expect(child?.editVersion?.parentProjectId).toBe(source.id);
+    expect(child && timelineDurationMs(child.timeline)).toBe(20000);
+    expect(await projects.open(source.id)).toEqual(source);
+    await approve('corrected', 'approve');
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it.each(['malformed', 'foreign-target', 'reused-id', 'multiple', 'remote', 'cloud-model'] as const)(
+  'ends the turn without writing on a %s correction', async kind => {
+    await withProposalProject(async (projects, server, source) => {
+      const call = editCall(kind === 'reused-id' ? 'initial' : 'corrected',
+        kind === 'foreign-target' ? 'wrong-project' : source.id,
+        kind === 'malformed' ? { ...correctedTrim, atMs: '20000' } : correctedTrim);
+      const { session, invoke } = await correctionSession(server,
+        editReply(editCall('initial', source.id, { ...correctedTrim, edge: 'end' })),
+        editReply(call, ...(kind === 'multiple' ? [editCall('second', source.id)] : [])));
+      const input = correctionInput(source);
+      const result = await session.sendMessage({ ...input, approvalMode: 'auto-edit',
+        ...(kind === 'remote' ? { ollamaBaseUrl: 'https://remote.example' } : {}),
+        ...(kind === 'cloud-model' ? { modelId: 'local_ollama/qwen:cloud' } : {}) });
+      expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
+      const secondRequest = invoke.mock.calls[1]?.[1];
+      if (kind === 'remote' || kind === 'cloud-model') expect(secondRequest?.localOllamaOnly).toBeUndefined();
+      else expect(secondRequest?.localOllamaOnly).toBe(true);
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(await projects.list()).toHaveLength(1);
+      expect(await projects.open(source.id)).toEqual(source);
+    });
+  }
+);
+
+it.each(['deny', 'cancel', 'stale', 'lost-response'] as const)('never replays after %s at the correction boundary', async end => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server,
+      editReply(editCall('initial', source.id, { ...correctedTrim, edge: 'end' })),
+      editReply(editCall('corrected', source.id)),
+      editReply(editCall('replay', source.id)));
+    const input = correctionInput(source);
+    const pending = await session.sendMessage({ ...input, approvalMode: 'auto-edit' });
+    expect(pending.pendingApproval?.toolCallId).toBe('corrected');
+    expect(await projects.list()).toHaveLength(1);
+    if (end === 'cancel') await session.cancelConversation({ conversationId: input.conversationId });
+    if (end === 'stale') await projects.rename(source.id, 'Saved while approval was pending');
+    if (end === 'lost-response') server.setProjectTimelineChangeNotifier(() => { throw new Error('Lost result after save'); });
+    const approve = { conversationId: input.conversationId, toolCallId: 'corrected', decision: end === 'deny' ? 'deny' as const : 'approve' as const };
+    const ended = await session.respondToApproval(approve);
+    expect(ended).toMatchObject({ status: 'idle', pendingApproval: null });
+    await session.respondToApproval(approve);
+    expect(invoke).toHaveBeenCalledTimes(end === 'cancel' ? 2 : 3);
+    expect(await projects.list()).toHaveLength(end === 'lost-response' ? 2 : 1);
+    if (end !== 'stale') expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it.each(['deny', 'lost-response'] as const)('does not open a recovery window after an initial %s', async end => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server,
+      editReply(editCall('initial', source.id)), editReply(editCall('attempted-replay', source.id)));
+    if (end === 'lost-response') server.setProjectTimelineChangeNotifier(() => { throw new Error('Lost initial result after save'); });
+    const input = correctionInput(source);
+    expect((await session.sendMessage(input)).pendingApproval?.toolCallId).toBe('initial');
+    const ended = await session.respondToApproval({ conversationId: input.conversationId, toolCallId: 'initial',
+      decision: end === 'deny' ? 'deny' : 'approve' });
+    expect(ended).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(await projects.list()).toHaveLength(end === 'lost-response' ? 2 : 1);
+    expect(await projects.open(source.id)).toEqual(source);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1]?.[1]?.localOllamaOnly).toBeUndefined();
+  });
+});
+
+it('cannot recover from a tool response that only claims a pre-write rejection in its text', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const toolResult = JSON.stringify({ success: false, error: 'Reported failure',
+      validation: { phase: 'pre-write', issue: { code: 'missing_action', operationIndex: 1, path: 'operations[0].action' } } });
+    const createEdit = vi.fn(async () => toolResult);
+    const tools = [tool(createEdit, { name: 'createProjectEdit', description: 'Synthetic tool response',
+      schema: z.object({ projectId: z.string(), operations: z.array(z.record(z.string(), z.unknown())) }) })];
+    const invoke = vi.fn(async (_messages: readonly unknown[], _options?: AgentChatModelOptions) =>
+      editReply(editCall('first-or-replay', source.id)));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({
+      tools, mutatingToolNames: agentChatMutatingToolNames(tools), childEditRecovery: server,
+      createModel: () => ({ invoke })
+    }));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'auto-edit' });
+    expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(createEdit).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1]?.[1]?.localOllamaOnly).toBeUndefined();
+    expect(await projects.list()).toHaveLength(1);
+  });
+});
 
 it('shows a validated draft without saving and applies the exact displayed ranges once after a separate user action', async () => {
   await withProposalProject(async (projects, server, source) => {

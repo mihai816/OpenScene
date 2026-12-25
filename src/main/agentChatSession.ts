@@ -133,7 +133,7 @@ export class AgentChatSessionManager {
       const config = this.runnableConfig(input.conversationId, onProgress);
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
-        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0 },
+        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
         config
       );
       const turn = await this.toTurnState(input.conversationId, result);
