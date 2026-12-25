@@ -71,6 +71,50 @@ it('imports five related rendered cards, removes lower titles and inserts 12 sec
  }
  expect(await f.projects.open(f.source.id)).toEqual(f.source);
 }));
+
+it('reports numbered argument errors before staging imports or writing a child', async () => fixture(async f => {
+ const before = (await readdir(f.storage, { recursive: true })).sort();
+ const tool = (await createAgentChatTools(f.server)).find(tool => tool.name === 'createProjectEdit')!;
+ const trim = { action: 'clip.trim', clipId: 'picture-clip', edge: 'right', atMs: 200000 };
+ const cases = [
+  { op: { clipId: trim.clipId, edge: trim.edge, atMs: trim.atMs }, code: 'missing_action', path: 'operations[1].action' },
+  { op: { ...trim, action: 'constructor' }, code: 'unknown_action', path: 'operations[1].action' },
+  { op: { ...trim, unexpectedKey: 'fixture' }, code: 'unsupported_fields', path: 'operations[1]', allowed: ['action', 'clipId', 'edge', 'atMs'] },
+  { op: { ...trim, atMs: '200000' }, code: 'invalid_field', path: 'operations[1].atMs', expected: 'finite number' },
+  { op: { ...trim, edge: 'end' }, code: 'invalid_field', path: 'operations[1].edge', allowed: ['left', 'right'] }
+ ];
+ for (const { op, ...issue } of cases) {
+  const result = JSON.parse(String(await tool.invoke({ projectId: f.source.id, operations: [trim, op], imports: f.imports })));
+  expect(result).toMatchObject({ success: false, error: expect.stringMatching(/^Operation 2:/u),
+   validation: { phase: 'pre-write', issue: { operationIndex: 2, ...issue } } });
+  expect(JSON.stringify(result.validation)).not.toContain('unexpectedKey');
+ }
+ expect((await readdir(f.storage, { recursive: true })).sort()).toEqual(before);
+ expect(await f.projects.open(f.source.id)).toEqual(f.source);
+}));
+
+it('leaves stale, aborted, semantic and post-write failures without the validation marker', async () => fixture(async f => {
+ const input = { projectId: f.source.id, operations: [{ action: 'clip.trim', clipId: 'picture-clip', edge: 'right', atMs: 200000 }] };
+ const invalid = { ...input, operations: [{ action: 'unknown' }] };
+ const stale = await f.server.createProjectEdit(invalid, undefined, undefined, 'stale-revision');
+ expect(stale).toMatchObject({ success: false, error: expect.stringContaining('saved project changed') });
+ expect(stale).not.toHaveProperty('validation');
+ const cancelled = new AbortController();
+ cancelled.abort();
+ const aborted = await f.server.createProjectEdit(invalid, cancelled.signal);
+ expect(aborted).toMatchObject({ success: false });
+ expect(aborted).not.toHaveProperty('validation');
+ const semantic = await f.server.createProjectEdit({ ...input, operations: [{ ...input.operations[0], atMs: -1 }] });
+ expect(semantic).toMatchObject({ success: false });
+ expect(semantic).not.toHaveProperty('validation');
+ const before = (await f.projects.list()).length;
+ f.server.setProjectTimelineChangeNotifier(() => { throw new Error('test response lost after save'); });
+ const afterSave = await f.server.createProjectEdit(input);
+ expect(afterSave).toMatchObject({ success: false });
+ expect(afterSave).not.toHaveProperty('validation');
+ expect(await f.projects.list()).toHaveLength(before + 1);
+ expect(await f.projects.open(f.source.id)).toEqual(f.source);
+}));
 it('rejects unrelated sources, paths, alias collisions and invalid operations before publishing a child', async () => fixture(async f => {
  const foreign = await f.projects.create({ name: 'Unrelated' });
  const before = (await readdir(f.storage)).sort();

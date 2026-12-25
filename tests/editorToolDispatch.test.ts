@@ -5,8 +5,22 @@ import { describe, expect, it } from 'vitest';
 import { executeRegisteredEditorTool } from '../src/main/mcpToolDispatch';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
+import { z } from 'zod';
+import { projectEditInput } from '../src/shared/projectEditBatch';
 
 describe('registered editor tools over the renderer bridge', () => {
+  it('advertises the discriminant and batch selection while preserving runtime diagnostics', async () => {
+    const schema = z.toJSONSchema(projectEditInput);
+    expect(schema.properties?.operations).toMatchObject({ description: expect.stringContaining('operations or ranges'),
+      items: { description: expect.stringContaining('action string') } });
+    expect(projectEditInput.safeParse({ projectId: 'p', ranges: [{ startMs: 0, endMs: 2000 }], operations: [{ action: 'clip.trim' }] }).success).toBe(false);
+    const server = new OpenVideoMcpServer();
+    const result = await executeRegisteredEditorTool(server, 'getEditingCapabilities', {});
+    expect(result).toMatchObject({ ok: true, value: {
+      operations: { 'clip.trim': ['clipId', 'edge', 'atMs'] },
+      examples: expect.arrayContaining([{ action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 }])
+    } });
+  });
   it('discovers the complete block catalog while refusing arbitrary methods and invalid arguments', async () => {
     const server = new OpenVideoMcpServer();
     const result = await executeRegisteredEditorTool(server, 'getEditingCapabilities', {});

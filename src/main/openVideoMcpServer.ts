@@ -29,7 +29,7 @@ import {
   type TimelineTrack
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
-import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
+import { applyEditorOperations, editingCapabilities, type EditorOperationIssue } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
@@ -69,6 +69,10 @@ function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevisio
   }
 }
 
+class ProjectEditValidationError extends Error {
+  constructor(message: string, readonly issue: EditorOperationIssue) { super(message); }
+}
+
 function applyProjectEditTimeline(
   source: LocalProjectSnapshot,
   edit: z.infer<typeof projectEditInput>,
@@ -79,7 +83,10 @@ function applyProjectEditTimeline(
     throw new Error('An import alias conflicts with an existing asset.');
   }
   const result = applyEditorOperations(source.timeline, operations, source.assets);
-  if (!result.success) throw new Error(result.error);
+  if (!result.success) {
+    if (result.issue) throw new ProjectEditValidationError(result.error, result.issue);
+    throw new Error(result.error);
+  }
   return result.timeline;
 }
 
@@ -1023,6 +1030,10 @@ export class OpenVideoMcpServer {
       return { success: true, projectId: child.id, parentProjectId: edit.projectId, name: child.name, durationMs: timelineDurationMs(child.timeline),
         ...(imported.aliases.size ? { importedAssets: [...imported.aliases].map(([alias, assetId]) => ({ alias, assetId })) } : {}) };
     } catch (error) {
+      if (!signal?.aborted && error instanceof ProjectEditValidationError) {
+        // Only the timeline callback can produce this error. The store runs it before staging child assets.
+        return { success: false, error: error.message, validation: { phase: 'pre-write' as const, issue: error.issue } };
+      }
       return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
     }
   }
