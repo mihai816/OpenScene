@@ -304,7 +304,8 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family)), ...state.messages];
 
       if (configurable.interactionMode === 'proposal-only') {
-        messages[0] = new SystemMessage(`${String(messages[0]!.content)}\n\n${PROPOSAL_ONLY_PROMPT}`);
+        const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');
+        messages[0] = new SystemMessage(`${prompt}\n\n${PROPOSAL_ONLY_PROMPT}`);
       }
 
       if (state.consecutiveCommentary > 0) {

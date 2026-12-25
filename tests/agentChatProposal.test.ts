@@ -279,6 +279,7 @@ it.each(['openscene-edit-draft', 'json'])('applies exact %s draft ranges once af
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
     expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
+    expect(systemPrompt).not.toContain('```openscene-choices');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
     expect(draft).toMatchObject({ status: 'idle', editDraft: { projectId: source.id }, pendingApproval: null });
     expect(draft.messages.at(-1)?.text).toContain(JSON.stringify(payload));
