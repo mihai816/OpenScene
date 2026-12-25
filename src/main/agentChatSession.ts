@@ -47,9 +47,7 @@ type EditDraft = {
   readonly revision: string;
 };
 
-function readEditDraftPayload(text: string): EditDraft['payload'] | null {
-  const drafts = [...text.matchAll(/^\x60{3}openscene-edit-draft[ \t]*\r?\n([\s\S]*?)^\x60{3}[ \t]*$/gmu)];
-  const draft = drafts.length === 1 ? drafts[0]?.[1] : undefined;
+function parseEditDraftBody(draft: string | undefined): EditDraft['payload'] | null {
   if (!draft || draft.length > 64_000) return null;
   try {
     const parsed = projectEditInput.safeParse(JSON.parse(draft));
@@ -57,6 +55,29 @@ function readEditDraftPayload(text: string): EditDraft['payload'] | null {
   } catch {
     return null;
   }
+}
+
+// Undefined means an unrelated reply. Null means a malformed or ambiguous draft.
+function readEditDraftPayload(text: string): EditDraft['payload'] | null | undefined {
+  const drafts: (string | undefined)[] = [];
+  let canonical = text.includes('```openscene-edit-draft');
+  let openFence: { marker: string; start: number; isDraft: boolean } | undefined;
+  for (const match of text.matchAll(/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gmu)) {
+    const marker = match[1]!;
+    const label = match[2]!.trim().toLowerCase();
+    if (openFence) {
+      if (label || marker[0] !== openFence.marker[0] || marker.length < openFence.marker.length) continue;
+      if (openFence.isDraft) drafts.push(text.slice(openFence.start, match.index));
+      openFence = undefined;
+    } else {
+      canonical ||= label === 'openscene-edit-draft';
+      openFence = { marker, start: match.index + match[0].length, isDraft: label === 'openscene-edit-draft' || label === 'json' };
+    }
+  }
+  if (openFence?.isDraft) drafts.push(undefined);
+  const parsed = drafts.map(parseEditDraftBody);
+  if (!canonical && !parsed.some(payload => payload !== null)) return undefined;
+  return parsed.length === 1 ? parsed[0] ?? null : null;
 }
 
 export class AgentChatSessionManager {
@@ -138,9 +159,9 @@ export class AgentChatSessionManager {
       );
       const turn = await this.toTurnState(input.conversationId, result);
       const reply = turn.messages.at(-1);
-      if (mode === 'proposal-only' && turn.status === 'idle' && reply?.role === 'assistant' &&
-          reply.text.includes('```openscene-edit-draft')) {
+      if (mode === 'proposal-only' && turn.status === 'idle' && reply?.role === 'assistant') {
         const payload = readEditDraftPayload(reply.text);
+        if (payload === undefined) return turn;
         if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
             await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal)) {
           config.signal?.throwIfAborted();

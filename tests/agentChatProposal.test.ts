@@ -17,8 +17,8 @@ import { INITIAL_VIDEO_TRACK_ID, placeClip, timelineDurationMs } from '../src/sh
 const request = 'Show me the proposed trim payload only. Do not apply it.';
 const modelId = 'qwen2.5-coder';
 
-function replyWithDraft(payload: unknown): AIMessage {
-  return new AIMessage('The edit is ready for review.\n\n```openscene-edit-draft\n' + JSON.stringify(payload) + '\n```');
+function replyWithDraft(payload: unknown, language = 'openscene-edit-draft'): AIMessage {
+  return new AIMessage('The edit is ready for review.\n\n```' + language + '\n' + JSON.stringify(payload) + '\n```');
 }
 
 it('keeps earlier approval scopes from running actions in a proposal-only turn', async () => {
@@ -266,10 +266,10 @@ it('cannot recover from a tool response that only claims a pre-write rejection i
   });
 });
 
-it('shows a validated draft without saving and applies the exact displayed ranges once after a separate user action', async () => {
+it.each(['openscene-edit-draft', 'json'])('applies exact %s draft ranges once after a separate user action', async language => {
   await withProposalProject(async (projects, server, source) => {
     const payload = { projectId: source.id, ranges: [{ startMs: 5000, endMs: 20_000 }] };
-    const { session, invoke } = proposalSession(server, replyWithDraft(payload));
+    const { session, invoke } = proposalSession(server, replyWithDraft(payload, language));
     const input = { conversationId: 'exact-proposal', modelId, activeProject: {
       projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
     } };
@@ -278,6 +278,7 @@ it('shows a validated draft without saving and applies the exact displayed range
     const systemPrompt = invoke.mock.calls[0]?.[0][0]?.content;
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
+    expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
     expect(draft).toMatchObject({ status: 'idle', editDraft: { projectId: source.id }, pendingApproval: null });
     expect(draft.messages.at(-1)?.text).toContain(JSON.stringify(payload));
@@ -337,5 +338,35 @@ it('rejects malformed, unsupported and stale drafts without creating an edit', a
     expect(applied).toMatchObject({ status: 'error', error: expect.stringContaining('saved project changed') });
     expect(await projects.list()).toHaveLength(1);
     expect((await projects.open(source.id))?.timeline).toEqual(manuallyEdited);
+  });
+});
+
+it('rejects ambiguous drafts while preserving unrelated JSON and ordinary turns', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const payload = { projectId: source.id, ranges: [{ startMs: 5000, endMs: 20000 }] };
+    const canonical = replyWithDraft(payload).content as string;
+    const json = replyWithDraft(payload, 'json').content as string;
+    const unrelated = '```json\n{"message":"ordinary content"}\n```';
+    const input = { conversationId: 'draft-fence-scope', text: request, modelId, activeProject: {
+      projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
+    } };
+    for (const text of [canonical + '\n\n' + json, json + '\n\n' + unrelated, json + '\n\n' + json,
+      json + '\n\n```json\n{', replyWithDraft({ ...payload, projectId: 'other' }, 'json').content as string]) {
+      const { session } = proposalSession(server, new AIMessage(text));
+      const result = await session.sendMessage(input);
+      expect(result.editDraft).toBeUndefined();
+      expect(result.error).toContain('could not be validated');
+    }
+
+    for (const [response, text] of [[unrelated, request], [json, 'Describe the timeline.' ],
+      ['~~~~text\n' + json + '\n~~~~', request]]) {
+      const { session } = proposalSession(server, new AIMessage(response!));
+      const result = await session.sendMessage({ ...input, text: text! });
+      expect(result.editDraft).toBeUndefined();
+      expect(result.error).toBeUndefined();
+      expect(result.messages.at(-1)?.text).toBe(response);
+    }
+    expect(await projects.list()).toHaveLength(1);
+    expect(await projects.open(source.id)).toEqual(source);
   });
 });

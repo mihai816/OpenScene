@@ -258,6 +258,7 @@ const PROPOSAL_ONLY_PROMPT =
   'To retain one continuous interval, use the ranges-only shape {"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}. ' +
   'Replace the illustrated ID and times with the active saved project ID and requested bounds in absolute timeline milliseconds. ' +
   'Use the whole saved timeline to determine those bounds, with 0 <= startMs < endMs <= saved timeline duration. ' +
+  'When retaining an observed visual event, place its observed frame timestamp inside the half-open interval: startMs <= observed timestamp < endMs. ' +
   'Use startMs 0 to keep from the beginning and the saved timeline duration as endMs to keep through the end. ' +
   'For other edits use documented operations when appropriate. Never include operations or imports in a ranges payload. ' +
   'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied.';
