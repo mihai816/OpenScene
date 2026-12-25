@@ -115,7 +115,7 @@ describe('drawing with FFmpeg', () => {
     expect(args).toContain('drawtext');
     expect(args).toContain('text=Hello:expansion=none');
     expect(args).toContain('fontcolor=#ffcc00');
-    expect(args).toContain("enable='between(t,0,2)'");
+    expect(args).toContain("enable='gte(t,0)*lt(t,2)'");
     // After the overlay chain and before the final format, so it is on top.
     expect(args.indexOf('drawtext')).toBeLessThan(args.indexOf('format=yuv420p'));
   });
