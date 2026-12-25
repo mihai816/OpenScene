@@ -75,6 +75,9 @@ function readEditDraftPayload(text: string): EditDraft['payload'] | null | undef
     }
   }
   if (openFence?.isDraft) drafts.push(undefined);
+  if (!canonical && drafts.length === 0 && /^\s*\{/u.test(text)) {
+    return parseEditDraftBody(text) ?? undefined;
+  }
   const parsed = drafts.map(parseEditDraftBody);
   if (!canonical && !parsed.some(payload => payload !== null)) return undefined;
   return parsed.length === 1 ? parsed[0] ?? null : null;

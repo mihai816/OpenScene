@@ -266,10 +266,11 @@ it('cannot recover from a tool response that only claims a pre-write rejection i
   });
 });
 
-it.each(['openscene-edit-draft', 'json'])('applies exact %s draft ranges once after a separate user action', async language => {
+it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft ranges once after a separate user action', async language => {
   await withProposalProject(async (projects, server, source) => {
     const payload = { projectId: source.id, ranges: [{ startMs: 5000, endMs: 20_000 }] };
-    const { session, invoke } = proposalSession(server, replyWithDraft(payload, language));
+    const response = language === 'bare JSON' ? new AIMessage(JSON.stringify(payload)) : replyWithDraft(payload, language);
+    const { session, invoke } = proposalSession(server, response);
     const input = { conversationId: 'exact-proposal', modelId, activeProject: {
       projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
     } };
@@ -359,7 +360,8 @@ it('rejects ambiguous drafts while preserving unrelated JSON and ordinary turns'
       expect(result.error).toContain('could not be validated');
     }
 
-    for (const [response, text] of [[unrelated, request], [json, 'Describe the timeline.' ],
+    for (const [response, text] of [[unrelated, request], ['{"message":"ordinary content"}', request],
+      [JSON.stringify(payload), 'Describe the timeline.'], [json, 'Describe the timeline.' ],
       ['~~~~text\n' + json + '\n~~~~', request]]) {
       const { session } = proposalSession(server, new AIMessage(response!));
       const result = await session.sendMessage({ ...input, text: text! });
