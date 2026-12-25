@@ -11,6 +11,7 @@ import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/ag
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
+import { discoverOllama } from '../src/main/ollamaDiscovery';
 import { INITIAL_VIDEO_TRACK_ID, placeClip, timelineDurationMs } from '../src/shared/timelineLogic';
 
 const request = 'Show me the proposed trim payload only. Do not apply it.';
@@ -121,6 +122,7 @@ function editReply(...calls: ReturnType<typeof editCall>[]): AIMessage {
 }
 
 async function correctionSession(server: OpenVideoMcpServer, ...responses: AIMessage[]) {
+  await seedCorrectionInventory();
   const tools = await createAgentChatTools(server);
   const invoke = vi.fn(async (_messages: readonly unknown[], _options?: AgentChatModelOptions) => {
     const response = responses.shift();
@@ -132,6 +134,12 @@ async function correctionSession(server: OpenVideoMcpServer, ...responses: AIMes
     createModel: () => ({ invoke })
   }), server);
   return { session, invoke };
+}
+
+async function seedCorrectionInventory() {
+  await discoverOllama({ baseUrl: 'http://localhost:11434' }, async url => new Response(JSON.stringify(
+    String(url).endsWith('/api/tags') ? { models: [{ name: 'qwen2.5-coder:latest' }] } : { capabilities: ['tools'] }
+  )));
 }
 
 function correctionInput(source: Awaited<ReturnType<ProjectStore['saveTimeline']>>) {
@@ -151,7 +159,7 @@ it.each(['ask', 'auto-edit'] as const)('uses one exact new approval for a verifi
     const submitted = await session.sendMessage({ ...input, approvalMode });
     const pending = approvalMode === 'ask' ? await approve('initial', 'always') : submitted;
     expect(pending.status).toBe('awaiting-approval');
-    expect(pending.pendingApproval).toEqual({ toolCallId: 'corrected', toolName: 'createProjectEdit',
+    expect(pending.pendingApproval).toEqual({ toolCallId: 'corrected', toolName: 'createProjectEdit', editCorrection: true,
       args: { projectId: source.id, operations: [correctedTrim] } });
     expect(invoke.mock.calls[1]?.[1]).toMatchObject({ localOllamaOnly: true });
     expect(await projects.list()).toHaveLength(1);
@@ -237,6 +245,7 @@ it.each(['deny', 'lost-response'] as const)('does not open a recovery window aft
 
 it('cannot recover from a tool response that only claims a pre-write rejection in its text', async () => {
   await withProposalProject(async (projects, server, source) => {
+    await seedCorrectionInventory();
     const toolResult = JSON.stringify({ success: false, error: 'Reported failure',
       validation: { phase: 'pre-write', issue: { code: 'missing_action', operationIndex: 1, path: 'operations[0].action' } } });
     const createEdit = vi.fn(async () => toolResult);

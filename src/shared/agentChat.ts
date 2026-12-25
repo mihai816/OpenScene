@@ -52,6 +52,8 @@ export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName:
 export interface AgentToolCallProposal {
   /** Main-process validated eligibility; omitted for exact-action/spend tools. */
   readonly approvalGroup?: AgentApprovalGroup;
+  /** This correction is tied to a saved timeline and cannot autosave the editor. */
+  readonly editCorrection?: true;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;

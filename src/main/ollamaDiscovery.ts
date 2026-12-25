@@ -3,7 +3,8 @@ import { isOllamaModelName, normalizeOllamaEndpoint, ollamaNativeModelId, type O
 import type { ApiResponse } from '../shared/models';
 import { fail, ok } from './ipcResponses';
 
-const snapshots = new Map<string, OllamaDiscovery>();
+type OllamaSnapshot = OllamaDiscovery & { readonly remoteModels: ReadonlySet<string> };
+const snapshots = new Map<string, OllamaSnapshot>();
 const generations = new Map<string, number>();
 let nextGeneration = 0;
 
@@ -11,7 +12,15 @@ export function isLocalOllamaEditModel(modelId: unknown, baseUrl: unknown, authM
   const model = typeof modelId === 'string' ? ollamaNativeModelId(modelId) : null;
   if (!model || /(?:^|[-:/])cloud(?:$|[-:/])/iu.test(model) || authMode === 'chatgpt') return false;
   const endpoint = normalizeOllamaEndpoint(baseUrl || 'http://localhost:11434');
-  return endpoint !== null && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname);
+  if (!endpoint || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname)) return false;
+  const snapshot = snapshots.get(endpoint);
+  const latest = `${model}:latest`;
+  return !!snapshot && !snapshot.remoteModels.has(model) && !snapshot.remoteModels.has(latest) &&
+    snapshot.models.some(entry => entry.name === model || entry.name === latest);
+}
+
+function isRemoteModel(record: Record<string, unknown>): boolean {
+  return [record.remote_model, record.remote_host].some(value => typeof value === 'string' && value.trim().length > 0);
 }
 async function json(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) { await response.body?.cancel().catch(() => undefined); throw new Error('Unavailable'); }
@@ -33,22 +42,27 @@ export async function discoverOllama(payload: unknown, fetcher: typeof fetch = f
   try {
     const tags = await json(await fetcher(`${baseUrl}/api/tags`, { redirect: 'error', signal }));
     if (!isPlainRecord(tags) || !Array.isArray(tags.models) || tags.models.length > 128) throw new Error('Invalid model list');
-    const names = [...new Set(tags.models.map(item => isPlainRecord(item) && typeof item.name === 'string' && isOllamaModelName(item.name) ? item.name : null))];
-    if (names.includes(null)) throw new Error('Invalid model name');
+    const remoteModels = new Set<string>();
+    const names = [...new Set(tags.models.map(item => {
+      if (!isPlainRecord(item) || typeof item.name !== 'string' || !isOllamaModelName(item.name)) throw new Error('Invalid model name');
+      if (isRemoteModel(item)) remoteModels.add(item.name);
+      return item.name;
+    }))];
     const models: OllamaDiscoveredModel[] = [];
     for (let offset = 0; offset < names.length; offset += 4) {
       const batch = await Promise.all(names.slice(offset, offset + 4).map(async name => {
         const show = await json(await fetcher(`${baseUrl}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: name }), redirect: 'error', signal }));
         if (!isPlainRecord(show)) throw new Error('Invalid model metadata');
+        if (isRemoteModel(show)) remoteModels.add(name);
         const capabilities = Array.isArray(show.capabilities) ? show.capabilities : [];
         const length = isPlainRecord(show.model_info) ? Object.entries(show.model_info).find(([key, value]) => key.endsWith('.context_length') && typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 32_000_000)?.[1] : undefined;
-        return { name: name!, tools: capabilities.includes('tools'), vision: capabilities.includes('vision'), ...(typeof length === 'number' ? { contextLength: length } : {}) };
+        return { name, tools: capabilities.includes('tools'), vision: capabilities.includes('vision'), ...(typeof length === 'number' ? { contextLength: length } : {}) };
       }));
       models.push(...batch);
     }
     const value = { models };
     if (generations.get(baseUrl) === generation) {
-      snapshots.delete(baseUrl); snapshots.set(baseUrl, value);
+      snapshots.delete(baseUrl); snapshots.set(baseUrl, { ...value, remoteModels });
       if (snapshots.size > 16) { const oldest = snapshots.keys().next().value!; snapshots.delete(oldest); generations.delete(oldest); }
     }
     return ok(value);

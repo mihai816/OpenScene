@@ -410,7 +410,14 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     let unsubscribe: (() => void) | undefined;
     try {
       assertApprovalScope();
-      if (activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, scope?.mode)) {
+      if (proposal.editCorrection && decision !== 'deny' && hasUnsavedTimeline) {
+        await cancelConversation();
+        if (conversationIdRef.current === scope!.conversationId && activeChatProjectIdRef.current === scope!.projectId) {
+          setError('Save or discard your timeline changes manually, then request a fresh edit.');
+        }
+        return;
+      }
+      if (!proposal.editCorrection && activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, scope?.mode)) {
         throw new Error('Save the open timeline before approving the agent edit.');
       }
       if (revision !== turnRevision.current) return;

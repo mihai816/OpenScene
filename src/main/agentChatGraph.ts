@@ -411,6 +411,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           toolCallId: call.id,
           toolName: call.name,
           ...(scope !== undefined && group ? { approvalGroup: group } : {}),
+          ...(corrected ? { editCorrection: true as const } : {}),
           args: (call.args ?? {}) as Record<string, unknown>
         };
         decisions[call.id] = interrupt<AgentToolCallProposal, AgentToolApprovalDecision>(proposal);
