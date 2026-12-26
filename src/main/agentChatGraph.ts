@@ -25,7 +25,7 @@ import { getLlmModel } from '../shared/llmModels';
 import { projectEditInput, repairProjectId } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
-import { REPLACES_REPLY_METADATA_KEY, agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
+import { EDITOR_CHECK_METADATA_KEY, REPLACES_REPLY_METADATA_KEY, agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
 import { isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
@@ -296,6 +296,27 @@ function failedToolDetail(content: string): string | null {
   }
 }
 
+const SAVING_TOOLS: ReadonlySet<string> = new Set(['createProjectEdit', 'createReel']);
+const isSilent = (reply: AIMessage): boolean => !reply.tool_calls?.length && !reply.invalid_tool_calls?.length &&
+  (typeof reply.content === 'string' ? !reply.content.trim() : reply.content.length === 0);
+
+/** The name of the version a finished save created, or null when the message is anything else. */
+function savedVersion(message: BaseMessage | undefined): string | null {
+  if (!message || !isToolMessage(message) || !SAVING_TOOLS.has(message.name ?? '') || typeof message.content !== 'string') return null;
+  try {
+    const result = JSON.parse(message.content);
+    return result?.success === true && typeof result.name === 'string' ? result.name : null;
+  } catch { return null; }
+}
+
+/** The same edit, whichever version it names. A small model sometimes asks again for what it has just saved. */
+function sameEdit(left: { name: string; args?: unknown }, right: { name: string; args?: unknown }): boolean {
+  const shape = (call: { name: string; args?: unknown }) => JSON.stringify([call.name, { ...(call.args as Record<string, unknown> | undefined), projectId: '' }],
+    (_key, value) => isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
+  return shape(left) === shape(right);
+}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
   const toolsByName = new Map(options.tools.map((tool) => [tool.name, tool]));
   const perCallApprovalToolNames = options.perCallApprovalToolNames ?? new Set<string>();
@@ -359,12 +380,24 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           : null;
       if (guidance) messages[0] = new SystemMessage(String(messages[0]!.content) + '\n\n' + guidance);
       config.signal?.throwIfAborted();
-      const response = await model.invoke(messages, {
+      const ask = (sent: BaseMessage[]) => model.invoke(sent, {
         ...(config.signal ? { signal: config.signal } : {}),
         ...(rejected || settled ? { localOllamaOnly: true } : {}),
         ...(progress ? { onText: (text: string) => {
           if (text.trim()) progress([...state.messages, new AIMessage(text)]);
         } } : {})
+      });
+      const saved = savedVersion(finished);
+      const savedReply = () => ({ consecutiveCommentary: 0, messages: [new AIMessage(korean
+        ? `${saved} 버전으로 저장했습니다. 원본은 그대로입니다.` : `Saved as a new version, ${saved}. The original is unchanged.`)] });
+      const response = await ask(messages).then(async reply => {
+        // An empty reply in the middle of a request is a slip, not an answer.
+        for (let attempt = 0; attempt < 2 && isSilent(reply) && !next && !saved && failure === null && !settled && !rejected; attempt += 1) {
+          config.signal?.throwIfAborted();
+          reply = await ask([...messages, new HumanMessage({ additional_kwargs: { [EDITOR_CHECK_METADATA_KEY]: true },
+            content: '[OpenScene check] Your last reply was empty. Continue the request above: call the next tool, or write your answer.' })]);
+        }
+        return reply;
       }).catch(error => {
         if ((failure === null && !settled) || config.signal?.aborted) throw error;
         if (settled && failure === null) return new AIMessage('The corrected edit was applied. Review the saved child in the project.');
@@ -372,8 +405,16 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       });
       config.signal?.throwIfAborted();
       for (const call of response.tool_calls ?? []) {
-        const projectId = repairProjectId(call.args?.projectId, activeContext?.projectId);
+        // Only one project is open, so an ID that was left out or damaged can only mean that one.
+        const schema = toolsByName.get(call.name)?.schema as { shape?: Record<string, unknown> } | undefined;
+        const projectId = call.args?.projectId === undefined && schema?.shape && 'projectId' in schema.shape
+          ? activeContext?.projectId : repairProjectId(call.args?.projectId, activeContext?.projectId);
         if (projectId) call.args = { ...call.args, projectId };
+      }
+      if (saved && response.tool_calls?.length === 1 && !settled && failure === null) {
+        const asked = state.messages.slice().reverse().find((message): message is AIMessage => isAiLike(message) && (message.tool_calls?.length ?? 0) > 0);
+        const done = asked?.tool_calls?.find(call => call.id === (finished as ToolMessage).tool_call_id);
+        if (done && sameEdit(done, response.tool_calls[0]!)) return savedReply();
       }
       if (rejected && recoveryService) {
         const [call] = response.tool_calls ?? [];
@@ -400,9 +441,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           : response.content;
         return { messages: [new AIMessage(content)], toolFailure: null, consecutiveCommentary: 0 };
       }
-      const silent = !response.tool_calls?.length && (typeof response.content === 'string' ? !response.content.trim() : response.content.length === 0);
+      const silent = isSilent(response);
       if (silent && next) return openNext();
-      if (silent && finished && isToolMessage(finished)) {
+      if (silent && saved) return savedReply();
+      if (silent) {
         return { consecutiveCommentary: 0, messages: [new AIMessage(korean
           ? '모델이 답변을 보내지 않았습니다. 프로젝트에서 결과를 확인하거나 다시 요청해 주세요.'
           : 'The model sent no reply. Check the result in the project, or ask again.')] };

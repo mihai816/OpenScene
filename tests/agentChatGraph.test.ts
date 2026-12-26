@@ -170,6 +170,47 @@ describe('agent chat graph', () => {
     expect(reelNextStep('createReel', '{"success":true,"projectId":"p","planId":"q"}')).toBeNull();
   });
 
+  it('fills in the open project, asks again after an empty reply, and never offers the edit it just saved', async () => {
+    const looked = vi.fn(async (_args: { projectId: string }) => JSON.stringify({ success: true }));
+    const edited = vi.fn(async (_args: { projectId: string }) => JSON.stringify({ success: true, projectId: 'child', name: 'Edit 3' }));
+    const look = tool(looked, { name: 'getProjectTimeline', description: 'Look', schema: z.object({ projectId: z.string() }) });
+    const edit = tool(edited, { name: 'createProjectEdit', description: 'Edit', schema: z.object({ projectId: z.string(), operations: z.array(z.record(z.string(), z.unknown())) }) });
+    const call = (id: string, name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ id, name, args }] });
+    const replies = [
+      call('look', 'getProjectTimeline', {}), new AIMessage(''),
+      call('edit', 'createProjectEdit', { projectId: 'p', operations: [{ action: 'panel.reframe', row: 2, moveX: -0.1 }] }),
+      call('again', 'createProjectEdit', { operations: [{ moveX: -0.1, row: 2, action: 'panel.reframe' }], projectId: 'child' })
+    ];
+    const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => replies.shift() ?? new AIMessage(''));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [look, edit], mutatingToolNames: new Set(['createProjectEdit']), createModel: () => ({ invoke }) }));
+    const waiting = await session.sendMessage({ conversationId: 'habits', text: 'Move the middle panel slightly left', modelId: 'openai/gpt-5.6-terra',
+      activeProject: { projectId: 'p', name: 'P', assetCount: 3, trackCount: 1 } });
+    expect(looked.mock.calls[0]![0]).toEqual({ projectId: 'p' });
+    expect(String(invoke.mock.calls[2]![0].at(-1)!.content)).toContain('Your last reply was empty');
+    expect(waiting.pendingApproval).toMatchObject({ toolName: 'createProjectEdit' });
+    const done = await session.respondToApproval({ conversationId: 'habits', toolCallId: 'edit', decision: 'approve' });
+    expect(done).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(done.messages.at(-1)?.text).toBe('Saved as a new version, Edit 3. The original is unchanged.');
+    expect(edited).toHaveBeenCalledOnce();
+    expect(JSON.stringify(done.messages)).not.toContain('[OpenScene check]');
+  });
+
+  it('still allows a different second edit and gives up politely when the model stays silent', async () => {
+    const edit = tool(async () => JSON.stringify({ success: true, projectId: 'child', name: 'Edit 3' }), { name: 'createProjectEdit', description: 'Edit', schema: z.object({ projectId: z.string(), row: z.number() }) });
+    const call = (id: string, row: number) => new AIMessage({ content: '', tool_calls: [{ id, name: 'createProjectEdit', args: { projectId: 'p', row } }] });
+    const start = (...replies: AIMessage[]) => {
+      const invoke = vi.fn(async () => replies.shift() ?? new AIMessage(''));
+      return { invoke, session: new AgentChatSessionManager(buildAgentChatGraph({ tools: [edit], mutatingToolNames: new Set(['createProjectEdit']), createModel: () => ({ invoke }) })) };
+    };
+    const input = { text: 'Go', modelId: 'openai/gpt-5.6-terra', activeProject: { projectId: 'p', name: 'P', assetCount: 1, trackCount: 1 } };
+    const two = start(call('one', 1), call('two', 2));
+    await two.session.sendMessage({ ...input, conversationId: 'two' });
+    expect((await two.session.respondToApproval({ conversationId: 'two', toolCallId: 'one', decision: 'approve' })).pendingApproval).toMatchObject({ toolCallId: 'two' });
+    const silent = start();
+    expect((await silent.session.sendMessage({ ...input, conversationId: 'silent' })).messages.at(-1)?.text).toContain('sent no reply');
+    expect(silent.invoke).toHaveBeenCalledTimes(3);
+  });
+
   it('auto-approves local edits only for the active project and keeps export gated', async () => {
     const editName = 'trimTimelineClip';
     const edit = tool(async () => 'Edited', {
