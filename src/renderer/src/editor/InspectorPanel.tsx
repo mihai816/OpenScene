@@ -22,6 +22,7 @@ import {
   effectUnitToPercent,
   effectVolumeToDb
 } from './clipEffectControls';
+import { SubjectTrackingControls } from './SubjectTrackingControls';
 import { useExportFrame } from './exportFramePreference';
 import type { InspectorTabId } from './TimelineEditor';
 import type { TimelineEditorController } from './useTimelineEditor';
@@ -279,12 +280,8 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
                   </Button>
                 );
               })}
-              {clip?.asset?.kind === 'video' && (
-                <Button className="inspector-action" disabled={frame === null || editor.subjectPick !== null} title="Click a person or thing in the picture, and the crop keeps it in view" onClick={editor.pickSubject}>
-                  {editor.subjectPick?.status === 'following' ? 'Following…' : 'Follow subject'}
-                </Button>
-              )}
             </div>
+            {clip?.asset?.kind === 'video' && <SubjectTrackingControls editor={editor} ready={frame !== null} />}
             <PropertyRow label="Position">
               <span className="property-axis-label" aria-hidden="true">X</span>
               <input

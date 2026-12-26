@@ -273,10 +273,12 @@ async function invokeEditorModel(
 export function createAgentChatModel(
   tools: readonly DynamicStructuredTool[],
   credentialStore: CredentialStore | null = null,
-  chatGptOAuthService: ChatGptOAuthCredentialsService | null = null
+  chatGptOAuthService: ChatGptOAuthCredentialsService | null = null,
+  /** Tools the user has switched off, asked for each reply. */
+  isHidden: (toolName: string) => boolean = () => false
 ): AgentChatModelFactory {
   return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools', editFocus = 'everything', areas = null }) => {
-    const offered = toolsForAgentInteractionMode(tools, interactionMode);
+    const offered = toolsForAgentInteractionMode(tools, interactionMode).filter(tool => !isHidden(tool.name));
     const permittedTools = areas?.length === 0 ? [] : areas ? toolsForAgentAreas(offered, areas)
       : toolsForAgentEditFocus(offered, editFocus).filter(tool => tool.name !== OPEN_EDITING_TOOLS);
     const [baseModelId, ...modelNameParts] = modelId.split('/');

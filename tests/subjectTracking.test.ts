@@ -11,6 +11,10 @@ import { checkSubjectRequest, createSubjectFollower } from '../src/main/subjectT
 import { followInFrame, picturePointAt } from '../src/shared/clipFraming';
 import { keyframedValue } from '../src/shared/clipKeyframes';
 import { cameraPath, lostStretches, SubjectTracker, type GreyFrame } from '../src/shared/subjectTracking';
+import { FOLLOW_SUBJECT_TOOL, subjectTrackingPrompt, type SubjectTrackingMode } from '../src/shared/subjectTrackingMode';
+import { SubjectTrackingSetting } from '../src/main/subjectTrackingSetting';
+import { createAgentChatTools } from '../src/main/agentChatTools';
+import { createAgentChatModel } from '../src/main/agentChatModel';
 import { DEFAULT_CLIP_EFFECTS, TIMELINE_SCHEMA_VERSION, type MediaAsset, type PersistedTimelineClip } from '../src/shared/timelineTypes';
 
 const WIDTH = 192, HEIGHT = 108, SIZE = 28;
@@ -101,6 +105,31 @@ describe('framing a followed subject', () => {
   });
 });
 
+describe('the choice to use it', () => {
+  it('is off until chosen, is remembered, and only takes a real choice', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'openscene-tracking-'));
+    try {
+      const setting = new SubjectTrackingSetting(directory);
+      await setting.load();
+      expect(setting.mode).toBe('off');
+      expect(await setting.set('auto')).toEqual({ ok: true, value: 'auto' });
+      expect(await setting.set('always')).toMatchObject({ ok: false });
+      const reopened = new SubjectTrackingSetting(directory);
+      await reopened.load();
+      expect(reopened.mode).toBe('auto');
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+  it('decides whether the agent hears about it', async () => {
+    expect(subjectTrackingPrompt('off')).toBe('');
+    expect(subjectTrackingPrompt('on')).toContain(FOLLOW_SUBJECT_TOOL);
+    expect(subjectTrackingPrompt('auto')).toContain('still crop');
+    const tools = await createAgentChatTools(new OpenVideoMcpServer()), asked: string[] = [];
+    expect(tools.some(entry => entry.name === FOLLOW_SUBJECT_TOOL)).toBe(true);
+    createAgentChatModel(tools, null, null, name => { asked.push(name); return name === FOLLOW_SUBJECT_TOOL; })({ modelId: 'local-cli:claude-code', openAiAuthMode: undefined, reasoningEffort: undefined, ollamaBaseUrl: undefined });
+    expect(asked).toContain(FOLLOW_SUBJECT_TOOL);
+  });
+});
+
 const run = promisify(execFile), ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg';
 const hasFfmpeg = await run(ffmpeg, ['-version']).then(() => true, () => false);
 describe.skipIf(!hasFfmpeg)('on a real video', () => {
@@ -117,16 +146,34 @@ describe.skipIf(!hasFfmpeg)('on a real video', () => {
       const placed = { ...clip, assetId: video.id, timelineStartMs: 0 };
       const timeline = { schemaVersion: TIMELINE_SCHEMA_VERSION, output: portrait, transitions: [], tracks: [{ id: 'v', name: 'Video', kind: 'video' as const, clips: [placed] }] };
       await projects.saveTimeline(project.id, timeline);
-      const follow = createSubjectFollower(projects);
+      const follow = createSubjectFollower(projects, () => mode);
+      let mode: SubjectTrackingMode = 'off';
+      const ask = { projectId: project.id, timeline, clipId: 'c', atMs: 2000, pointX: 300 / 640, pointY: 0.5 };
+      expect(await follow(ask)).toMatchObject({ ok: false, error: { message: expect.stringContaining('tracking is off') } });
+      mode = 'on';
       const answer = await follow({ projectId: project.id, timeline, clipId: 'c', atMs: 2000, pointX: 300 / 640, pointY: 0.5 });
       if (!answer.ok) throw new Error(answer.error.message);
-      expect(answer.value.lost).toEqual([]);
+      expect(answer.value).toMatchObject({ lost: [], still: null, zoom: 1 });
+      const wide = { ...timeline, output: { width: 1920, height: 1080 } };
+      expect(await follow({ ...ask, timeline: wide })).toMatchObject({ ok: true, value: { still: null, zoom: 1.3 } });
+      mode = 'auto';
+      expect(await follow(ask)).toMatchObject({ ok: true, value: { still: null, path: answer.value.path } });
+      expect(await follow({ ...ask, timeline: wide })).toMatchObject({ ok: true, value: { still: { reason: 'no-room' }, zoom: 1 } });
+      // Half a second in which it crosses a small part of the crop.
+      const brief = { ...timeline, tracks: [{ ...timeline.tracks[0]!, clips: [{ ...placed, sourceStartMs: 1900, sourceEndMs: 2200 }] }] };
+      expect(await follow({ ...ask, timeline: brief, atMs: 100 })).toMatchObject({ ok: true, value: { still: { reason: 'barely-moves' }, path: [] } });
       expect(await follow({ projectId: project.id, timeline, clipId: 'gone', atMs: 0, pointX: 0.5, pointY: 0.5 })).toMatchObject({ ok: false });
       expect(await follow({ projectId: project.id })).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
 
       const server = new OpenVideoMcpServer();
       server.setServices(projects);
       server.setEditAssetOpener(async (projectId, assetId) => (await assets.openPlaybackSource(projectId, assetId))?.file ?? null);
+      expect(await server.followProjectSubject({ projectId: project.id, clipId: 'c', atMs: 2000, pointX: 0.47, pointY: 0.5 })).toMatchObject({ success: false, error: expect.stringContaining('tracking is off') });
+      server.subjectTracking = () => 'auto';
+      const close = await server.followProjectSubject({ projectId: project.id, clipId: 'c', atMs: 2000, pointX: 300 / 640, pointY: 0.5, size: 0.7 });
+      expect(close).toMatchObject({ success: true, followed: false, reason: expect.stringContaining('fills too much') });
+      if (!('projectId' in close)) throw new Error('not saved');
+      expect((await projects.open(close.projectId!))!.timeline.tracks[0]!.clips[0]).toMatchObject({ keyframes: [], effects: { scale: expect.closeTo(1920 / 360, 3) } });
       const saved = await server.followProjectSubject({ projectId: project.id, clipId: 'c', atMs: 2000, pointX: 300 / 640, pointY: 0.5 });
       if (!saved.success || !('projectId' in saved)) throw new Error(JSON.stringify(saved));
       const child = (await projects.open(saved.projectId!))!, moved = child.timeline.tracks[0]!.clips[0]!;

@@ -34,12 +34,22 @@ A point or a path replaces earlier scale and position keyframes on that clip.
 
 ### Following a subject automatically
 
-Select a clip and choose **Video → Transform → Follow subject**, then click a person or thing in the picture. The app follows that spot through the whole clip, forwards and backwards from the playhead, and writes ordinary position keyframes that can be edited or undone. The agent does the same with `followProjectSubject`, which saves a child edit.
+This is off until you choose otherwise under **Video → Transform → Tracking**. The choice covers the whole app.
+
+| Tracking | What happens |
+|---|---|
+| Off | No button, and the agent is not told that tracking exists. |
+| On | The crop follows whatever is pointed at. |
+| Auto | It follows too, but the crop stays still when the picture already fits the frame, the subject fills more than 80% of the crop, it wanders less than 15% of the crop, or it is not followed reliably. The reason is shown. |
+
+Auto calls tracking unreliable when the subject is out of sight for more than a quarter of the clip, or when following it to either end and back does not return to where it started. It judges size only from what the agent reports, so a close-up chosen with the button is not recognised by size.
+
+With tracking on, choose **Follow subject**, then click a person or thing in the picture. A face works better than plain clothing. The app follows that spot through the whole clip, forwards and backwards from the playhead, and writes ordinary position keyframes that can be edited or undone. The agent does the same with `followProjectSubject`, which saves a child edit.
 
 - It compares brightness patterns in small frames decoded by FFmpeg, 8 a second, on this computer. There is no AI model and it does not know what a person is.
 - The picture rests until the subject leaves a small zone, so small sways do not shake the shot.
 - When the subject is covered, turns away or leaves, the picture waits where it was, and those times are reported.
-- A clip that already has the shape of the frame has no room to move. The button then moves in to 1.3×; the agent sets `zoom`.
+- A clip that already has the shape of the frame has no room to move. With On, the button then moves in to 1.3×; the agent sets `zoom`.
 - One shot at a time, up to 5 minutes. A cut inside the clip usually loses the subject.
 
 ### Punching in

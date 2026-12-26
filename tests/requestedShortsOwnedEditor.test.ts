@@ -67,7 +67,7 @@ let root: Root;
 let node: HTMLDivElement;
 let jobs: ShortsJob[];
 let disk: Map<string, LocalProjectSnapshot>;
-let bridge: Record<'listProjects' | 'listTitleFonts' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'onTimelineMenuCommand' | 'updateTimelineMenuState' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
+let bridge: Record<'listProjects' | 'listTitleFonts' | 'getSubjectTracking' | 'openProject' | 'saveTimeline' | 'onProjectTimelineChanged' | 'onTimelineMenuCommand' | 'updateTimelineMenuState' | 'shortsStart' | 'shortsList' | 'shortsMaterialize' | 'shortsExport' | 'shortsCancel' | 'getExportJob' | 'openExportResult' | 'revealExportResult', ReturnType<typeof vi.fn>>;
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 const fail = () => ({ ok: false as const, error: { code: 'STORAGE_FAILED', message: 'Fixture write failed' } });
 function button(text: string): HTMLButtonElement {
@@ -96,6 +96,7 @@ beforeEach(async () => {
   jobs = [review()]; disk = new Map(['source', 'other', 'r1', 'r2', 'r3', 'r4'].map(id => [id, project(id)]));
   bridge = {
     listProjects: vi.fn(async () => ok([...disk.values()])),
+    getSubjectTracking: vi.fn(async () => ({ ok: true as const, value: 'off' as const })),
     listTitleFonts: vi.fn(async () => ok([])),
     openProject: vi.fn(async ({ projectId }: { projectId: string }) => ok(disk.get(projectId)!)),
     saveTimeline: vi.fn(async ({ projectId, timeline }) => { const value = { ...disk.get(projectId)!, timeline }; disk.set(projectId, value); return ok(value); }),

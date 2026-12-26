@@ -20,9 +20,10 @@ import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from '../shared
 import { CUE_CLIP_LIMITS } from '../shared/visualCue';
 import { isCustomTitleFont, UNKNOWN_TITLE_FONT } from '../shared/titleTypography';
 import { customTitleFonts } from './customTitleFonts';
-import { FOLLOW_ZOOM, followInFrame } from '../shared/clipFraming';
+import { FOLLOW_ZOOM } from '../shared/clipFraming';
+import { STILL_REASONS, type SubjectTrackingMode } from '../shared/subjectTrackingMode';
 import { SUBJECT_SIZE } from '../shared/subjectTracking';
-import { followSubjectInProject, SubjectTrackingError } from './subjectTracking';
+import { followSubjectInProject, frameFollowedClip, SubjectTrackingError } from './subjectTracking';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from '../shared/clipMotion';
 import {
   CLIP_CONTINUOUS_MOTIONS,
@@ -207,7 +208,7 @@ export const followSubjectInput = z.object({
   atMs: z.number().finite().min(0).describe('Timeline moment when the subject is at the point.'),
   pointX: z.number().min(0).max(1).describe('0 is the left edge of the source picture, 1 the right.'),
   pointY: z.number().min(0).max(1).describe('0 is the top edge, 1 the bottom.'),
-  size: z.number().min(SUBJECT_SIZE.min).max(SUBJECT_SIZE.max).optional().describe('How much of the short side of the picture the subject covers. Default 0.3.'),
+  size: z.number().min(SUBJECT_SIZE.min).max(SUBJECT_SIZE.max).optional().describe('How much of the short side of the picture the subject covers, judged from the frame: a face about 0.2, a close-up 0.8. Default 0.3.'),
   zoom: z.number().min(FOLLOW_ZOOM.min).max(FOLLOW_ZOOM.max).optional().describe('1 just fills the frame. Default 1.')
 }).strict();
 
@@ -306,6 +307,8 @@ export class OpenVideoMcpServer {
 
   @McpTool({ description: 'Request cancellation of one shorts job and preserve existing successful results. Requires approval. Wait for cleanupComplete before starting a replacement action.', input: z.object({ jobId: z.string().min(1).max(200) }).strict() })
   async cancelShortsJob(params: { jobId: string }) { return this.shortsCall<{ accepted: boolean }>('cancel', params); }
+  /** The user's choice, read at the moment of use. */
+  subjectTracking: () => SubjectTrackingMode = () => 'off';
   private readonly perception = new EditPerception((projectId) => this.projectStore!.resolveDirectory(projectId));
   private notifyProjectTimelineChanged: ((projectId: string) => void) | undefined;
   private openEditAsset: ((projectId: string, assetId: string) => Promise<FileHandle | null>) | undefined;
@@ -1387,15 +1390,15 @@ export class OpenVideoMcpServer {
       const project = await this.projectStore.open(params.projectId);
       if (!project) return { success: false, error: 'Project not found.' };
       const { clip, asset, followed } = await followSubjectInProject(project, await this.projectStore.resolveDirectory(project.id), params.clipId,
-        { atMs: params.atMs, point: { x: params.pointX, y: params.pointY }, size: params.size, zoom: params.zoom }, signal);
+        { atMs: params.atMs, point: { x: params.pointX, y: params.pointY }, size: params.size, zoom: params.zoom }, this.subjectTracking(), signal);
       const revision = projectEditRevision(project);
       const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source => {
-        const next = followInFrame(clip, asset, outputFrameFor({ timeline: source.timeline, assets: source.assets }), 'cover', followed.path, { zoom: params.zoom ?? 1 });
+        const next = frameFollowedClip(clip, asset, outputFrameFor({ timeline: source.timeline, assets: source.assets }), followed, params.zoom);
         if (typeof next === 'string') throw new SubjectTrackingError(next);
         return { ...source.timeline, tracks: source.timeline.tracks.map(track => ({ ...track, clips: track.clips.map(entry => entry.id === clip.id ? next : entry) })) as unknown as TimelineDocument['tracks'] };
       }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), beforeEdit: source => assertProjectEditRevision(source, revision) });
       this.notifyProjectTimelineChanged?.(child.id);
-      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), pathPoints: followed.path.length, lost: followed.lost };
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), followed: followed.still === null, ...(followed.still ? { reason: STILL_REASONS[followed.still.reason] } : {}), lost: followed.lost };
     } catch (error) {
       return { success: false, error: signal?.aborted ? 'Following the subject was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The followed clip could not be saved.' };
     }

@@ -242,6 +242,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     getAssetPlaybackUrl: ReturnType<typeof vi.fn>;
     getTitleFontData: ReturnType<typeof vi.fn>;
     listTitleFonts: ReturnType<typeof vi.fn>;
+    getSubjectTracking: ReturnType<typeof vi.fn>;
     getProviderCredentialStatus: ReturnType<typeof vi.fn>;
     providerAccounts: ReturnType<typeof vi.fn>;
     providerModels: ReturnType<typeof vi.fn>;
@@ -447,6 +448,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       getFfmpegRuntimeStatus: vi.fn(async () => ok({ available: false, reason: 'stub' })),
       getAssetPlaybackUrl: vi.fn(async () => fail('media stub')),
       getTitleFontData: vi.fn(async () => fail('font stub')),
+      getSubjectTracking: vi.fn(async () => ({ ok: true as const, value: 'off' as const })),
       listTitleFonts: vi.fn(async () => ok([])),
       getProviderCredentialStatus: vi.fn(async () => ok({ [availableProvider.credentialKey!]: true })),
       providerAccounts: vi.fn(async () => ok([{ id: 'api-account', label: 'API key', active: true }])),

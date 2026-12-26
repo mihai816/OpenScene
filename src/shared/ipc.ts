@@ -38,6 +38,8 @@ export const IPC_CHANNELS = {
   projectAssetPlaybackUrl: 'project-assets:playback-url',
   prepareFinishedSound: 'finished-sound:prepare',
   followSubject: 'subject:follow',
+  getSubjectTracking: 'subject:mode',
+  setSubjectTracking: 'subject:set-mode',
   projectAssetDetachAudio: 'project-assets:detach-audio',
   projectTimelineSave: 'project-timeline:save',
   projectAiDocumentSave: 'project-ai-document:save',

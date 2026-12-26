@@ -50,6 +50,8 @@ import { customTitleFonts } from './customTitleFonts';
 import { EditPerception } from './editPerception';
 import { FinishedSoundService } from './finishedSound';
 import { createSubjectFollower } from './subjectTracking';
+import { SubjectTrackingSetting } from './subjectTrackingSetting';
+import { FOLLOW_SUBJECT_TOOL } from '../shared/subjectTrackingMode';
 import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
@@ -166,6 +168,7 @@ const reaGeneration = new ReaGenerationService(credentialStore, reaGenerationJob
 }, reaGenerationSubmission, generationSourceIdentity, reaGenerationObserver);
 const jevService = createJevService({ store: credentialStore });
 const jevConfigStore = new JevConfigStore(app.getPath('userData'));
+const subjectTracking = new SubjectTrackingSetting(app.getPath('userData'));
 const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
   new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
 const footageSharing = new FootageSharingStore(app.getPath('userData'));
@@ -513,7 +516,9 @@ function installDisplayMediaHandler(): void {
 
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
-  const followSubject = createSubjectFollower(projectStore);
+  const followSubject = createSubjectFollower(projectStore, () => subjectTracking.mode);
+  ipcMain.handle(IPC_CHANNELS.getSubjectTracking, () => ({ ok: true, value: subjectTracking.mode }));
+  ipcMain.handle(IPC_CHANNELS.setSubjectTracking, (_event, mode: unknown) => subjectTracking.set(mode));
   ipcMain.handle(IPC_CHANNELS.followSubject, (_event, input: unknown) => followSubject(input));
   ipcMain.handle(IPC_CHANNELS.prepareFinishedSound, (_event, input: unknown) => finishedSound.prepare(input));
   ipcMain.handle(IPC_CHANNELS.listTitleFonts, () => ({ ok: true, value: customTitleFonts.list() }));
@@ -733,6 +738,7 @@ async function installIpcHandlers(): Promise<void> {
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
   mcpServerInstance.publishing = publishingService;
+  mcpServerInstance.subjectTracking = () => subjectTracking.mode;
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
   // so the change shows up on the timeline instead of being silently shadowed.
@@ -777,6 +783,7 @@ async function installIpcHandlers(): Promise<void> {
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
     customTitleFonts: () => customTitleFonts.list(),
+    subjectTracking: () => subjectTracking.mode,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
     describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId)
@@ -784,7 +791,7 @@ async function installIpcHandlers(): Promise<void> {
     nextStep: reelNextStep,
     projectEditCheck: mcpServerInstance,
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
-    createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
+    createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService, name => name === FOLLOW_SUBJECT_TOOL && subjectTracking.mode === 'off')
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle, mcpServerInstance);
   activeAgentChatSessions = agentChatSessions;
@@ -808,6 +815,7 @@ app.setAboutPanelOptions({
 app.whenReady().then(async () => {
   await jevConfigStore.load();
   await footageSharing.load();
+  await subjectTracking.load();
   await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));
   installApplicationMenu(() => {
     // The user asked, so an up-to-date or failed answer is reported here where
