@@ -92,5 +92,7 @@ it('works with the whole manual when choosing fails or a skill is named, and nev
   expect((await byHand.send('Make it better', 'framing')).focusAreas).toBeUndefined();
   expect((await byHand.send('Make it better', 'everything')).focusAreas).toBeUndefined();
   await byHand.send('What would you change?', 'auto', { interactionMode: 'proposal-only' });
+  // A step of a plan already has its focus.
+  await byHand.send('Fit the frame', 'framing', { planStep: true });
   expect([...skill.questions, ...byHand.questions]).toHaveLength(0);
 });

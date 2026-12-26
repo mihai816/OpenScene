@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactEleme
 import type { AgentChatApprovalMode, AgentChatEditDraft, AgentChatToolActivity } from '../../shared/agentChat';
 import type { AgentArea } from '../../shared/agentAreas';
 import type { AgentFocusChoice } from '../../shared/agentEditFocus';
-import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
+import { agentPlanBase, editAgentPlanSteps, settleAgentPlanStep, startAgentPlan, type AgentPlanRun, type AgentPlanStep } from '../../shared/agentTaskPlan';
+import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode, AgentChatTurnState } from '../../shared/agentChat';
 import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, resolveAgentChatInteractionMode, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AiDomainModelConfig } from '../../shared/aiDomainModels';
@@ -33,6 +34,7 @@ function createConversationId(): string {
 const NO_AREAS: readonly AgentArea[] = [];
 
 type QueuedMessage = { readonly id: string; readonly text: string; readonly mode: AgentChatInteractionMode };
+type PlanTurn = { readonly step: AgentPlanStep; readonly projectId: string };
 type TurnScope = { readonly projectId: string | null; readonly conversationId: string; readonly mode: AgentChatInteractionMode };
 
 interface AgentChatController {
@@ -41,6 +43,15 @@ interface AgentChatController {
   readonly setEditFocus: (focus: AgentFocusChoice) => void;
   /** Areas automatic focus chose for the latest request in this conversation. */
   readonly focusAreas: readonly AgentArea[];
+  /** Requests become a list of steps, one per focus, that the user checks before they run. */
+  readonly stepByStep: boolean;
+  readonly chooseStepByStep: () => void;
+  readonly plan: AgentPlanRun | null;
+  readonly isPlanning: boolean;
+  readonly editPlanSteps: (steps: readonly AgentPlanStep[]) => void;
+  /** Runs the unfinished steps, or everything from the given step on. */
+  readonly runPlan: (fromId?: string) => void;
+  readonly dismissPlan: () => void;
   readonly activity: AgentChatToolActivity | null;
   readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
   readonly interactionMode: AgentChatInteractionMode;
@@ -169,10 +180,16 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     try { window.localStorage.setItem(FULL_ACCESS_STORAGE_KEY, String(mode === 'full-access')); } catch { /* The choice still holds for this session. */ }
   };
   // Kept with its conversation, so a new one never starts quietly restricted.
-  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentFocusChoice } | null>(null);
+  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentFocusChoice; readonly stepByStep?: true } | null>(null);
   const [chosenAreas, setChosenAreas] = useState<{ readonly conversationId: string; readonly areas: readonly AgentArea[] } | null>(null);
   const editFocus = focusChoice?.conversationId === activeConversationId ? focusChoice.focus : 'auto';
   const focusAreas = editFocus === 'auto' && chosenAreas?.conversationId === activeConversationId ? chosenAreas.areas : NO_AREAS;
+  const stepByStep = focusChoice?.conversationId === activeConversationId && focusChoice.stepByStep === true;
+  const [storedPlan, setPlan] = useState<AgentPlanRun | null>(null);
+  const plan = storedPlan?.conversationId === activeConversationId ? storedPlan : null;
+  const [isPlanning, setIsPlanning] = useState(false);
+  /** How the last turn ended; null until it does. */
+  const [turnOutcome, setTurnOutcome] = useState<{ readonly savedProjectId?: string | undefined; readonly problem?: string | undefined } | null>(null);
   // Transcript restored from history: sent along with the next message so the
   // main process can re-seed an empty (e.g. post-relaunch) conversation thread.
   const restoredSeedRef = useRef<readonly AgentChatDisplayMessage[] | null>(null);
@@ -331,7 +348,14 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       }
     });
 
-  const sendTurn = async (text: string, clearDraft: boolean, mode: AgentChatInteractionMode, applyEditDraftId?: string): Promise<void> => {
+  const recordOutcome = (turn: AgentChatTurnState): void => {
+    if (turn.pendingApproval) return;
+    const reply = turn.messages.at(-1);
+    const problem = turn.error ?? (turn.savedProjectId ? undefined : reply?.role === 'assistant' ? reply.text : undefined);
+    setTurnOutcome({ savedProjectId: turn.savedProjectId, problem });
+  };
+
+  const sendTurn = async (text: string, clearDraft: boolean, mode: AgentChatInteractionMode, applyEditDraftId?: string, planTurn?: PlanTurn): Promise<void> => {
     if (turnInFlight.current || cancelInFlightRef.current || pendingApproval || (!modelReady && !applyEditDraftId) || renderedSessionKey !== sessionKey) return;
     turnInFlight.current = true;
     const revision = ++turnRevision.current;
@@ -354,6 +378,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
     setStatus('thinking');
     setEditDraft(null);
+    setTurnOutcome(null);
     if (clearDraft) setInput('');
 
     let unsubscribe: (() => void) | undefined;
@@ -366,15 +391,17 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       const response = await window.videoTool.agentChatSend({
         conversationId: conversationIdRef.current,
         text,
-        approvalMode,
+        // Running a plan is the approval for its edits. Paid and external tools still ask.
+        approvalMode: planTurn && approvalMode === 'ask' ? 'auto-edit' : approvalMode,
         modelId: localModelId ?? selectedModel.id,
         interactionMode: mode,
-        editFocus,
+        editFocus: planTurn?.step.focus ?? editFocus,
+        ...(planTurn ? { planStep: true } : {}),
         ...(applyEditDraftId === undefined ? {} : { applyEditDraftId }),
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
         thinkingLimitSeconds: providerConfig.ollamaThinkingLimitSeconds,
-        activeProject: activeProject ?? undefined,
+        activeProject: activeProject === null ? undefined : planTurn ? { ...activeProject, projectId: planTurn.projectId } : activeProject,
         openAiAuthMode: localModelId === null ? openAiAuthMode : undefined,
         reasoningEffort,
         restoredMessages: restoredSeedRef.current ?? undefined
@@ -398,18 +425,21 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setChosenAreas({ conversationId: requestScope.conversationId, areas: response.value.focusAreas ?? NO_AREAS });
         setStatus(response.value.status);
         setError(response.value.error);
+        recordOutcome(response.value);
 
 
       } else {
         // The echoed turn stays on screen so the error reads as a reply to it.
         setStatus('error');
         setError(response.error.message);
+        setTurnOutcome({ problem: response.error.message });
 
       }
     } catch (cause) {
       if (!isCurrent()) return;
       setStatus('error');
       setError(cause instanceof Error ? cause.message : 'Agent request failed.');
+      setTurnOutcome({ problem: cause instanceof Error ? cause.message : 'Agent request failed.' });
 
     } finally {
       unsubscribe?.();
@@ -457,6 +487,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setPendingApproval(response.value.pendingApproval, scope!);
         setStatus(response.value.status);
         setError(response.value.error);
+        recordOutcome(response.value);
 
 
       } else {
@@ -504,6 +535,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setStatus('error');
         setError(cause instanceof Error ? cause.message : '요청을 중지하지 못했습니다. 다시 시도하세요.');
       } finally {
+        setTurnOutcome({ problem: 'Stopped.' });
         cancelInFlightRef.current = null;
         setIsCancelling(false);
       }
@@ -513,6 +545,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
 
   const cancelConversation = async (): Promise<void> => {
+    if (isPlanning) {
+      ++turnRevision.current;
+      setStatus('idle');
+      await window.videoTool.agentChatPlanCancel({ conversationId: conversationIdRef.current });
+      return;
+    }
     pausedQueues.current.add(conversationIdRef.current);
     await stopCurrentTurn();
   };
@@ -534,14 +572,52 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     setInteractionMode('project-tools');
     return true;
   };
+  const planSteps = async (text: string): Promise<boolean> => {
+    if (turnInFlight.current || cancelInFlightRef.current || activeProject === null) return false;
+    turnInFlight.current = true;
+    const revision = ++turnRevision.current, conversationId = conversationIdRef.current, startProjectId = activeProject.projectId;
+    setIsBusy(true);
+    setIsPlanning(true);
+    setStatus('thinking');
+    setError(undefined);
+    try {
+      if (!await prepareProjectForAgentSend('project-tools', prepareProject)) throw new Error('Save the open timeline before asking the agent to edit it.');
+      const response = await window.videoTool.agentChatPlan({ conversationId, text, projectId: startProjectId, modelId: localModelId ?? selectedModel.id,
+        openAiAuthMode: localModelId === null ? openAiAuthMode : undefined, reasoningEffort, ollamaBaseUrl: providerConfig.ollamaBaseUrl });
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return false;
+      if (!response.ok) throw new Error(response.error.message);
+      setPlan({ conversationId, request: text, startProjectId, running: false, steps: response.value.map(task => ({ ...task, id: createConversationId(), status: 'waiting' })) });
+      setStatus('idle');
+      return true;
+    } catch (cause) {
+      if (revision !== turnRevision.current || conversationIdRef.current !== conversationId) return false;
+      setStatus('error');
+      setError(cause instanceof Error ? cause.message : 'The steps could not be planned.');
+      return false;
+    } finally {
+      turnInFlight.current = false;
+      setIsPlanning(false);
+      setIsBusy(false);
+    }
+  };
+  const runPlan = (fromId?: string): void => {
+    if (!plan || plan.running || isBusy || turnInFlight.current || isCancelling || pendingApproval || !modelReady) return;
+    pausedQueues.current.delete(plan.conversationId);
+    setTurnOutcome(null);
+    setPlan(startAgentPlan(plan, fromId));
+  };
   const sendMessage = async (text: string): Promise<void> => {
-    if (!text.trim() || !modelReady || renderedSessionKey !== sessionKey) return;
-    if (isBusy || turnInFlight.current || isCancelling || pendingApproval || queuedMessages.length) {
+    if (!text.trim() || !modelReady || isPlanning || renderedSessionKey !== sessionKey) return;
+    if (isBusy || turnInFlight.current || isCancelling || pendingApproval || plan?.running || queuedMessages.length) {
       enqueue(text);
       return;
     }
     pausedQueues.current.delete(conversationIdRef.current);
     const mode = resolveAgentChatInteractionMode(interactionMode, text);
+    if (stepByStep && mode === 'project-tools') {
+      if (await planSteps(text)) setInput('');
+      return;
+    }
     setInteractionMode('project-tools');
     await sendTurn(text, true, mode);
   };
@@ -570,11 +646,37 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   useEffect(() => {
     const conversationId = conversationIdRef.current;
     const next = queuedMessages[0];
-    if (!next || isBusy || turnInFlight.current || isCancelling || pendingApproval || status === 'error' ||
+    if (!next || isBusy || turnInFlight.current || isCancelling || pendingApproval || plan?.running || status === 'error' ||
       !modelReady || renderedSessionKey !== sessionKey || pausedQueues.current.has(conversationId)) return;
     updateQueue(conversationId, queue => queue.filter(item => item.id !== next.id));
-    void sendTurn(next.text, false, next.mode);
-  }, [queues, activeConversationId, isBusy, isCancelling, pendingApproval, status, modelReady, renderedSessionKey, sessionKey]);
+    if (stepByStep && next.mode === 'project-tools') void planSteps(next.text);
+    else void sendTurn(next.text, false, next.mode);
+  }, [queues, activeConversationId, isBusy, isCancelling, pendingApproval, plan?.running, status, modelReady, renderedSessionKey, sessionKey]);
+
+  // One step at a time, each on the version the step before it saved.
+  useEffect(() => {
+    if (!storedPlan?.running) return;
+    if (plan === null) {
+      setPlan(settleAgentPlanStep({ ...storedPlan, running: false }, {}));
+      return;
+    }
+    if (isBusy || turnInFlight.current || isCancelling || pendingApproval || renderedSessionKey !== sessionKey) return;
+    if (plan.steps.some(step => step.status === 'running')) {
+      const settled = settleAgentPlanStep(plan, turnOutcome ?? {});
+      // Follow-ups were written for the finished video, so they wait for the user after a stop.
+      if (!settled.running && settled.steps.some(step => step.status !== 'done')) pausedQueues.current.add(plan.conversationId);
+      setPlan(settled);
+      return;
+    }
+    const step = plan.steps.find(candidate => candidate.status === 'waiting');
+    if (!step) {
+      setPlan({ ...plan, running: false });
+      return;
+    }
+    setPlan({ ...plan, steps: plan.steps.map(candidate => candidate.id === step.id ? { ...candidate, status: 'running' } : candidate) });
+    setTurnOutcome(null);
+    void sendTurn(step.instruction, false, 'project-tools', undefined, { step, projectId: agentPlanBase(plan, step.id) });
+  }, [storedPlan, plan, isBusy, isCancelling, pendingApproval, turnOutcome, renderedSessionKey, sessionKey]);
 
   const compactConversation = async (): Promise<void> => {
     if (isBusy || pendingApproval || cancelInFlightRef.current) return;
@@ -629,6 +731,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       setMessages([]);
       setPendingApproval(null);
       setEditDraft(null);
+      setPlan(null);
       setStatus('idle');
       setError(undefined);
 
@@ -650,6 +753,13 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     editFocus,
     focusAreas,
     setEditFocus: focus => setFocusChoice({ conversationId: activeConversationId, focus }),
+    stepByStep,
+    chooseStepByStep: () => setFocusChoice({ conversationId: activeConversationId, focus: 'everything', stepByStep: true }),
+    plan,
+    isPlanning,
+    editPlanSteps: steps => { if (plan) setPlan(steps.length ? editAgentPlanSteps(plan, steps) : null); },
+    runPlan,
+    dismissPlan: () => { if (!plan?.running) setPlan(null); },
     interactionMode,
     setInteractionMode,
     editDraft,

@@ -226,7 +226,9 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             const present = track.clips.map(clip => clip.id), missing = present.filter(clipId => !clipIds.includes(clipId));
             if (missing.length) throw new Error(`List every clip on the track once. Missing: ${missing.join(', ')}. Delete a clip first to leave it out.`);
             if (clipIds.length !== present.length || new Set(clipIds).size !== present.length) throw new Error(`List each clip of one track exactly once. This track has: ${present.join(', ')}.`);
-            changed = reorderClips(next, track.id, clipIds as string[]); break;
+            // Measured before this batch, so deleting the opening clip does not leave black in its place.
+            const startedMs = Math.min(...(timeline.tracks.find(candidate => candidate.id === track.id)?.clips ?? []).map(clip => clip.timelineStartMs));
+            changed = reorderClips(next, track.id, clipIds as string[], startedMs); break;
           }
           case 'clip.move': changed = moveClip(next, { clipId: id(op.clipId, 'clipId'), targetTrackId: id(op.trackId, 'trackId'), timelineStartMs: number(op.startMs, undefined, 'startMs') }); break;
           case 'clip.split': changed = splitClip(next, { clipId: id(op.clipId), rightClipId: id(op.id), atMs: number(op.atMs) }); break;
@@ -343,7 +345,9 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           case 'clip.ramp': {
             const { clip, track } = findClip();
             if (assets.find(asset => asset.id === clip.assetId)?.kind === 'image') throw new Error('A still has no speed to change.');
-            const ramped = rampClip(next, clip, { atMs: number(op.atMs, undefined, 'atMs'), endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), speed: number(op.speed, undefined, 'speed'), rampMs: number(op.rampMs, 200, 'rampMs'), idPrefix: id(op.id, 'id') });
+            const ramped = rampClip(next, clip, { atMs: number(op.atMs, clip.timelineStartMs, 'atMs'), endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), speed: number(op.speed, undefined, 'speed'), rampMs: number(op.rampMs, 200, 'rampMs'),
+              // A whole clip stays in one piece, so there is nothing to name.
+              idPrefix: op.id === undefined && op.atMs === undefined && op.endMs === undefined ? clip.id : id(op.id, 'id') });
             if (typeof ramped === 'string') throw new Error(ramped);
             const known = new Set(track.clips.map(candidate => candidate.id));
             outputIds.push(...ramped.tracks.find(candidate => candidate.id === track.id)!.clips.map(candidate => candidate.id).filter(clipId => !known.has(clipId)));
@@ -447,7 +451,7 @@ export function editingCapabilities() {
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
-      speed: 'clip.effects speed retimes a whole clip. clip.ramp changes part of one: from atMs to endMs it plays at speed times its present rate, easing over rampMs (default 200, 0 for a hard change) at each side. 0.4-0.6 dwells on a moment, 2-3 skips dull footage. The clip becomes several clips named from id, and later clips on its track move to stay in place; other tracks and titles keep their times, so ramp before adding captions or cues. Its own sound is retimed too, so avoid speech or set volume 0. freezeProjectFrame holds one frame.',
+      speed: 'clip.ramp with only clipId and speed retimes a whole clip in one piece and moves later clips on its track to stay against it; clip.effects speed does so without moving them. clip.ramp can also change part of a clip: from atMs to endMs it plays at speed times its present rate, easing over rampMs (default 200, 0 for a hard change) at each side. 0.4-0.6 dwells on a moment, 2-3 skips dull footage. The clip becomes several clips named from id, and later clips on its track move to stay in place; other tracks and titles keep their times, so ramp before adding captions or cues. Its own sound is retimed too, so avoid speech or set volume 0. freezeProjectFrame holds one frame.',
       overlays: 'A clip on a higher video track lies over the ones below it; the first video track is on top. Pictures with transparency (PNG, WebP) work as stickers: size and place them with clip.effects scale, positionX, positionY. clip.effects chromaKey (green, blue or none) makes a studio screen transparent, with chromaKeyStrength 0-1 (default 0.5): raise it if the screen still shows, lower it if the subject thins out. Bright yellow or cyan clothing suffers. timeline.progressBar draws a line that fills as the video plays: color #rrggbb, heightPx 2-80, edge top or bottom; color null removes it.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',

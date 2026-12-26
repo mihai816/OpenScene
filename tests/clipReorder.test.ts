@@ -34,6 +34,8 @@ describe('clip.reorder', () => {
   it('works after removing a clip in the same batch', () => {
     const result = run({ action: 'clip.delete', clipId: 'b' }, reorder('c', 'a'));
     expect(result.success && result.timeline.tracks[0]!.clips.map(entry => entry.id)).toEqual(['c', 'a']);
+    const opening = run({ action: 'clip.delete', clipId: 'a' }, reorder('b', 'c'));
+    expect(opening.success && opening.timeline.tracks[0]!.clips.map(entry => entry.timelineStartMs)).toEqual([1000, 3000]);
   });
 
   it.each([

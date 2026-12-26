@@ -24,7 +24,7 @@ import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/e
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
-import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
+import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, savedEdits, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
 import { normalizeThinkingLimitSeconds } from '../shared/ollamaModels';
@@ -39,6 +39,7 @@ interface ConversationConfig {
   readonly editFocus: AgentEditFocus;
   /** The app picks what the agent is shown. It limits nothing, so the focus itself is then everything. */
   readonly autoFocus: boolean;
+  readonly planStep: boolean;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -190,6 +191,7 @@ export class AgentChatSessionManager {
       interactionMode: mode,
       editFocus,
       autoFocus,
+      planStep: input.planStep === true && mode === 'project-tools',
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -515,6 +517,7 @@ export class AgentChatSessionManager {
         interactionMode: stored?.interactionMode ?? 'project-tools',
         editFocus: stored?.editFocus ?? 'everything',
         autoFocus: stored?.autoFocus ?? false,
+        ...(stored?.planStep ? { planStep: true } : {}),
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
@@ -548,6 +551,7 @@ export class AgentChatSessionManager {
       pendingApproval: null,
       status: 'idle',
       ...shownAreas(invokeResult),
+      ...savedVersion(messages),
       ...this.contextUsageFor(conversationId, messages)
     };
   }
@@ -581,6 +585,11 @@ export class AgentChatSessionManager {
       error: err instanceof Error ? err.message : 'Agent chat failed unexpectedly.',
     };
   }
+}
+
+function savedVersion(messages: readonly BaseMessage[]): { savedProjectId?: string } {
+  const saved = savedEdits(messages).at(-1);
+  return saved ? { savedProjectId: saved.projectId } : {};
 }
 
 function findPendingProposal(snapshot: StateSnapshot): AgentToolCallProposal | null {

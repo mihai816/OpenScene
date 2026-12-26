@@ -6,6 +6,7 @@ import { contextPressure } from '../../shared/agentChatUsage';
 import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentChatQuestionCard } from './AgentChatQuestionCard';
+import { AgentTaskPlanCard } from './AgentTaskPlanCard';
 import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
@@ -83,6 +84,13 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     editFocus = 'auto',
     focusAreas = [],
     setEditFocus,
+    stepByStep = false,
+    chooseStepByStep,
+    plan = null,
+    isPlanning = false,
+    editPlanSteps,
+    runPlan,
+    dismissPlan,
     interactionMode,
     setInteractionMode,
     editDraft,
@@ -117,7 +125,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
   // Naming what Auto picked shows at once when it read a request wrongly.
   const shownFocuses = AGENT_FOCUS_CHOICES.filter(focus => (focusAreas as readonly string[]).includes(focus));
-  const focusLabel = [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
+  const focusLabel = stepByStep ? t('Step by step') : [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
   const draft = useMemo(() => readChatDraft(input), [input]);
   const messageToSend = chatDraftMessage(draft);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -127,7 +135,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const [activeIndex, setActiveIndex] = useState(0);
   const [extensions, setExtensions] = useState<readonly AgentExtensionSummary[]>([]);
   const menuOpen = slashMatch !== null;
-  const queueing = isBusy || isCancelling || pendingApproval !== null || queuedMessages.length > 0;
+  const queueing = isBusy || isCancelling || pendingApproval !== null || plan?.running === true || queuedMessages.length > 0;
   const latestMessage = messages.at(-1);
   const questionIdentity = useRef({ message: latestMessage, serial: 0 });
   if (questionIdentity.current.message !== latestMessage) questionIdentity.current = { message: latestMessage, serial: questionIdentity.current.serial + 1 };
@@ -142,7 +150,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     await sendMessage(text);
     setDismissedQuestion(message);
   };
-  const canSend = modelReady && messageToSend.trim().length > 0;
+  const canSend = modelReady && !isPlanning && messageToSend.trim().length > 0;
   const isMention = slashMatch?.trigger === '@';
   const commandMenuOpen = menuOpen && !isMention;
   const commands: SlashItem[] = commandMenuOpen ? [
@@ -210,9 +218,11 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const [denialFeedback, setDenialFeedback] = useState('');
   const pressure = contextPressure(contextUsage);
 
+  // Not on every edit of a step: that would move the text being typed.
+  const planView = plan && `${plan.running}:${plan.steps.length}:${plan.running ? plan.steps.map(step => step.status).join() : ''}`;
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages, pendingApproval, status, activity?.stage, activity?.toolName]);
+  }, [messages, pendingApproval, status, activity?.stage, activity?.toolName, planView]);
 
   const submitMessage = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -280,6 +290,10 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                 </Button>
               </section>
             )}
+
+            {isPlanning && <p className="agent-plan__planning" role="status">{t('Planning the steps…')}</p>}
+            {plan && <AgentTaskPlanCard plan={plan} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
+              onOpen={onOpenVideoResult && (projectId => onOpenVideoResult(projectId, 'timeline'))} />}
 
             {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
               const approvalGroupLabel =
@@ -523,7 +537,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger agent-chat-focus-trigger" data-guide="focus"
-                    data-scoped={editFocus === 'everything' || editFocus === 'auto' ? undefined : ''} disabled={queueing}
+                    data-scoped={(editFocus === 'everything' || editFocus === 'auto') && !stepByStep ? undefined : ''} disabled={queueing}
                     aria-label={t('Agent focus: {focus}', { focus: focusLabel })}
                     title={t('Choose what the agent may change')}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -533,8 +547,12 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={6} className="agent-chat-permission-menu">
+                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={stepByStep} onSelect={chooseStepByStep}>
+                    <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
+                    <span>{t('Step by step')}<small>{t('Splits a request into one step per focus. You check the steps before they run')}</small></span>
+                  </DropdownMenuItem>
                   {AGENT_FOCUS_CHOICES.map(focus => (
-                    <DropdownMenuItem key={focus} className="agent-chat-permission-option" role="menuitemradio" aria-checked={editFocus === focus}
+                    <DropdownMenuItem key={focus} className="agent-chat-permission-option" role="menuitemradio" aria-checked={!stepByStep && editFocus === focus}
                       onSelect={() => setEditFocus(focus)}>
                       <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
                       <span>{t(AGENT_FOCUS_CHOICE_LABELS[focus].label)}<small>{t(AGENT_FOCUS_CHOICE_LABELS[focus].description)}</small></span>

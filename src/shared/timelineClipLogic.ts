@@ -124,9 +124,9 @@ export function moveClip(timeline: TimelineDocument, input: MoveClipInput): Time
 }
 
 /** Put a track's clips in the given order, back to back from where the track starts. `clipIds` lists each of them once. */
-export function reorderClips(timeline: TimelineDocument, trackId: string, clipIds: readonly string[]): TimelineDocument {
+export function reorderClips(timeline: TimelineDocument, trackId: string, clipIds: readonly string[], trackStartMs = Infinity): TimelineDocument {
   const retime = (clips: TimelineTrack['clips']): PersistedTimelineClip[] => {
-    let startMs = Math.min(...clips.map((clip) => clip.timelineStartMs));
+    let startMs = Math.min(trackStartMs, ...clips.map((clip) => clip.timelineStartMs));
     return clipIds.map((clipId) => {
       const clip = clips.find((candidate) => candidate.id === clipId)!;
       const deltaMs = startMs - clip.timelineStartMs;

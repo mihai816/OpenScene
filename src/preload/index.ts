@@ -15,6 +15,7 @@ import type {
   AgentChatCompactInput,
   AgentChatHistoryEntry,
   AgentChatHistoryGetInput,
+  AgentChatPlanInput,
   AgentChatResetInput,
   AgentChatSendInput,
   LocalChatRuntime,
@@ -26,6 +27,7 @@ import type {
   AgentChatProgress,
   AgentChatTurnState
 } from '../shared/agentChat';
+import type { AgentPlannedTask } from '../shared/agentTaskPlan';
 import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
 import type { ExportJobActionInput, LocalExportJob, LocalFfmpegRuntimeStatus, StartExportJobInput } from '../shared/exportTypes';
 import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agentExtensions';
@@ -193,6 +195,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerat
   agentExtensions(action: AgentExtensionAction): Promise<ApiResponse<readonly AgentExtensionSummary[]>>;
   onAgentChatProgress(listener: (progress: AgentChatProgress) => void): () => void;
   agentChatSend(input: AgentChatSendInput): Promise<ApiResponse<AgentChatTurnState>>;
+  agentChatPlan(input: AgentChatPlanInput): Promise<ApiResponse<readonly AgentPlannedTask[]>>;
+  agentChatPlanCancel(input: AgentChatCancelInput): Promise<ApiResponse<boolean>>;
   localChatRuntime(runtime: LocalChatRuntime, action: LocalChatRuntimeAction): Promise<ApiResponse<LocalChatRuntimeStatus>>;
   localChatModels(runtime: LocalChatModelRuntime): Promise<ApiResponse<readonly LocalChatModel[]>>;
   agentChatCancel(input: AgentChatCancelInput): Promise<ApiResponse<AgentChatTurnState>>;
@@ -391,6 +395,8 @@ const videoTool: VideoToolApi = {
     ipcRenderer.on(IPC_CHANNELS.agentChatProgress, subscription);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentChatProgress, subscription);
   },
+  agentChatPlan: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatPlan, input) as Promise<ApiResponse<readonly AgentPlannedTask[]>>,
+  agentChatPlanCancel: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatPlanCancel, input) as Promise<ApiResponse<boolean>>,
   agentChatSend: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentChatSend, input) as Promise<ApiResponse<AgentChatTurnState>>,
   localChatRuntime: (runtime, action) => ipcRenderer.invoke(IPC_CHANNELS.localChatRuntime, runtime, action) as Promise<ApiResponse<LocalChatRuntimeStatus>>,
   localChatModels: (runtime) => ipcRenderer.invoke(IPC_CHANNELS.localChatModels, runtime) as Promise<ApiResponse<readonly LocalChatModel[]>>,

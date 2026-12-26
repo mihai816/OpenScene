@@ -35,6 +35,18 @@ const apply = (from: TimelineDocument, operations: readonly unknown[]): Timeline
 const slow = { action: 'clip.ramp', clipId: 'one', id: 'slow', atMs: 1000, endMs: 3000, speed: 0.5, rampMs: 400 };
 
 describe('speed ramps', () => {
+  it('retimes a whole clip in one piece from its id and speed, keeping later clips and transitions against it', () => {
+    const before = edit(clip('one', 'a', 0), clip('two', 'b', 4000), clip('three', 'a', 8000));
+    for (const [speed, starts] of [[0.5, [0, 8000, 12000]], [2, [0, 2000, 6000]]] as const) {
+      const after = apply(before, [{ action: 'clip.ramp', clipId: 'one', speed }]);
+      expect(after.tracks[0]!.clips.map(part => [part.id, part.timelineStartMs])).toEqual([['one', starts[0]], ['two', starts[1]], ['three', starts[2]]]);
+      expect(clipSpeed(after.tracks[0]!.clips[0]!)).toBe(speed);
+      expect(after.transitions).toEqual(before.transitions);
+      expect(agentFocusResultViolation(before, after, 'speed')).toBeNull();
+    }
+    expect(applyEditorOperations(before, [{ action: 'clip.ramp', clipId: 'one', speed: 2, atMs: 1000 }], assets)).toMatchObject({ success: false });
+  });
+
   it('plays all of the footage once, easing in and out, with nothing between the parts', () => {
     const clips = apply(edit(clip('one', 'a', 0)), [slow]).tracks[0]!.clips;
     const speeds = clips.map(clipSpeed);

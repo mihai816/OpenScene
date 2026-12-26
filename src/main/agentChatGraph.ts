@@ -124,12 +124,13 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
 /**
  * A small model can describe an edit it was told to make and never make it.
  * That is worth asking about once. A question, on either side, is a real
- * answer and is left alone.
+ * answer and is left alone, unless the user has already approved the step:
+ * small models ask for a go-ahead they have been given.
  */
-function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string): boolean {
+function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string, approved = false): boolean {
   const requestIndex = messages.map(message => isHumanMessage(message) && !isInternalVisualEvidence(message)).lastIndexOf(true);
   const asked = (text: string): boolean => /[?？]/u.test(text);
-  return requestIndex >= 0 && !asked(messages[requestIndex]!.text) && !asked(reply) &&
+  return requestIndex >= 0 && (approved || (!asked(messages[requestIndex]!.text) && !asked(reply))) &&
     !messages.slice(requestIndex + 1).some(message => isToolMessage(message) && !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(message.name ?? ''));
 }
 
@@ -408,8 +409,14 @@ function sameChange(left: string, right: string): boolean {
   return shape(left) === shape(right);
 }
 
+/** The latest request and everything after it. */
+function currentRequest(messages: readonly BaseMessage[]): readonly BaseMessage[] {
+  const request = messages.filter(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !isEditorCheck(message) && !readRestoredEditResult(message)).at(-1);
+  return request ? messages.slice(messages.lastIndexOf(request)) : messages;
+}
+
 /** Edits this request has saved so far, with the arguments that produced them. */
-function savedEdits(messages: readonly BaseMessage[]): readonly { readonly tool: string; readonly callId: string; readonly args: string; readonly name: string; readonly durationMs: number }[] {
+export function savedEdits(messages: readonly BaseMessage[]): readonly { readonly projectId: string; readonly tool: string; readonly callId: string; readonly args: string; readonly name: string; readonly durationMs: number }[] {
   const request = messages.filter(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !readRestoredEditResult(message)).at(-1);
   const turn = request ? messages.slice(messages.lastIndexOf(request) + 1) : messages;
   const calls = new Map(turn.flatMap(message => isAiLike(message) ? message.tool_calls ?? [] : []).map(call => [call.id, JSON.stringify(call.args)]));
@@ -417,7 +424,7 @@ function savedEdits(messages: readonly BaseMessage[]): readonly { readonly tool:
     if (!isToolMessage(message) || !message.name || !CHILD_EDIT_TOOL_NAMES.has(message.name)) return [];
     try {
       const result = JSON.parse(String(message.content));
-      return result?.success === true && typeof result.projectId === 'string' ? [{ tool: message.name, callId: message.tool_call_id, args: calls.get(message.tool_call_id) ?? '', name: String(result.name), durationMs: Number(result.durationMs) }] : [];
+      return result?.success === true && typeof result.projectId === 'string' ? [{ projectId: result.projectId, tool: message.name, callId: message.tool_call_id, args: calls.get(message.tool_call_id) ?? '', name: String(result.name), durationMs: Number(result.durationMs) }] : [];
     } catch { return []; }
   });
 }
@@ -472,10 +479,12 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       });
       const activeContext = getEditProjectContext(configurable.editProjectContext);
       const family = activeContext && options.resolveProjectFamily ? await options.resolveProjectFamily(activeContext.projectId) : null;
-      const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
+      // A plan step stands alone, so a small model is not steered by the steps before it.
+      const history = config.configurable?.planStep === true ? currentRequest(state.messages) : state.messages;
+      const hasSystemPrompt = history.length > 0 && isSystemMessage(history[0]!);
       const messages = hasSystemPrompt
-        ? [...state.messages]
-        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus, state.focusAreas)), ...state.messages];
+        ? [...history]
+        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus, state.focusAreas)), ...history];
 
       if (configurable.interactionMode === 'proposal-only') {
         const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');
@@ -557,7 +566,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (!response.tool_calls?.length && configurable.interactionMode !== 'proposal-only' && toolsByName.has(CHILD_EDIT_TOOL) && activeContext && !saved
           && state.retryPending !== 'described' && state.rejectedCalls + 1 < MAX_REJECTED_CALLS
           // A focused request is always for a change, so plain prose without one is unfinished too.
-          && (describesEdit(response) || (((configurable.editFocus ?? 'everything') !== 'everything' || state.focusAreas?.includes('general') === false) && stoppedWithoutEditing(state.messages, replyText(response))))) {
+          && (describesEdit(response) || (((configurable.editFocus ?? 'everything') !== 'everything' || state.focusAreas?.includes('general') === false) && stoppedWithoutEditing(state.messages, replyText(response), config.configurable?.planStep === true)))) {
         return { rejectedCalls: state.rejectedCalls + 1, retryPending: 'described' as const };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
