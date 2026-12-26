@@ -56,6 +56,17 @@ describe('footage index', () => {
     expect(Math.max(...[0, ...times, 64_000].slice(1).map((time, index) => time - [0, ...times][index]!))).toBeLessThanOrEqual(5_000);
   }, 20_000);
 
+  it('keeps a real position and treats a corner answer as no position', async () => {
+    const invoke = vi.fn(async (messages: readonly { content: unknown }[]) => {
+      const count = (messages[1]!.content as Content).filter(part => part.type === 'image_url').length;
+      return new AIMessage(JSON.stringify({ frames: Array.from({ length: count }, (_, index) => ({ frame: index + 1, seen: 'A shape', interest: 4, subjectX: index ? 30 : 0, subjectY: index ? 0 : 0 })) }));
+    });
+    const index = await indexer(join(root, 'corner')).index(source(), { identity: 'corner@1', handle: { invoke } } as unknown as FootageModel, new AbortController().signal);
+    const subjects = index.evidence.filter(item => item.kind === 'frame').map(item => item.subject);
+    expect(subjects).toContain(undefined);
+    expect(subjects).toContainEqual({ x: 0.3, y: 0 });
+  });
+
   it('still finds the event when a long recording is read by keyframes', async () => {
     const long = join(root, 'long.mp4');
     await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x101418:s=160x90:r=5:d=240', '-vf',

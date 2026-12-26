@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readRestoredEditResult } from './agentChatRestoredEdits';
 import type { ProjectEditFamily } from '../shared/projectEditFamily';
 import { agentApprovalGroup, TIMELINE_APPROVAL_TOOL_NAMES } from '../shared/agentApprovalGroups';
@@ -24,7 +25,7 @@ import { getLlmModel } from '../shared/llmModels';
 import { projectEditInput } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
-import { agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
+import { REPLACES_REPLY_METADATA_KEY, agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
 import { isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
@@ -54,6 +55,7 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'Use createProjectEdit with operations for clip, track, title or canvas edits. If using canvas for a requested timeline edit, include applying its final output in the approved batch. ' +
   'Processing blocks keep original source ranges: edit block settings and reapply instead of repeatedly trimming an already processed source. Review readiness before applying and inspect the result afterward. ' +
   'To find when something happens in a recording, call findFootageMoments first: it covers the whole length. ' +
+  'To keep a fixed length around something seen, use createProjectEdit with ranges=[{"aroundMs":<timeline time where it is seen>,"lengthMs":<requested length>}] and never calculate the start or end yourself. ' +
   'For visual review with a vision-capable model, use watchProjectVideo for an overview, then perSecond=true ' +
   'on relevant windows of up to 20 seconds. Read visible text from the images and cite its source timestamp. ' +
   'For content-based edits, always inspect frames even if audio is silent, missing, or has an empty transcript. ' +
@@ -210,7 +212,7 @@ const AgentChatState = Annotation.Root({
     default: () => null
   }),
   messages: Annotation<BaseMessage[]>({
-    reducer: (current, update) => current.concat(update),
+    reducer: (current, update) => (update[0]?.additional_kwargs?.[REPLACES_REPLY_METADATA_KEY] === true ? current.slice(0, -1) : current).concat(update),
     default: () => []
   }),
   approvedToolScopes: Annotation<string[]>({
@@ -250,6 +252,8 @@ export interface BuildAgentChatGraphOptions {
   readonly createModel: AgentChatModelFactory;
   /** Main-owned words for the approval card, never the model's. */
   readonly describeApproval?: (toolName: string, args: Record<string, unknown>) => Promise<string | null>;
+  /** The step that belongs after a finished tool, such as reviewing a plan that was just made. It still needs its usual approval. */
+  readonly nextStep?: (toolName: string, result: string) => { readonly name: string; readonly args: Record<string, unknown> } | null;
 }
 
 const AUTO_APPROVABLE_EDITS = TIMELINE_APPROVAL_TOOL_NAMES;
@@ -263,7 +267,6 @@ const PROPOSAL_ONLY_PROMPT =
   'To retain one continuous interval, use the ranges-only shape {"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}. ' +
   'Replace the illustrated ID and times with the active saved project ID and requested bounds in absolute timeline milliseconds. ' +
   'Use the whole saved timeline to determine those bounds, with 0 <= startMs < endMs <= saved timeline duration. ' +
-  'When retaining an observed visual event, place its observed frame timestamp inside the half-open interval: startMs <= observed timestamp < endMs. ' +
   'Use startMs 0 to keep from the beginning and the saved timeline duration as endMs to keep through the end. ' +
   'For other edits use documented operations when appropriate. Never include operations or imports in a ranges payload. ' +
   'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied.';
@@ -273,9 +276,8 @@ function savedTimelineLimit(durationMs: unknown): string {
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return '';
   const end = Math.floor(durationMs);
   return ` The saved timeline is exactly ${end} ms long. Every endMs must be ${end} or less. ` +
-    'endMs itself is not kept, so an event at endMs is cut off. To keep a fixed length around one event, put the event in the middle: ' +
-    'startMs = event time minus half the length, endMs = startMs plus the length. ' +
-    `If that endMs is over ${end}, use endMs ${end} and startMs ${end} minus the length. If that startMs is below 0, use startMs 0 and endMs equal to the length.`;
+    'To keep a fixed length around something you saw, do not calculate startMs or endMs. ' +
+    'Write the moment and the length instead, as {"ranges":[{"aroundMs":<observed frame timestamp>,"lengthMs":<requested length>}]}. The editor works out exact times that fit and shows them to the user.';
 }
 
 function failedToolDetail(content: string): string | null {
@@ -327,6 +329,14 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         messages[0] = new SystemMessage(String(messages[0]!.content) + '\n\nYour previous response was intermediate commentary, not a final answer. Continue the requested work with the next supported tool now, through its normal approval gate, or give a genuine final clarification/blocker/result. Do not stop at a promise. Use actual tool results and do not repeat completed work or retry denied or failed actions merely to continue.');
       }
       progress?.(state.messages);
+      const finished = state.messages.at(-1);
+      const next = finished && isToolMessage(finished) && typeof finished.content === 'string' && state.toolFailure === null
+        && configurable.interactionMode !== 'proposal-only' && !state.childEditRecovery
+        ? options.nextStep?.(finished.name ?? '', finished.content) ?? null : null;
+      const openNext = () => ({ consecutiveCommentary: 0,
+        messages: [new AIMessage({ content: '', tool_calls: [{ id: `next-${randomUUID()}`, name: next!.name, args: next!.args }] })] });
+      // The user is about to be asked, so a small model does not get to forget. Where edits are approved in advance, the model still decides.
+      if (next && config.configurable?.approvalMode !== 'auto-edit' && state.approvedToolScopes.length === 0) return openNext();
       const failure = state.toolFailure;
       const recovery = state.childEditRecovery;
       const rejected = recovery?.phase === 'rejected' ? recovery : null;
@@ -384,6 +394,13 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           ? (settled && failure === null ? 'The corrected edit was applied. Review the saved child in the project.' : fallback)
           : response.content;
         return { messages: [new AIMessage(content)], toolFailure: null, consecutiveCommentary: 0 };
+      }
+      const silent = !response.tool_calls?.length && (typeof response.content === 'string' ? !response.content.trim() : response.content.length === 0);
+      if (silent && next) return openNext();
+      if (silent && finished && isToolMessage(finished)) {
+        return { consecutiveCommentary: 0, messages: [new AIMessage(korean
+          ? '모델이 답변을 보내지 않았습니다. 프로젝트에서 결과를 확인하거나 다시 요청해 주세요.'
+          : 'The model sent no reply. Check the result in the project, or ask again.')] };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
       const consecutiveCommentary = !response.tool_calls?.length && agentAssistantPhase(response) === 'commentary'

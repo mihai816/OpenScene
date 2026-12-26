@@ -143,7 +143,8 @@ export function parseFrameNotes(content: unknown, count: number): readonly Frame
     const index = item.frame as number - 1;
     if (index < 0 || index >= count || notes[index]) return null;
     const { subjectX: x, subjectY: y } = item;
-    const placed = [x, y].every(part => typeof part === 'number' && part >= 0 && part <= 100);
+    // Small models answer 0, 0 when they did not look for a position, and a subject is never centred on the corner.
+    const placed = [x, y].every(part => typeof part === 'number' && part >= 0 && part <= 100) && !(x === 0 && y === 0);
     notes[index] = { text: item.seen.trim().slice(0, 300), interest: Math.min(10, Math.max(0, item.interest)), ...(placed ? { subject: { x: (x as number) / 100, y: (y as number) / 100 } } : {}) };
   }
   return notes as FrameNote[];

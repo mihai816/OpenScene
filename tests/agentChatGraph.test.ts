@@ -9,6 +9,7 @@ import {
 } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
+import { reelNextStep } from '../src/main/reelAgentTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 
@@ -137,6 +138,36 @@ describe('agent chat graph', () => {
       expect.objectContaining({ text: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.' })
     ]) });
     expect(runs).toBe(1);
+  });
+
+  it('opens the approval card for a finished reel plan even when the model goes quiet', async () => {
+    const saved = vi.fn(async () => JSON.stringify({ success: true, projectId: 'reel' }));
+    const plan = tool(async () => JSON.stringify({ success: true, projectId: 'p', planId: 'plan-1' }), { name: 'planReel', description: 'Plan', schema: z.object({}) });
+    const create = tool(saved, { name: 'createReel', description: 'Save', schema: z.object({ projectId: z.string(), planId: z.string() }) });
+    const start = (approvalMode: 'ask' | 'auto-edit', ...replies: AIMessage[]) => {
+      const invoke = vi.fn(async () => replies.shift() ?? new AIMessage(''));
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [plan, create], mutatingToolNames: new Set(['createReel']), nextStep: reelNextStep,
+        describeApproval: async () => 'Top panel', createModel: () => ({ invoke }) }));
+      return { session, invoke, send: () => session.sendMessage({ conversationId: 'reel', text: 'Make a reel', modelId: 'openai/gpt-5.6-terra', approvalMode,
+        activeProject: { projectId: 'p', name: 'P', assetCount: 3, trackCount: 1 } }) };
+    };
+    const call = new AIMessage({ content: '', tool_calls: [{ id: 'plan-call', name: 'planReel', args: {} }] });
+
+    const asked = start('ask', call), waiting = await asked.send();
+    expect(waiting).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolName: 'createReel', summary: 'Top panel', args: { projectId: 'p', planId: 'plan-1' } } });
+    expect(asked.invoke).toHaveBeenCalledOnce();
+    expect(saved).not.toHaveBeenCalled();
+    const done = await asked.session.respondToApproval({ conversationId: 'reel', toolCallId: waiting.pendingApproval!.toolCallId, decision: 'approve' });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(done).toMatchObject({ status: 'idle' });
+    expect(done.messages.at(-1)?.text).toContain('sent no reply');
+
+    // Edits approved in advance: a model that answers instead of saving is respected.
+    saved.mockClear();
+    expect((await start('auto-edit', call, new AIMessage('Here is the plan. Save it?')).send()).messages.at(-1)?.text).toBe('Here is the plan. Save it?');
+    expect(saved).not.toHaveBeenCalled();
+    expect(reelNextStep('planReel', '{"success":false,"error":"x"}')).toBeNull();
+    expect(reelNextStep('createReel', '{"success":true,"projectId":"p","planId":"q"}')).toBeNull();
   });
 
   it('auto-approves local edits only for the active project and keeps export gated', async () => {

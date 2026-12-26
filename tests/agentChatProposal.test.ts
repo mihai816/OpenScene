@@ -280,9 +280,8 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
     expect(systemPrompt).toContain('The saved timeline is exactly 30000 ms long. Every endMs must be 30000 or less.');
-    expect(systemPrompt).toContain('put the event in the middle');
-    expect(systemPrompt).toContain('If that endMs is over 30000, use endMs 30000 and startMs 30000 minus the length.');
-    expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
+    expect(systemPrompt).toContain('do not calculate startMs or endMs');
+    expect(systemPrompt).toContain('"aroundMs":<observed frame timestamp>');
     expect(systemPrompt).not.toContain('```openscene-choices');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
     expect(draft).toMatchObject({ status: 'idle', editDraft: { projectId: source.id }, pendingApproval: null });
@@ -312,6 +311,45 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     expect(timelineDurationMs(child!.timeline)).toBe(15_000);
     expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: 5000, sourceEndMs: 20_000 });
     expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it.each([
+  ['openscene-edit-draft', 24_667, [15_000, 30_000]], ['json', 12_000, [4500, 19_500]], ['bare JSON', 3000, [0, 15_000]]
+] as const)('works out a fixed length around a moment in a %s draft', async (language, aroundMs, [startMs, endMs]) => {
+  await withProposalProject(async (projects, server, source) => {
+    const wanted = { projectId: source.id, ranges: [{ aroundMs, lengthMs: 15_000 }] };
+    const { session, invoke } = proposalSession(server, language === 'bare JSON' ? new AIMessage(JSON.stringify(wanted)) : replyWithDraft(wanted, language));
+    const input = { conversationId: 'moment', modelId, hasUnsavedTimeline: false, activeProject: {
+      projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    const draft = await session.sendMessage({ ...input, text: request });
+    expect(draft.error).toBeUndefined();
+    const shown = draft.messages.at(-1)!.text;
+    expect(draft.messages.filter(message => message.role === 'assistant')).toHaveLength(1);
+    expect(shown).not.toContain('aroundMs');
+    expect(JSON.parse(shown.slice(shown.indexOf('{'), shown.lastIndexOf('}') + 1))).toEqual({ projectId: source.id, ranges: [{ startMs, endMs }] });
+    expect(await projects.list()).toHaveLength(1);
+    expect((await session.sendMessage({ ...input, text: 'Apply proposal', applyEditDraftId: draft.editDraft!.id })).status).toBe('idle');
+    expect(invoke).toHaveBeenCalledOnce();
+    const child = await projects.open((await projects.list()).find(item => item.id !== source.id)!.id);
+    expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: startMs, sourceEndMs: endMs });
+  });
+});
+
+it('refuses a moment or length outside the timeline, and shows exact times before approval', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const input = { text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    for (const [range, reason] of [[{ aroundMs: 30_000, lengthMs: 5000 }, 'after the end'], [{ aroundMs: 5000, lengthMs: 31_000 }, 'cannot be kept']] as const) {
+      const draft = await proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [range] })).session.sendMessage({ ...input, conversationId: reason });
+      expect(draft.editDraft).toBeUndefined();
+      expect(draft.error).toContain(reason);
+      expect(await server.createProjectEdit({ projectId: source.id, ranges: [range] })).toMatchObject({ success: false, error: expect.stringContaining(reason) });
+    }
+    expect(await projects.list()).toHaveLength(1);
+    const edit = { projectId: source.id, ranges: [{ aroundMs: 24_667, lengthMs: 15_000 }] };
+    expect(await server.describeKeptRanges(edit)).toBe('Keeps 15 s to 30 s.');
+    expect(await server.describeKeptRanges({ projectId: source.id, ranges: [{ startMs: 0, endMs: 1000 }] })).toBeNull();
+    expect(await server.createProjectEdit(edit)).toMatchObject({ success: true, durationMs: 15_000 });
   });
 });
 

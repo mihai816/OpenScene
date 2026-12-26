@@ -22,6 +22,15 @@ function activeProject(config: Config): string | undefined {
 
 const refused = (error: string): string => JSON.stringify({ success: false, error });
 
+/** A finished plan goes straight to its approval card. */
+export function reelNextStep(toolName: string, result: string): { name: string; args: { projectId: string; planId: string } } | null {
+  if (toolName !== REEL_PLAN_TOOL) return null;
+  try {
+    const { success, projectId, planId } = JSON.parse(result) as Record<string, unknown>;
+    return success === true && typeof projectId === 'string' && typeof planId === 'string' ? { name: REEL_CREATE_TOOL, args: { projectId, planId } } : null;
+  } catch { return null; }
+}
+
 export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'moments'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string): readonly DynamicStructuredTool[] {
   // Frames of private footage only ever go to a model on this computer.
   const permitted = (projectId: string, config: Config): FootageModel | string => {

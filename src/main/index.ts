@@ -96,7 +96,7 @@ import { ShortsService } from './shortsService';
 import { createShortsCandidateProvider } from './shortsCandidateProvider';
 import { FootageIndexer } from './footageIndex';
 import { ReelService } from './reelService';
-import { createReelTools, REEL_CREATE_TOOL } from './reelAgentTools';
+import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractVideoFrames } from './videoFrameAnalysis';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
@@ -735,7 +735,9 @@ async function installIpcHandlers(): Promise<void> {
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
     childEditRecovery: mcpServerInstance,
-    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId) : null,
+    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId)
+      : toolName === 'createProjectEdit' ? mcpServerInstance.describeKeptRanges(args) : null,
+    nextStep: reelNextStep,
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });

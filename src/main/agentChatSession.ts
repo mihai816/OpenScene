@@ -25,9 +25,9 @@ import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
-import { projectEditInput } from '../shared/projectEditBatch';
+import { projectEditInput, resolveEditRanges } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
-import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
+import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, REPLACES_REPLY_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
   readonly familyRootId: string | null;
@@ -83,9 +83,19 @@ function readEditDraftPayload(text: string): EditDraft['payload'] | null | undef
   return parsed.length === 1 ? parsed[0] ?? null : null;
 }
 
+const FENCED_BLOCK = /^( {0,3})(`{3,}|~{3,})([^\r\n]*\r?\n)([\s\S]*?)^ {0,3}\2[ \t]*$/gmu;
+
+/** Shows the times that will be used in place of a moment and a length. */
+function showExactRanges(text: string, payload: EditDraft['payload']): string {
+  const exact = JSON.stringify(payload, null, 2);
+  if (parseEditDraftBody(text)) return `\`\`\`openscene-edit-draft\n${exact}\n\`\`\``;
+  return text.replace(FENCED_BLOCK, (block, indent: string, marker: string, label: string, body: string) =>
+    parseEditDraftBody(body) ? `${indent}${marker}${label}${exact}\n${marker}` : block);
+}
+
 function draftRejection(payload: EditDraft['payload'] | null, durationMs: number | null): string {
   const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
-  const overrun = durationMs ? payload?.ranges?.find(range => range.endMs > durationMs) : undefined;
+  const overrun = durationMs ? payload?.ranges?.flatMap(range => 'endMs' in range ? [range] : []).find(range => range.endMs > durationMs) : undefined;
   return overrun && durationMs
     ? `The proposed range ${seconds(overrun.startMs)} to ${seconds(overrun.endMs)} runs past the end of the saved timeline, which is ${seconds(durationMs)} long. Nothing was changed. Ask for a range that ends by ${seconds(durationMs)}.`
     : 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.';
@@ -94,7 +104,7 @@ function draftRejection(payload: EditDraft['payload'] | null, durationMs: number
 /** The ranges that do fit. The model still decides which one the user meant. */
 function overrunCorrection(payload: EditDraft['payload'] | null, durationMs: number | null): string | null {
   const range = payload?.ranges?.length === 1 ? payload.ranges[0]! : undefined;
-  if (!range || !durationMs || range.endMs <= durationMs || range.startMs >= durationMs) return null;
+  if (!range || !('endMs' in range) || !durationMs || range.endMs <= durationMs || range.startMs >= durationMs) return null;
   const end = Math.floor(durationMs), lengthMs = range.endMs - range.startMs;
   return `[OpenScene check] The range ${range.startMs} to ${range.endMs} ms does not fit: the saved timeline ends at ${end} ms. ` +
     (lengthMs <= end ? `If the user asked for a fixed length, use startMs ${end - lengthMs} and endMs ${end}. ` : '') +
@@ -197,6 +207,14 @@ export class AgentChatSessionManager {
           payload = readEditDraftPayload(reply.text) ?? null;
         }
         if (payload === undefined) return turn;
+        if (payload?.ranges?.some(range => 'aroundMs' in range) && durationMs !== null) {
+          try {
+            payload = { ...payload, ranges: resolveEditRanges(payload.ranges, durationMs) };
+          } catch (error) {
+            return { ...turn, error: `${(error as Error).message} Nothing was changed.` };
+          }
+          turn = await this.rewriteReply(input.conversationId, text => showExactRanges(text, payload!));
+        }
         if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
             await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal)) {
           config.signal?.throwIfAborted();
@@ -210,6 +228,22 @@ export class AgentChatSessionManager {
     } catch (err) {
       return this.errorState(input.conversationId, err);
     }
+  }
+
+  /** Replaces the text of the newest reply, so the user and later turns both see the same words. */
+  private async rewriteReply(conversationId: string, rewrite: (text: string) => string): Promise<AgentChatTurnState> {
+    const { AIMessage } = await import('@langchain/core/messages');
+    const config = this.runnableConfig(conversationId);
+    const read = async () => (await this.graph.getState(config)).values as { messages?: BaseMessage[] };
+    const last = (await read()).messages?.at(-1);
+    if (last && isAiLike(last)) {
+      const content = typeof last.content === 'string' ? rewrite(last.content)
+        : last.content.map(block => block.type === 'text' && typeof block.text === 'string' ? { ...block, text: rewrite(block.text) } : block);
+      const usage = (last as InstanceType<typeof AIMessage>).usage_metadata;
+      await this.graph.updateState(config, { messages: [new AIMessage({ ...(last.id ? { id: last.id } : {}), content: content as string,
+        additional_kwargs: { ...last.additional_kwargs, [REPLACES_REPLY_METADATA_KEY]: true }, response_metadata: last.response_metadata, ...(usage ? { usage_metadata: usage } : {}) })] }, 'agent');
+    }
+    return this.toTurnState(conversationId, await read());
   }
 
   private async applyEditDraft(input: AgentChatSendInput, mode: AgentChatInteractionMode): Promise<AgentChatTurnState> {

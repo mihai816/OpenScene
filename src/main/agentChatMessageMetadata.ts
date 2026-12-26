@@ -37,3 +37,6 @@ export function agentAssistantPhase(message: BaseMessage): AgentChatMessagePhase
   }
   return isAgentChatMessagePhase(message.additional_kwargs.phase) ? message.additional_kwargs.phase : undefined;
 }
+
+/** Marks a reply that takes the place of the one before it. */
+export const REPLACES_REPLY_METADATA_KEY = 'openSceneReplacesReply';

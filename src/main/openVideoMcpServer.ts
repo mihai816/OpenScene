@@ -1,5 +1,5 @@
 import { CLIP_FADE_MAX_MS } from '../shared/timelineTypes';
-import { projectEditInput } from '../shared/projectEditBatch';
+import { projectEditInput, resolveEditRanges } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
 import { getSavedProjectFamily } from './projectEditFamily';
@@ -79,7 +79,7 @@ function applyProjectEditTimeline(
   edit: z.infer<typeof projectEditInput>,
   operations: readonly Record<string, unknown>[]
 ) {
-  if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
+  if (edit.ranges) return retainTimelineRanges(source.timeline, resolveEditRanges(edit.ranges, timelineDurationMs(source.timeline)));
   if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) {
     throw new Error('An import alias conflicts with an existing asset.');
   }
@@ -989,13 +989,26 @@ export class OpenVideoMcpServer {
           { action: 'clip.add', id: 'intro-clip', assetId: 'intro-media', trackId: 'existing-video-track-id', startMs: 0, sourceStartMs: 0, sourceEndMs: 4000 }],
         clock: 'Use current target timeline times, latest chapter first. Gaps pause every lane and caption together. Read rendered source trims/duration first; do not ask for manual imports. Remove only requested title IDs. Explicit canvas.refreshSources adopts the assembled timeline for later graph processing.'
       },
-      retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
+      retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] },
+      retainMomentExample: { projectId: 'active-project-id', ranges: [{ aroundMs: 42000, lengthMs: 15000 }] } };
   }
 
   /** Length of the saved timeline, which a proposal turn needs to stay inside it. */
   async getSavedTimelineDurationMs(projectId: string): Promise<number | null> {
     const source = await this.projectStore?.open(projectId);
     return source ? timelineDurationMs(source.timeline) : null;
+  }
+
+  /** Exact times for the approval card when a range was given as a moment and a length. */
+  async describeKeptRanges(args: Record<string, unknown>): Promise<string | null> {
+    const edit = projectEditInput.safeParse(args);
+    if (!edit.success || !edit.data.ranges?.some(range => 'aroundMs' in range)) return null;
+    const durationMs = await this.getSavedTimelineDurationMs(edit.data.projectId);
+    if (durationMs === null) return null;
+    try {
+      const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
+      return `Keeps ${resolveEditRanges(edit.data.ranges, durationMs).map(range => `${seconds(range.startMs)} to ${seconds(range.endMs)}`).join(', ')}.`;
+    } catch (error) { return error instanceof Error ? error.message : null; }
   }
 
   async getProjectEditDraftRevision(projectId: string): Promise<string | null> {
@@ -1018,7 +1031,7 @@ export class OpenVideoMcpServer {
     }
   }
 
-  @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
+  @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain; for a fixed length around one moment send {aroundMs,lengthMs} and the exact times are worked out. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
   async createProjectEdit(
     params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string
