@@ -63,7 +63,9 @@ Side effects of a permitted edit still happen: shortening or deleting a clip can
 OPENSCENE_EVAL_MODEL=qwen3.5:9b npm run eval:agent
 ```
 
-It needs FFmpeg, Ollama and the model, and uses the agent loop, tools and saved projects of the app without its window. Edits are approved; everything else, such as exports or paid calls, is denied. `OPENSCENE_EVAL_FOCUS` is `auto` (default), `everything` or `matching`, `OPENSCENE_EVAL_ONLY` takes case ids, `OPENSCENE_EVAL_ROUNDS` repeats, and `OPENSCENE_EVAL_OUT` appends one JSON line per request. Models vary between runs, so repeat before trusting a difference of one or two. The test says whether edits are correct, not whether a video is good.
+`OPENSCENE_EVAL_MODEL=claude-code/haiku` or `codex` uses that CLI instead, with its own login and usage limits; `OPENSCENE_EVAL_PARALLEL=3` then runs three requests at once.
+
+It needs FFmpeg and the model, and uses the agent loop, tools and saved projects of the app without its window. Edits are approved; everything else, such as exports or paid calls, is denied. `OPENSCENE_EVAL_FOCUS` is `auto` (default), `everything` or `matching`, `OPENSCENE_EVAL_ONLY` takes case ids, `OPENSCENE_EVAL_ROUNDS` repeats, and `OPENSCENE_EVAL_OUT` appends one JSON line per request. Models vary between runs, so repeat before trusting a difference of one or two. The test says whether edits are correct, not whether a video is good.
 
 The ordinary test run needs no model. It checks that every case accepts a correct answer and rejects an unchanged project.
 

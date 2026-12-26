@@ -20,6 +20,7 @@ import { createReelTools } from '../src/main/reelAgentTools';
 import { createSpeechGenerationTools } from '../src/main/speechGenerationTools';
 import { createSubtitleExportTool } from '../src/main/subtitleExportTool';
 import { CHILD_EDIT_TOOL_NAMES } from '../src/shared/agentApprovalGroups';
+import { LOCAL_CHAT_MODEL_IDS } from '../src/shared/agentChat';
 import type { AgentFocusChoice } from '../src/shared/agentEditFocus';
 import { applyEditorOperations } from '../src/shared/editorOperations';
 import { retainTimelineRanges } from '../src/shared/retainTimelineRanges';
@@ -47,11 +48,16 @@ describe('the fixed agent test', () => {
  * The same requests with a real model, on the agent loop, tools and saved projects the app uses.
  *
  *   OPENSCENE_EVAL_MODEL=qwen3.5:9b npm run eval:agent
+ *   OPENSCENE_EVAL_MODEL=claude-code/haiku OPENSCENE_EVAL_PARALLEL=3 npm run eval:agent
  *
+ * A name alone is an Ollama model. A `claude-code` or `codex` one uses that CLI, its login and its usage limits.
+ * OPENSCENE_EVAL_PARALLEL runs several requests at once; keep it at 1 for a model on this computer.
  * OPENSCENE_EVAL_FOCUS: everything, auto (default) or matching. OPENSCENE_EVAL_ONLY: comma-separated case ids.
  * OPENSCENE_EVAL_ROUNDS repeats. OPENSCENE_EVAL_OUT appends one JSON line per request.
  */
 const env = process.env, model = env.OPENSCENE_EVAL_MODEL;
+const runtime = (['claude-code', 'codex'] as const).find(name => model === name || model?.startsWith(`${name}/`));
+const modelId = runtime ? `${LOCAL_CHAT_MODEL_IDS[runtime]}${model!.slice(runtime.length)}` : `local_ollama/${model}`;
 const only = env.OPENSCENE_EVAL_ONLY?.split(',');
 const LIMIT_MS = 240_000;
 
@@ -69,15 +75,17 @@ describe.skipIf(!model)(`agent edits with ${model}`, () => {
           '-f', 'lavfi', '-i', `sine=frequency=440:duration=${CLIP_MS / 1000}`, '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', '-c:a', 'aac', media(name)])),
         run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=220:duration=${3 * CLIP_MS / 1000}`, media('music')])
       ]);
-      for (let round = 0; round < Number(env.OPENSCENE_EVAL_ROUNDS ?? 1); round++) {
-        for (const entry of AGENT_EDIT_CASES.filter(candidate => !only || only.includes(candidate.id))) {
+      const queue = Array.from({ length: Number(env.OPENSCENE_EVAL_ROUNDS ?? 1) }, (_, round) => AGENT_EDIT_CASES.filter(candidate => !only || only.includes(candidate.id)).map(entry => ({ entry, round }))).flat();
+      await Promise.all(Array.from({ length: Number(env.OPENSCENE_EVAL_PARALLEL ?? 1) }, async () => {
+        for (let next = queue.shift(); next; next = queue.shift()) {
+          const { entry, round } = next;
           const outcome = await askModel(entry, directory, media);
           total++;
           if (outcome.passed) passed++;
           lines.push(`${outcome.passed ? 'pass' : 'FAIL'} ${entry.id.padEnd(24)} ${outcome.calls} calls, largest ${outcome.largestInput} tokens, ${(outcome.ms / 1000).toFixed(1)}s ${outcome.areas}${outcome.passed ? '' : ` | ${outcome.detail}`}`);
           if (env.OPENSCENE_EVAL_OUT) await appendFile(env.OPENSCENE_EVAL_OUT, `${JSON.stringify({ model, focus: env.OPENSCENE_EVAL_FOCUS ?? 'auto', round, id: entry.id, ...outcome })}\n`);
         }
-      }
+      }));
     } finally {
       await rm(directory, { recursive: true, force: true });
       console.log([`${model}, focus ${env.OPENSCENE_EVAL_FOCUS ?? 'auto'}: ${passed} of ${total}`, ...lines].join('\n'));
@@ -128,7 +136,7 @@ async function askModel(entry: EvalCase, directory: string, media: (name: string
   // One menu choice covers one aspect; a request over several, or a question, leaves it at Everything.
   const editFocus: AgentFocusChoice = mode === 'matching' ? (entry.focus.length === 1 ? entry.focus[0]! : 'everything') : mode as AgentFocusChoice;
   const started = Date.now();
-  let turn = await session.sendMessage({ conversationId: 'eval', text: entry.request, modelId: `local_ollama/${model}`, editFocus,
+  let turn = await session.sendMessage({ conversationId: 'eval', text: entry.request, modelId, editFocus,
     ...(env.OPENSCENE_EVAL_OLLAMA_URL ? { ollamaBaseUrl: env.OPENSCENE_EVAL_OLLAMA_URL } : {}),
     activeProject: { projectId: project.id, name: project.name, assetCount: 4, trackCount: 2 } });
   for (let answers = 0; turn.pendingApproval && answers < 12; answers++) {
