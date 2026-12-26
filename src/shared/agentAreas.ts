@@ -16,7 +16,7 @@ export const OPEN_EDITING_TOOLS = 'openEditingTools';
 /** Work most requests never touch. Their tools and instructions stay out of the way until a request needs them. */
 const JOBS: Record<AgentJob, { readonly purpose: string; readonly tools: readonly string[]; readonly guidance: string }> = {
   shorts: {
-    purpose: 'making several short videos out of one long video',
+    purpose: 'making several short videos out of one long video, or a separate clip of each moment that shows something',
     tools: ['createAutoClipShorts', 'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'getShortsJob', 'listShortsJobs', 'cancelShortsJob', 'planAutoClipEdit'],
     guidance: 'For other shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results.'
   },

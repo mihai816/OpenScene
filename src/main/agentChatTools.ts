@@ -9,6 +9,7 @@ import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ShortsStartInput } from '../shared/shortsTypes';
+import { CUE_CLIP_LIMITS } from '../shared/visualCue';
 import { runShortsJobTool } from './shortsAgentTools';
 import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from './publishAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
@@ -111,6 +112,8 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const response = await runShortsJobTool(instance, () => instance.startShortsSelection({ projectId: args.projectId, assetId: args.assetId ?? 'timeline', modelId: selected.modelId!,
       ...(outputMode === undefined ? {} : { outputMode }),
       ...(outputMode === 'edit-tabs' ? { sourceMode: 'timeline' as const } : {}),
+      ...(args.visualCue === undefined ? {} : { visualCue: args.visualCue }),
+      ...(args.wholePicture ? { wholePicture: true as const } : {}),
       ...(args.requestedCount === undefined ? {} : { requestedCount: args.requestedCount }),
       ...(args.minDurationMs === undefined ? {} : { minDurationMs: args.minDurationMs }),
       ...(args.maxDurationMs === undefined ? {} : { maxDurationMs: args.maxDurationMs }),
@@ -119,15 +122,18 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
       ...(selected.reasoningEffort === undefined ? {} : { reasoningEffort: selected.reasoningEffort }) }), config?.signal, toolProgressReporter(config));
     return JSON.stringify(response);
   }, { name, description,
-    schema: z.object({ projectId: z.string().min(1), assetId: outputMode === 'edit-tabs' ? z.string().min(1).optional() : z.string().min(1), requestedCount: z.number().int().min(1).max(5).optional(), minDurationMs: z.number().int().positive().optional(), maxDurationMs: z.number().int().positive().optional() }).strict() });
+    schema: z.object({ projectId: z.string().min(1), assetId: outputMode === 'edit-tabs' ? z.string().min(1).optional() : z.string().min(1), 
+      visualCue: z.string().trim().min(1).max(CUE_CLIP_LIMITS.maxCueLength).optional().describe('What to look for on screen, in the user\'s own words, such as "every deadlift set, skip the rest periods". Clips are then chosen from the picture instead of speech.'),
+      wholePicture: z.boolean().optional().describe('true keeps the whole picture with bars. By default a clip chosen by visualCue fills the upright frame around the subject.'),
+      requestedCount: z.number().int().min(1).max(CUE_CLIP_LIMITS.maxCount).optional().describe('At most 5 without visualCue.'), minDurationMs: z.number().int().positive().optional(), maxDurationMs: z.number().int().positive().optional() }).strict() });
   const selection = selectionTool('startShortsSelection', 'Select candidates for explicit review only. Requires approval for provider use. Read the durable job before deciding whether to create editable projects.');
-  const autoClip = selectionTool('createAutoClipShorts', 'Create shorts from the current edit timeline, including separate audio tracks. One approval covers transcription, selection, editable child tabs, and rendering MP4s to the project folder.', 'edit-tabs');
+  const autoClip = selectionTool('createAutoClipShorts', 'Create shorts from the current edit timeline, including separate audio tracks. One approval covers transcription, selection, editable child tabs, and rendering MP4s to the project folder. Pass visualCue whenever the user says what the clips should show, and always for gym, sport or other footage without speech; it needs a local vision model, or Claude Code once the user has allowed it in Settings, Data & Privacy. Only the user can allow it. With visualCue, omit requestedCount to get every part that fits, up to 12. Report warnings from the result: they name parts that were left out.', 'edit-tabs');
   const materialize = tool(async (args, config) => JSON.stringify(await runShortsJobTool(instance, () => instance.createShortsProjects(args), config?.signal)), {
     name: 'createShortsProjects', description: 'After reviewing evidence and obtaining approval, create separate editable shorts projects with reviewed captions. Waits for completion and returns actual result project IDs. This is not MP4 rendering. Original media is preserved.',
-    schema: z.object({ jobId: z.string().min(1), candidateIds: z.array(z.string().min(1)).min(1).max(5) }).strict() });
+    schema: z.object({ jobId: z.string().min(1), candidateIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
   const render = tool(async (args, config) => JSON.stringify(await runShortsJobTool(instance, () => instance.exportShortsVideos(args), config?.signal, toolProgressReporter(config))), {
     name: 'exportShortsVideos', description: 'Separately approved FFmpeg rendering of created result projects to actual local MP4 videos. Waits for completion; report completed/failed/cancelled items accurately. Results are in the video list. Do not claim all outputs completed on a partial run.',
-    schema: z.object({ jobId: z.string().min(1), resultProjectIds: z.array(z.string().min(1)).min(1).max(5) }).strict() });
+    schema: z.object({ jobId: z.string().min(1), resultProjectIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
   const exportVideo = tool(async (args, config) => {
     const report = toolProgressReporter(config);
     const { projectId, metadataPrivacyMode } = args;

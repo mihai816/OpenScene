@@ -22,6 +22,7 @@
 .production-studio__form, .production-studio__form label, .production-studio__results { display: grid; gap: var(--os-space-2); min-inline-size: 0; }
 .production-studio__form select[multiple] { block-size: auto; min-block-size: 60px; padding-block: var(--os-space-1); }
 .production-studio__form label { font-size: var(--type-control); }
+.production-studio__form .production-studio__check { display: flex; align-items: center; }
 .production-studio__form button { justify-self: start; }
 .production-studio__cards, .production-studio__steps { display: flex; flex-wrap: wrap; gap: var(--os-space-2); padding: 0; }
 .production-studio__steps { list-style: none; }

@@ -321,6 +321,7 @@ export function createAgentChatModel(
         const limit = limitMs ? { ms: limitMs, controller: new AbortController() } : undefined;
         const invocationSignal = limit ? AbortSignal.any([limit.controller.signal, ...(options?.signal ? [options.signal] : [])]) : options?.signal;
         const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
+          ...(options?.localOllamaSteady ? { temperature: 0, presencePenalty: 0 } : {}),
           ...(format ? { think: false, format } : thinks ? {} : { think: false }), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
           return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
