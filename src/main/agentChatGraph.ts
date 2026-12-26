@@ -48,7 +48,8 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'When asked to insert already-rendered intro/chapter videos from related edit tabs, inspect their saved timelines for media IDs, source trims and durations; do not ask the user to import them manually or rerender completed clips. Submit one createProjectEdit with imports=[{sourceProjectId,assetId,as}] and operations referencing each alias as clip.add assetId. Remove only the requested lower-title IDs. For insertion, use timeline.insertGap (all picture/audio/captions shift together), then clip.add at the gap start. Insert chapter points from latest to earliest in the current target timeline clock, then insert the intro, to avoid timestamp drift. Keep source ranges/speed and speech intact. If adopting a new assembled canvas baseline, include explicit canvas.refreshSources. One 4-second intro plus four 2-second cards adds 12 seconds; report actual output length, not the old length. ' +
   'For a requested edit, apply it with createProjectEdit as one approved batch on the active project, yielding a saved editable child. Do not leave a plan or a canvas draft instead of applying the requested edit. ' +
   'For a shorter highlight cut such as a five-minute version, use createProjectEdit with ordered non-overlapping retained timeline ranges. Cut near complete phrases using transcript evidence; this tool keeps video, separate audio, and timed captions synchronized. Use the current edit timeline clock, converting original asset times through clip placement, speed and trims. Use AutoClip only when the user asks for shorts or explicitly invokes that skill. ' +
-  'For shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results. ' +
+  'For a reel or short with several videos stacked as panels, call planReel once with the user request, then createReel with the returned planId. To replace one panel of an open reel, call planReel with onlyPanel, then createReel. To move or zoom the framing of an existing panel, use createProjectEdit with one panel.reframe operation such as {"action":"panel.reframe","row":2,"moveX":-0.1} for slightly left; row 1 is the top. ' +
+  'For other shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results. ' +
   'Canvas cards share clip IDs with the timeline. Read getEditingCapabilities and getCanvasWorkflow to discover blocks, parameters, quick starts and every editing operation. ' +
   'Use createProjectEdit with operations for clip, track, title or canvas edits. If using canvas for a requested timeline edit, include applying its final output in the approved batch. ' +
   'Processing blocks keep original source ranges: edit block settings and reapply instead of repeatedly trimming an already processed source. Review readiness before applying and inspect the result afterward. ' +
@@ -246,6 +247,8 @@ export interface BuildAgentChatGraphOptions {
   readonly resolveProjectFamily?: (activeProjectId: string) => Promise<ProjectEditFamily | null>;
   readonly childEditRecovery?: Pick<OpenVideoMcpServer, 'getProjectEditDraftRevision' | 'validateProjectEditDraft'>;
   readonly createModel: AgentChatModelFactory;
+  /** Main-owned words for the approval card, never the model's. */
+  readonly describeApproval?: (toolName: string, args: Record<string, unknown>) => Promise<string | null>;
 }
 
 const AUTO_APPROVABLE_EDITS = TIMELINE_APPROVAL_TOOL_NAMES;
@@ -422,7 +425,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           decisions[call.id] = 'approve';
           continue;
         }
+        const summary = await options.describeApproval?.(call.name, (call.args ?? {}) as Record<string, unknown>);
         const proposal: AgentToolCallProposal = {
+          ...(summary ? { summary } : {}),
           toolCallId: call.id,
           toolName: call.name,
           ...(scope !== undefined && group ? { approvalGroup: group } : {}),

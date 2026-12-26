@@ -94,9 +94,13 @@ import { registerTranscriptionIpcHandlers } from './transcriptionIpcHandlers';
 import { TranscriptionService } from './transcriptionService';
 import { ShortsService } from './shortsService';
 import { createShortsCandidateProvider } from './shortsCandidateProvider';
+import { FootageIndexer } from './footageIndex';
+import { ReelService } from './reelService';
+import { createReelTools, REEL_CREATE_TOOL } from './reelAgentTools';
+import { extractVideoFrames } from './videoFrameAnalysis';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
-import { discoverOllama, isLocalOllamaEditModel } from './ollamaDiscovery';
+import { discoverOllama, discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
 import { measureExportedFile } from './exportMeasurement';
 import { detectVideoSceneCuts } from './videoSceneDetection';
 import { ReaProcessError } from './reaVideoAnalysisProcess';
@@ -230,6 +234,44 @@ const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async (
   return ffmpeg.executablePath;
 }, notifyProjectTimelineChanged, undefined, undefined, videoGeneration);
 
+async function measureVideoSource(projectId: string, assetId: string) {
+  const ffmpeg = await discoverFfmpeg();
+  if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg and FFprobe.');
+  const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
+  if (!source) throw new Error('The local source is unavailable.');
+  try {
+    const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath: source.filePath });
+    if (!measured) throw new Error('Source inspection requires FFprobe beside FFmpeg.');
+    return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx, hasSoundTrack: measured.hasSoundTrack };
+  } finally { await source.file.close(); }
+}
+
+const reelService = new ReelService({
+  directory: join(app.getPath('userData'), 'reel-plans'), projects: projectStore, measure: measureVideoSource, onChildSaved: notifyProjectTimelineChanged,
+  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
+  indexer: new FootageIndexer({
+    directory: join(app.getPath('userData'), 'footage-index'), extractFrames: extractVideoFrames,
+    projectExists: async projectId => (await projectStore.open(projectId).catch(() => undefined)) !== null,
+    ffmpegPath: async () => {
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
+      return ffmpeg.executablePath;
+    },
+    transcribe: async (source, signal) => {
+      if (!(await transcriptionService.runtimeStatus()).ready) return 'unavailable';
+      const started = await transcriptionService.start({ projectId: source.projectId, assetId: source.assetId, language: 'auto' });
+      if (!started.ok) return 'unavailable';
+      while (!transcriptionService.isSettled(started.value.id)) {
+        if (signal.aborted) transcriptionService.cancel(started.value.id);
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const job = transcriptionService.get(started.value.id);
+      if (job?.errorCode === 'no_spoken_segments' || job?.errorCode === 'no_audio_track') return [];
+      return job?.status === 'completed' && job.draft ? job.draft.cues : 'unavailable';
+    }
+  })
+});
+
 const shortsService = new ShortsService({
   projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
   onChildSaved: notifyProjectTimelineChanged,
@@ -237,17 +279,7 @@ const shortsService = new ShortsService({
   providerFor: input => createShortsCandidateProvider(createAgentChatModel([], credentialStore, chatGptOAuthService)({
     modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
   }), { localOllamaDirectJson: isLocalOllamaEditModel(input.modelId, input.ollamaBaseUrl, input.openAiAuthMode) }),
-  measureSource: async (projectId, assetId) => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg and FFprobe.');
-    const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
-    if (!source) throw new Error('The local source is unavailable.');
-    try {
-      const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath: source.filePath });
-      if (!measured) throw new Error('Source inspection requires FFprobe beside FFmpeg.');
-      return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx, hasSoundTrack: measured.hasSoundTrack };
-    } finally { await source.file.close(); }
-  },
+  measureSource: measureVideoSource,
   detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new ReaProcessError('runtime-unavailable');
@@ -685,8 +717,15 @@ async function installIpcHandlers(): Promise<void> {
   const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
     createAgentChatModel([], credentialStore, chatGptOAuthService));
   const hyperframes = createHyperframesTool(comfyShots, projectStore);
+  const reelTools = createReelTools(reelService, ({ modelId, ollamaBaseUrl, openAiAuthMode }) => {
+    if (!isLocalOllamaEditModel(modelId, ollamaBaseUrl, openAiAuthMode)) return 'Watching whole recordings needs a local Ollama model. Choose one in the model menu; your footage stays on this computer.';
+    const discovered = discoveredOllamaModel(modelId, ollamaBaseUrl);
+    if (!discovered?.vision) return 'This model cannot see video frames. Choose a local model with vision, such as qwen3.5.';
+    return { identity: `${discovered.name}@${discovered.digest ?? 'unknown'}`,
+      handle: createAgentChatModel([], credentialStore, null)({ modelId, ollamaBaseUrl, openAiAuthMode: undefined, reasoningEffort: undefined }) };
+  });
   const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio];
+  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio, ...reelTools];
   const agentChatGraphBundle = buildAgentChatGraph({
     tools: agentChatTools,
     // Derived from the tools that exist, so a tool added tomorrow asks for
@@ -696,6 +735,7 @@ async function installIpcHandlers(): Promise<void> {
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
     childEditRecovery: mcpServerInstance,
+    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId) : null,
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });

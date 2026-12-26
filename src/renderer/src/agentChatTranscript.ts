@@ -28,7 +28,7 @@ export interface AgentChatToolResult {
 export type SavedVideoEdit = { readonly id: string; readonly name: string };
 
 export function savedVideoEditForTool(message: AgentChatDisplayMessage, activeProjectId: string | null): SavedVideoEdit | null {
-  if (message.role !== 'tool' || (message.toolName !== 'createProjectEdit' && message.toolName !== 'renderHyperframesTitle') || !activeProjectId) return null;
+  if (message.role !== 'tool' || !['createProjectEdit', 'renderHyperframesTitle', 'createReel'].includes(message.toolName ?? '') || !activeProjectId) return null;
   try {
     const record = JSON.parse(message.text) as Record<string, unknown>;
     if (record.success !== true || record.parentProjectId !== activeProjectId || typeof record.projectId !== 'string' ||

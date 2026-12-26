@@ -6,7 +6,7 @@ import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
 import { applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
-import { CLIP_PANEL_RANGES, PANEL_REPLACED_EFFECTS, parseClipPanel } from './clipPanel';
+import { CLIP_PANEL_RANGES, PANEL_REPLACED_EFFECTS, movePanelFraming, parseClipPanel } from './clipPanel';
 import { visualEffectValues, type VisualEffectPresetId } from './visualEffectPresets';
 import { canvasDefaultInputCount } from './canvasBlockCatalog';
 import { CANVAS_BLOCK_KINDS, CANVAS_BLOCK_LIMIT, EMPTY_CANVAS_GRAPH, canvasSourceTimeline, connectCanvasInput, type CanvasBlockKind } from './videoCanvasGraph';
@@ -28,7 +28,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
   'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
-  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'clip.look': ['clipId', 'preset', 'amount'],
+  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'],
@@ -194,6 +194,26 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');
             changed = updateClipEffects(next, { clipId: clip.id, effects: { panel } }); break;
           }
+          case 'panel.reframe': {
+            const row = number(op.row, undefined, 'row'), moveX = number(op.moveX, 0, 'moveX'), moveY = number(op.moveY, 0, 'moveY');
+            const clips = next.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips).filter(clip => clip.effects.panel?.row === row);
+            if (clips.length === 0) badField('No clip fills that row. Row 1 is the top.', 'row', 'row used by a clip');
+            if (Math.abs(moveX) > 1 || Math.abs(moveY) > 1) badField('Use moveX and moveY from -1 to 1. -0.1 is slightly left or up.', 'moveX', 'number from -1 to 1');
+            if (moveX === 0 && moveY === 0 && op.zoom === undefined) badField('Send moveX, moveY or zoom.', 'moveX', 'a change to the framing');
+            let moved = false;
+            changed = next;
+            for (const clip of clips) {
+              const zoomed = parseClipPanel({ ...clip.effects.panel, ...(op.zoom === undefined ? {} : { zoom: op.zoom }) });
+              if (!zoomed) badField(`Use zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'zoom', 'number from 1 to 4');
+              const { width, height } = assets.find(asset => asset.id === clip.assetId)?.metadata ?? {};
+              if (!width || !height) throw new Error('Read the video size before reframing its panel.');
+              const panel = moveX === 0 && moveY === 0 ? zoomed : movePanelFraming(zoomed, { width, height }, { x: moveX, y: moveY }) ?? zoomed;
+              if (panel.focusX !== clip.effects.panel!.focusX || panel.focusY !== clip.effects.panel!.focusY || panel.zoom !== clip.effects.panel!.zoom) moved = true;
+              changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: { panel } });
+            }
+            if (!moved) badField('That row already shows the edge of the picture in that direction.', 'moveX', 'a direction with hidden picture');
+            break;
+          }
           case 'clip.keyframe.add': case 'clip.keyframe.update': case 'clip.keyframe.remove': {
             const clipId = id(op.clipId);
             if (action !== 'clip.keyframe.add' && !CLIP_EFFECT_PROPERTIES.includes(op.property as ClipEffectProperty)) throw new Error('Choose a supported animated property.');
@@ -286,11 +306,11 @@ export function editingCapabilities() {
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
-      panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
+      panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
-    examples: [{ action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 }, { action: 'clip.panel', clipId: 'existing-clip-id', row: 2, rows: 3, focusX: 0.4 },
+    examples: [{ action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 }, { action: 'panel.reframe', row: 2, moveX: -0.1 }, { action: 'clip.panel', clipId: 'existing-clip-id', row: 2, rows: 3, focusX: 0.4 },
       { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };
 }

@@ -43,9 +43,11 @@ export async function discoverOllama(payload: unknown, fetcher: typeof fetch = f
     const tags = await json(await fetcher(`${baseUrl}/api/tags`, { redirect: 'error', signal }));
     if (!isPlainRecord(tags) || !Array.isArray(tags.models) || tags.models.length > 128) throw new Error('Invalid model list');
     const remoteModels = new Set<string>();
+    const digests = new Map<string, string>();
     const names = [...new Set(tags.models.map(item => {
       if (!isPlainRecord(item) || typeof item.name !== 'string' || !isOllamaModelName(item.name)) throw new Error('Invalid model name');
       if (isRemoteModel(item)) remoteModels.add(item.name);
+      if (typeof item.digest === 'string' && /^[a-f0-9:]{12,80}$/iu.test(item.digest)) digests.set(item.name, item.digest);
       return item.name;
     }))];
     const models: OllamaDiscoveredModel[] = [];
@@ -56,7 +58,7 @@ export async function discoverOllama(payload: unknown, fetcher: typeof fetch = f
         if (isRemoteModel(show)) remoteModels.add(name);
         const capabilities = Array.isArray(show.capabilities) ? show.capabilities : [];
         const length = isPlainRecord(show.model_info) ? Object.entries(show.model_info).find(([key, value]) => key.endsWith('.context_length') && typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 32_000_000)?.[1] : undefined;
-        return { name, tools: capabilities.includes('tools'), vision: capabilities.includes('vision'), ...(typeof length === 'number' ? { contextLength: length } : {}) };
+        return { name, tools: capabilities.includes('tools'), vision: capabilities.includes('vision'), ...(typeof length === 'number' ? { contextLength: length } : {}), ...(digests.has(name) ? { digest: digests.get(name)! } : {}) };
       }));
       models.push(...batch);
     }

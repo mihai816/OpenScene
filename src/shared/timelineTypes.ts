@@ -272,6 +272,8 @@ export type ProjectEditVersion = {
   readonly kind?: 'shorts';
   readonly shotNotes?: import('./productionAssets').ShotNotes;
   readonly autoClipRunId?: string;
+  /** The approved plan this draft came from, so repeating an approval never makes a second one. */
+  readonly reelPlanId?: string;
   readonly rootProjectId: string;
   readonly parentProjectId?: string;
   readonly number: number;

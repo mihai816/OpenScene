@@ -2,7 +2,7 @@ import type { AiDomainModelConfig } from './aiDomainModels';
 import type { LlmModelConfig } from './llmModels';
 
 export const OLLAMA_PROVIDER_ID = 'local_ollama'; // Persisted compatibility identifier.
-export type OllamaDiscoveredModel = { readonly name: string; readonly tools: boolean; readonly vision: boolean; readonly contextLength?: number };
+export type OllamaDiscoveredModel = { readonly name: string; readonly tools: boolean; readonly vision: boolean; readonly contextLength?: number; readonly digest?: string };
 export type OllamaDiscovery = { readonly models: readonly OllamaDiscoveredModel[] };
 export function normalizeOllamaEndpoint(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 2000) return null;

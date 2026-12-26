@@ -43,7 +43,7 @@ export interface AgentChatProgress {
 }
 
 export type AgentChatToolProgress = {
-  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media' | 'reviewing-subtitles';
+  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media' | 'reviewing-subtitles' | 'analyzing-footage' | 'planning';
   readonly percent?: number;
 };
 
@@ -54,6 +54,8 @@ export interface AgentToolCallProposal {
   readonly approvalGroup?: AgentApprovalGroup;
   /** This correction is tied to a saved timeline and cannot autosave the editor. */
   readonly editCorrection?: true;
+  /** Plain words from the main process about what approving will do. */
+  readonly summary?: string;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;

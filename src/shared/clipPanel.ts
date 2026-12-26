@@ -74,3 +74,43 @@ export function clipPanelFilters(panel: ClipPanel, frame: Frame): readonly strin
 export function hasClipPanels(timeline: TimelineDocument): boolean {
   return timeline.tracks.some(track => track.kind === 'video' && track.clips.some(clip => clip.effects.panel !== undefined));
 }
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+const rounded = (value: number): number => Math.round(value * 1000) / 1000;
+
+/** How much of the picture shows in its row, as a fraction of the picture on each side. */
+function visibleShare(panel: Pick<ClipPanel, 'row' | 'rows' | 'zoom'>, source: Frame): Frame {
+  const row = clipPanelRect({ focusX: 0.5, focusY: 0.5, ...panel }, PANEL_OUTPUT_FRAME);
+  const cover = Math.max(row.width / source.width, row.height / source.height) * panel.zoom;
+  return { width: Math.min(1, row.width / (source.width * cover)), height: Math.min(1, row.height / (source.height * cover)) };
+}
+
+/** Focus values that bring a point of the picture (0..1 from its left and top) as near the row's centre as the crop allows. */
+export function panelFocusForPoint(panel: Pick<ClipPanel, 'row' | 'rows' | 'zoom'>, source: Frame, point: { readonly x: number; readonly y: number }): { focusX: number; focusY: number } {
+  const visible = visibleShare(panel, source);
+  const focus = (centre: number, share: number): number => 1 - share < 0.001 ? 0.5 : rounded(clamp((centre - share / 2) / (1 - share), 0, 1));
+  return { focusX: focus(point.x, visible.width), focusY: focus(point.y, visible.height) };
+}
+
+/**
+ * Move the crop window by a share of the row, so -0.1 shows a tenth more on the left.
+ *
+ * A picture as wide as its row has nothing hidden to move towards. It is
+ * enlarged just enough to make the move real instead of silently doing nothing.
+ * Null means the crop is already at that edge.
+ */
+export function movePanelFraming(panel: ClipPanel, source: Frame, move: { readonly x: number; readonly y: number }): ClipPanel | null {
+  const before = visibleShare(panel, source);
+  const centre = { x: before.width / 2 + (1 - before.width) * panel.focusX, y: before.height / 2 + (1 - before.height) * panel.focusY };
+  const needed = (share: number, middle: number, distance: number): number =>
+    distance === 0 || 1 - share > 0.001 ? 1 : share * (Math.abs(distance) + 0.5) / (distance < 0 ? middle : 1 - middle);
+  const zoom = rounded(clamp(panel.zoom * Math.max(needed(before.width, centre.x, move.x), needed(before.height, centre.y, move.y)), 1, CLIP_PANEL_RANGES.zoom.max));
+  const after = visibleShare({ ...panel, zoom }, source);
+  const target = panelFocusForPoint({ ...panel, zoom }, source, { x: centre.x + move.x * after.width, y: centre.y + move.y * after.height });
+  const next = {
+    ...panel, zoom,
+    focusX: move.x === 0 && zoom === panel.zoom ? panel.focusX : target.focusX,
+    focusY: move.y === 0 && zoom === panel.zoom ? panel.focusY : target.focusY
+  };
+  return clipPanelsEqual(next, panel) ? null : next;
+}
