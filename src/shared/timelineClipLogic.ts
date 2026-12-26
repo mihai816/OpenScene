@@ -1,6 +1,7 @@
 import { clipTimelineEndMs, sortTimelineClips, sourceTimeMsAt } from './timelineClipGeometry';
 import { clipEffectsEqual, hasOnlyClipEffectKeys, isValidClipEffects, normalizeClipEffects } from './timelineEffects';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
+import { sliceKeyframes } from './clipKeyframes';
 import { parseClipKeyframes } from './timelineMetadataValidators';
 import type {
   MoveClipInput,
@@ -73,9 +74,7 @@ function overlapsTrack(track: TimelineTrack, candidate: PersistedTimelineClip, e
 function replaceClip(timeline: TimelineDocument, located: LocatedClip, clip: PersistedTimelineClip): TimelineDocument | null {
   const boundedClip = {
     ...clip,
-    keyframes: clip.keyframes.filter(
-      (keyframe) => keyframe.timelineTimeMs >= clip.timelineStartMs && keyframe.timelineTimeMs <= clipTimelineEndMs(clip)
-    )
+    keyframes: sliceKeyframes(clip.keyframes, clip.timelineStartMs, clipTimelineEndMs(clip))
   };
   if (!isValidClip(boundedClip) || overlapsTrack(located.track, boundedClip, located.clip.id)) return null;
   return pruneInvalidTransitions({
@@ -222,14 +221,14 @@ export function splitClip(timeline: TimelineDocument, input: SplitClipInput): Ti
   const leftClip = {
     ...located.clip,
     sourceEndMs: sourceSplitMs,
-    keyframes: located.clip.keyframes.filter((keyframe) => keyframe.timelineTimeMs <= input.atMs)
+    keyframes: sliceKeyframes(located.clip.keyframes, located.clip.timelineStartMs, input.atMs)
   };
   const rightClip = {
     ...located.clip,
     id: input.rightClipId,
     timelineStartMs: input.atMs,
     sourceStartMs: sourceSplitMs,
-    keyframes: located.clip.keyframes.filter((keyframe) => keyframe.timelineTimeMs >= input.atMs)
+    keyframes: sliceKeyframes(located.clip.keyframes, input.atMs, clipTimelineEndMs(located.clip))
   };
   return pruneInvalidTransitions({
     ...timeline,

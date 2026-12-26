@@ -1,3 +1,4 @@
+import { sliceKeyframes } from './clipKeyframes';
 import { clipTimelineEndMs, sourceTimeMsAt } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
@@ -36,7 +37,7 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
         timelineStartMs: startMs + cut.shift,
         sourceStartMs: sourceTimeMsAt(clip, startMs),
         sourceEndMs: Math.min(sourceTimeMsAt(clip, endMs), clip.sourceEndMs),
-        keyframes: clip.keyframes.filter(key => key.timelineTimeMs >= startMs && key.timelineTimeMs <= endMs)
+        keyframes: sliceKeyframes(clip.keyframes, startMs, endMs)
           .map(key => ({ ...key, timelineTimeMs: key.timelineTimeMs + cut.shift }))
       }];
     }))

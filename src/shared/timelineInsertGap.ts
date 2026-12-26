@@ -2,22 +2,7 @@ import { splitClip } from './timelineClipLogic';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
 import { timelineDurationMs } from './timelineLogic';
-import { CLIP_EFFECT_PROPERTIES, type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
-
-/** Sample linear animation at a split so both sides retain the same boundary value. */
-function boundaryKeys(clip: PersistedTimelineClip, atMs: number): PersistedTimelineClip {
-  const keys = [...clip.keyframes];
-  for (const property of CLIP_EFFECT_PROPERTIES) {
-    const points = clip.keyframes.filter(key => key.property === property).sort((a, b) => a.timelineTimeMs - b.timelineTimeMs);
-    if (!points.length || points.some(key => key.timelineTimeMs === atMs)) continue;
-    const before = points.filter(key => key.timelineTimeMs < atMs).at(-1) ?? points[0]!;
-    const after = points.find(key => key.timelineTimeMs > atMs) ?? points.at(-1)!;
-    const value = before.timelineTimeMs === after.timelineTimeMs ? before.value
-      : before.value + (after.value - before.value) * ((atMs - before.timelineTimeMs) / (after.timelineTimeMs - before.timelineTimeMs));
-    keys.push({ property, timelineTimeMs: atMs, value, interpolation: 'linear' });
-  }
-  return { ...clip, keyframes: keys };
-}
+import { type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
 
 function clampClipKeyframesToBounds(clip: PersistedTimelineClip): PersistedTimelineClip {
   if (clip.keyframes.length === 0) return clip;
@@ -50,7 +35,6 @@ export function insertTimelineGap(timeline: TimelineDocument, atMs: number, dura
   let next = timeline;
   for (const clip of timeline.tracks.flatMap(track => track.clips)) {
     if (clip.timelineStartMs >= atMs || clipTimelineEndMs(clip) <= atMs) continue;
-    next = { ...next, tracks: next.tracks.map(track => ({ ...track, clips: track.clips.map(item => item.id === clip.id ? boundaryKeys(item, atMs) : item) })) };
     const rightClipId = freshId();
     const split = splitClip(next, { clipId: clip.id, atMs, rightClipId });
     if (!split) throw new Error('The insertion boundary could not be split.');
