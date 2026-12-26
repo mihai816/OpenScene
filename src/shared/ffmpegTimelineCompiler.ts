@@ -62,6 +62,14 @@ export type CompileFfmpegTimelineInput = {
   readonly titleFontPaths?: ReadonlyMap<TitleFontKey, string>;
   readonly titleFontBytes?: ReadonlyMap<TitleFontKey, Uint8Array>;
   readonly outputPath: string;
+  /**
+   * Draw one moment of the finished picture to an image instead of the whole cut.
+   *
+   * The same graph draws it, so what it shows is what the export will show. Only
+   * clips on screen at that moment are opened, each already seeked to it, and
+   * sound is left out.
+   */
+  readonly frameAtMs?: number;
   readonly width: number;
   readonly height: number;
   readonly frameRate: number;
@@ -81,6 +89,9 @@ export type CompiledFfmpegTimeline = {
    */
   readonly hasSound: boolean;
 };
+
+/** Wide enough to read a caption on a vertical frame, small enough to send a dozen. */
+const FRAME_IMAGE_WIDTH_PX = 640;
 
 export class FfmpegTimelineError extends Error {
   override readonly name = 'FfmpegTimelineError';
@@ -215,7 +226,8 @@ function videoFilter(
   frameRate: number,
   reach: CrossfadeReach,
   fades: readonly string[] = [],
-  motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 }
+  motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 },
+  frameAtMs?: number
 ): string {
   const speed = clipSpeed(clip);
   const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
@@ -231,11 +243,13 @@ function videoFilter(
   const dynamicScaleFilter = motion.scaleExpr
     ? `scale=w='max(2,trunc(iw*(${motion.scaleExpr})/2)*2)':h='max(2,trunc(ih*(${motion.scaleExpr})/2)*2)':eval=frame`
     : null;
+  // The input is already at the wanted picture; all it needs is that moment's clock.
+  const placement = frameAtMs === undefined ? null : `setpts=PTS-STARTPTS+round(${seconds(frameAtMs)}/TB)`;
   return [
-    `[${inputIndex}:v:0]trim=start=${start}:end=${end}`,
+    placement === null ? `[${inputIndex}:v:0]trim=start=${start}:end=${end}` : `[${inputIndex}:v:0]trim=end_frame=1`,
     // Retimed before it is offset, so the clip lands where the timeline says
     // rather than where its original length would have put it.
-    ...(reach === NO_REACH ? [`setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`] : [
+    ...(placement !== null ? [placement] : reach === NO_REACH ? [`setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`] : [
       `setpts=(PTS-STARTPTS)/${speed}`,
       // Held frames are counted, so the rate has to be constant first. The tail
       // holds a little longer than needed because a file's picture can end just
@@ -481,11 +495,29 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
   ].join(',');
 }
 
+/** Where to open a source so that its first frame is the one on screen at `atMs`. */
+function sourceSeekMs(clip: PersistedTimelineClip, reach: CrossfadeReach, atMs: number, frameRate: number): number {
+  const speed = clipSpeed(clip);
+  const first = clip.sourceStartMs - reach.leadFootageMs * speed;
+  const last = clip.sourceEndMs + reach.tailFootageMs * speed - 1_000 / frameRate;
+  return Math.max(0, first, Math.min(last, clip.sourceStartMs + (atMs - clip.timelineStartMs) * speed));
+}
+
+/** Snap to the export's own frame grid, so the picture is one the file really contains. */
+function snapToFrame(atMs: number, frameRate: number, durationMs: number): number {
+  const frame = Math.min(Math.ceil(durationMs * frameRate / 1_000) - 1, Math.round(atMs * frameRate / 1_000));
+  return Math.max(0, frame) * 1_000 / frameRate;
+}
+
 export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): CompiledFfmpegTimeline {
   const durationMs = timelineDurationMs(input.timeline);
   if (durationMs <= 0) {
     throw new FfmpegTimelineError('Timeline has no media to export.');
   }
+
+  const frameAtMs = input.frameAtMs === undefined ? undefined : snapToFrame(input.frameAtMs, input.frameRate, durationMs);
+  const reachOf = (clip: PersistedTimelineClip): CrossfadeReach =>
+    crossfadeReach(clip, input.timeline.transitions, input.stillAssetIds?.has(clip.assetId) === true);
 
   const args: string[] = [
     '-hide_banner', '-nostdin', '-n',
@@ -504,6 +536,16 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   for (const track of input.timeline.tracks) {
     const layer: Array<{ readonly clip: PersistedTimelineClip; readonly inputIndex: number }> = [];
     for (const clip of track.clips) {
+      if (frameAtMs !== undefined) {
+        const reach = reachOf(clip);
+        if (track.kind !== 'video' || !propertyIsEverPositive(clip, 'opacity') || !propertyIsEverPositive(clip, 'scale') ||
+          frameAtMs < clip.timelineStartMs - reach.leadMs || frameAtMs >= clipTimelineEndMs(clip) + reach.tailMs) continue;
+        args.push(...(input.stillAssetIds?.has(clip.assetId) === true ? [] : ['-ss', seconds(sourceSeekMs(clip, reach, frameAtMs, input.frameRate))]),
+          '-i', requireAssetPath(input.assetPaths, clip.assetId));
+        layer.push({ clip, inputIndex });
+        inputIndex += 1;
+        continue;
+      }
       // The hold has to cover the clip, and the clip cannot run past its source
       // — which for a still is the hold itself — so the two are the same number.
       if (input.stillAssetIds?.has(clip.assetId) === true) {
@@ -539,14 +581,16 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     videoClips.push(...layer);
   }
 
-  filters.push(`color=c=black:s=${input.width}x${input.height}:r=${input.frameRate}:d=${seconds(durationMs)}[video-base]`);
+  filters.push(frameAtMs === undefined
+    ? `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate}:d=${seconds(durationMs)}[video-base]`
+    : `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate},trim=end_frame=1,setpts=PTS+round(${seconds(frameAtMs)}/TB)[video-base]`);
   let currentVideoLabel = 'video-base';
   videoClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
     const motion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
-    const reach = crossfadeReach(clip, input.timeline.transitions, input.stillAssetIds?.has(clip.assetId) === true);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion));
+    const reach = reachOf(clip);
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
@@ -566,6 +610,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   dips.forEach((transition, index) => {
     const toClip = findClip(input.timeline, transition.toClipId);
     if (toClip === null) return;
+    if (frameAtMs !== undefined && Math.abs(frameAtMs - toClip.timelineStartMs) > transition.durationMs / 2) return;
     const nextLabel = `video-dip-${index}`;
     filters.push(
       ...dipToBlackFilters(transition, toClip.timelineStartMs, input, currentVideoLabel, `dip-source-${index}`, nextLabel)
@@ -578,7 +623,8 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     They are drawn after the clip overlays because a title belongs on top of the
     picture rather than in it — a caption under a cutaway is still a caption.
   */
-  const titles = input.timeline.titles ?? [];
+  const titles = (input.timeline.titles ?? []).filter((title) =>
+    frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs <= title.timelineEndMs));
   if (titles.length > 0) {
     if (!input.titleFontPath && !input.titleFontPaths?.size) {
       throw new FfmpegTimelineError(
@@ -613,6 +659,12 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       });
       currentVideoLabel = next;
     });
+  }
+
+  if (frameAtMs !== undefined) {
+    filters.push(`[${currentVideoLabel}]scale=w='min(iw,${FRAME_IMAGE_WIDTH_PX})':h=-2,format=yuvj420p[video-out]`);
+    args.push('-filter_complex', filters.join(';'), '-map', '[video-out]', '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '4', '-f', 'image2', '-update', '1', input.outputPath);
+    return { args, durationMs, hasSound: false };
   }
 
   filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);

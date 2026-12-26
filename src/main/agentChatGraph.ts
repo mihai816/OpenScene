@@ -52,6 +52,7 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'Processing blocks keep original source ranges: edit block settings and reapply instead of repeatedly trimming an already processed source. Review readiness before applying and inspect the result afterward. ' +
   'For visual review with a vision-capable model, use watchProjectVideo for an overview, then perSecond=true ' +
   'on relevant windows of up to 20 seconds. Read visible text from the images and cite its source timestamp. ' +
+  'After saving an edit that changes the picture, titles or captions, and before calling it finished, use watchProjectEdit on the saved child with a vision-capable model. Look at the opening, the middle of each distinct layout and any caption over a busy background. Check for cropped heads, covered faces, unreadable or cut-off text, black edges and empty frames; fix what you find in another approved edit and look again once. It shows no sound. ' +
   'For content-based edits, always inspect frames even if audio is silent, missing, or has an empty transcript. ' +
   'If the user wants visual evidence and the current model cannot view frames, ask them to switch to a vision model before applying the edit. ' +
   'For dialogue, use transcribeProjectVideoRange after approval. If the user references a separate audio file or the video has no embedded audio, use the matching audio clip asset ID. Convert the requested timeline range to that clip’s source time using its placement, trim, and speed. A speech cue may span several seconds. ' +
@@ -124,7 +125,7 @@ type WatchFramesPayload = {
 };
 
 /**
- * Detect a frame-carrying tool result (watchProjectVideo). Frames must never
+ * Detect a frame-carrying tool result (watchProjectVideo, watchProjectEdit). Frames must never
  * enter the transcript as base64 text — the tool message keeps only the
  * summary, and the frames become a multimodal user message so vision-capable
  * models can see them.
@@ -160,10 +161,10 @@ function buildWatchFramesMessage(toolName: string, payload: WatchFramesPayload):
     content: [
       {
         type: 'text',
-        text: `[OpenScene] Visual evidence from ${toolName}. ${payload.summary} Inspect each image together with its source timestamp.`
+        text: `[OpenScene] Visual evidence from ${toolName}. ${payload.summary} Inspect each image together with its ${toolName === 'watchProjectEdit' ? 'timeline' : 'source'} timestamp.`
       },
       ...payload.frames.flatMap((frame) => [
-        { type: 'text' as const, text: `Source timestamp: ${frame.timeMs} ms` },
+        { type: 'text' as const, text: `${toolName === 'watchProjectEdit' ? 'Timeline' : 'Source'} timestamp: ${frame.timeMs} ms` },
         { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${frame.jpegBase64}` } }
       ])
     ]
@@ -407,7 +408,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
 
-        if (call.name === 'watchProjectVideo' && model !== undefined && (ollamaModel?.vision ?? model.vision) !== true) {
+        if ((call.name === 'watchProjectVideo' || call.name === 'watchProjectEdit') && model !== undefined && (ollamaModel?.vision ?? model.vision) !== true) {
           results.push(new ToolMessage({ content: 'This model cannot inspect video frames. Switch to a vision model or use speech inspection.', tool_call_id: call.id, name: call.name }));
           continue;
         }

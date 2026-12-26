@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { audioProbeArgs, probeSaysAudible } from '../shared/audibleAssets';
-import { FILTER_LIST_ARGS, escapeFontPath, supportsDrawtext } from '../shared/titleFont';
 import type { ApiResponse } from '../shared/models';
 import { EXPORT_DEFAULTS, type LocalExportJob, type LocalFfmpegRuntimeStatus, type StartExportJobInput } from '../shared/exportTypes';
 import { createDeliveryProvenance } from '../shared/exportProvenance';
@@ -13,10 +12,8 @@ import {
   type MetadataTagInventory
 } from '../shared/metadataPrivacy';
 import { createSubtitleSidecar, DEFAULT_SUBTITLE_DELIVERY, timelineForSubtitleDelivery, type SubtitleDelivery, type SubtitleSidecar } from '../shared/subtitleDelivery';
-import { resolvedTitleStyle } from '../shared/captionStyle';
-import { unsupportedFontCharacters } from '../shared/fontGlyphCoverage';
-import { readTitleFontFile } from './titleFontData';
-import type { TitleFontFamily, TitleFontKey } from '../shared/titleTypography';
+import { moveLongFilterToScript } from './ffmpegFilterScript';
+import { prepareTimelineTitleFonts } from './timelineTitleFonts';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import { outputFrameFor } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
@@ -314,27 +311,6 @@ export class ExportIpcService {
     return audible;
   }
 
-  /**
-   * A font `drawtext` can use, or a refusal that names what is missing.
-   *
-   * Two things have to hold and neither is guaranteed by an FFmpeg the user
-   * supplied: the build has to carry libfreetype, and the machine has to have a
-   * font where one is expected. Saying which of the two failed is the difference
-   * between a fixable message and a mysterious export.
-   */
-  private async titleFont(executablePath: string, weight: 'regular' | 'bold' = 'regular', family: TitleFontFamily = 'sans'): Promise<{ readonly path: string; readonly bytes: Uint8Array }> {
-    const probe = await runFfmpegPreparationProbe(executablePath, FILTER_LIST_ARGS);
-    const filters = probe.exitCode === 0 ? probe.stdout : '';
-    if (!supportsDrawtext(filters)) {
-      throw new ExportAssetStagingError(
-        FFMPEG_CAPTION_UNAVAILABLE
-      );
-    }
-    const file = await readTitleFontFile({ family, weight });
-    if (file) return { path: escapeFontPath(file.path), bytes: file.bytes };
-    throw new ExportAssetStagingError(`No ${weight} system font could be found on this machine to draw titles with.`);
-  }
-
   private async prepareExport(input: PrepareExportInput): Promise<PreparedExport> {
     const outputPath = await prepareExportOutputPath(this.dependencies.exportsRoot, input.jobId);
     const dimensions = this.outputDimensions(input.request, input.project);
@@ -362,20 +338,8 @@ export class ExportIpcService {
       assertPreparing();
       const audibleAssetIds = await this.audibleAssets(input.executablePath, staged.assetPaths);
       assertPreparing();
-      const titleFontPaths = new Map<TitleFontKey, string>();
-      const titleFontBytes = new Map<TitleFontKey, Uint8Array>();
-      for (const title of exportTimeline.titles ?? []) {
-        const style = resolvedTitleStyle(title);
-        const family = style.fontFamily ?? 'sans';
-        const key: TitleFontKey = `${family}:${style.fontWeight}`;
-        if (!titleFontPaths.has(key)) {
-          const file = await this.titleFont(input.executablePath, style.fontWeight, family);
-          assertPreparing();
-          titleFontPaths.set(key, file.path); titleFontBytes.set(key, file.bytes);
-        }
-        const missing = unsupportedFontCharacters(titleFontBytes.get(key)!, title.text);
-        if (missing === null || missing.length) throw new ExportAssetStagingError('The selected font cannot render all title characters. Choose a font that supports this text, such as Korean sans for Hangul.');
-      }
+      const { titleFontPaths, titleFontBytes } = await prepareTimelineTitleFonts(input.executablePath, exportTimeline.titles ?? []);
+      assertPreparing();
       const compiled = compileFfmpegTimeline({
         timeline: exportTimeline,
         assetPaths: staged.assetPaths,
@@ -415,7 +379,7 @@ export class ExportIpcService {
         outputPath,
         stagingDirectory: staged.directory,
         stagedAssetPaths: staged.assetPaths,
-        args: compiled.args,
+        args: await moveLongFilterToScript(input.executablePath, compiled.args, join(staged.directory, 'filter-graph.txt')),
         durationMs: compiled.durationMs,
         project: input.project,
         subtitleDelivery: delivery,

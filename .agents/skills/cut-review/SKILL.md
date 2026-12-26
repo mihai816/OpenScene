@@ -6,7 +6,7 @@ description: >
   timestamps, and applies only the fixes the user approves. Use when the user
   asks the in-app agent to review, critique, tighten, or check a cut, or asks why
   an edit feels off.
-allowed-tools: getProjectTimeline, watchProjectVideo, trimTimelineClip, removeTimelineClip, updateClipEffects, addClipToTimeline
+allowed-tools: getProjectTimeline, watchProjectVideo, watchProjectEdit, trimTimelineClip, removeTimelineClip, updateClipEffects, addClipToTimeline
 ---
 
 # Cut review
@@ -27,7 +27,7 @@ Report these with clip ids and times. This step costs nothing.
 
 ## Step 2 — Watch, only if needed
 
-`watchProjectVideo` samples frames into the conversation with timestamps. Use it for what the structure cannot show: whether a long clip is actually static, whether two adjacent shots are near-identical, whether a subject is cut off.
+`watchProjectEdit` renders the edited picture at timeline times, with crops, layers and captions in place; use it for framing, readability and transitions. `watchProjectVideo` samples a source file; use it for what the structure cannot show: whether a long clip is actually static, whether two adjacent shots are near-identical, whether a subject is cut off.
 
 A vision-capable model is required to see the frames. If the running model cannot, say so rather than describing frames you did not see.
 

@@ -39,6 +39,7 @@ import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
 import { resolveVideoInspectionRange, sampleVideoInspectionSeconds } from '../shared/videoInspectionRange';
 import type { ExportIpcService } from './exportIpcService';
+import { renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import type { ProjectStore } from './projectStore';
 import type { TranscriptionService } from './transcriptionService';
@@ -388,6 +389,44 @@ export class OpenVideoMcpServer {
         success: false as const,
         error: err instanceof Error ? err.message : `Failed to watch asset ${params.assetId}.`
       };
+    }
+  }
+
+  @McpTool({
+    description:
+      'Watch the edited timeline itself: renders frames of the finished picture with every layer, crop, motion, colour, ' +
+      'transition, title and caption in place, exactly as the export draws them. Use it to check an edit after saving it, ' +
+      'passing the saved child project ID. Read-only. Times are timeline milliseconds, not source times. Without a range it samples the whole edit; ' +
+      'pass atMs with exact moments to check cuts, captions or punch-ins. Sound is not included. Use a vision-capable model.',
+    input: z.object({
+      projectId: z.string().min(1),
+      startMs: z.number().finite().min(0).optional(),
+      endMs: z.number().finite().min(0).optional(),
+      maxFrames: z.number().int().min(1).max(WATCH_FRAME_HARD_CAP).optional(),
+      atMs: z.array(z.number().finite().min(0)).min(1).max(WATCH_FRAME_HARD_CAP).optional()
+    })
+  })
+  async watchProjectEdit(params: { projectId: string; startMs?: number; endMs?: number; maxFrames?: number; atMs?: readonly number[] }) {
+    if (!this.projectStore) return { success: false as const, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false as const, error: `Project ${params.projectId} not found.` };
+      const durationMs = timelineDurationMs(project.timeline);
+      if (durationMs <= 0) return { success: false as const, error: 'This timeline has no clips yet.' };
+      const timestampsMs = params.atMs === undefined
+        ? planFrameTimestamps({ durationMs, startMs: params.startMs, endMs: params.endMs, maxFrames: params.maxFrames })
+        : [...new Set(params.atMs)].filter((atMs) => atMs < durationMs).sort((left, right) => left - right);
+      if (timestampsMs.length === 0) return { success: false as const, error: `Choose times inside the ${durationMs} ms timeline.` };
+      const result = await renderEditedFrames({ project, projectDirectory: await this.projectStore.resolveDirectory(project.id), timestampsMs });
+      if (!result.success) return { success: false as const, error: result.error };
+      return {
+        success: true as const, projectId: project.id, durationMs, output: result.output, frameCount: result.frames.length,
+        summary: `Rendered ${result.frames.length} frames of the edited timeline "${project.name}" (${result.output.width}×${result.output.height}, ${durationMs} ms) at ` +
+          `${result.frames.map((frame) => `${Math.round(frame.timeMs)} ms`).join(', ')}. Timestamps are timeline times.`,
+        frames: result.frames.map((frame) => ({ ...frame, timestamp: formatFrameTimestamp(frame.timeMs) }))
+      };
+    } catch {
+      return { success: false as const, error: 'The edited timeline could not be rendered.' };
     }
   }
 

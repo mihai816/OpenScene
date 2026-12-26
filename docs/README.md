@@ -11,6 +11,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Menus and layout](editor-menu-layout.md): desktop controls.
 - [Precise clip manipulation](timeline-snapping.md): snapping, trims and manual checks.
 - [Framing mixed sources](clip-framing.md): output shape, Fit frame and Fill frame.
+- [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.
 
 - [Desktop-first scope](desktop-focus.md): mobile suspension and restoration boundary.
