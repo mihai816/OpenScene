@@ -187,8 +187,9 @@ async function ask<T>(model: FootageModel, task: string, cue: string, frames: re
 }
 
 const askAboutFrames = (model: FootageModel, cue: string, frames: readonly ExtractedFrame[], signal: AbortSignal): Promise<readonly CueFrame[] | null> =>
-  ask(model, 'You help a video editor find parts of a recording. The user describes what they want. For each numbered frame, say in at most ten words what the people are doing at that moment, then judge whether that frame shows what the user wants. ' +
-    'match is yes when the frame shows it happening, partly when it is about to start, has just ended or cannot be seen well, and no otherwise. Judge what is happening, not only who or what is there: a person standing beside equipment is not using it.',
+  // Without the sentence about repetitions, a person hanging from a bar between two pull-ups is judged to be doing nothing.
+  ask(model, 'You help a video editor find parts of a recording. The user describes what they want. The numbered frames are in time order, a few seconds apart. For each one, say in at most ten words what the people are doing, then judge whether it is part of what the user wants. ' +
+    'match is yes when the frame is a moment of it. An exercise goes on between repetitions: hanging from the bar or holding the weight still counts as yes. partly is getting into position or just finishing. no is resting, talking, or standing beside equipment without holding it.',
   cue, frames, looksSchema(frames.length), content => parseLooks(content, frames.map(frame => frame.timeMs)), signal);
 
 const askWhere = (model: FootageModel, cue: string, frames: readonly ExtractedFrame[], signal: AbortSignal): Promise<readonly SubjectPlace[] | null> =>
