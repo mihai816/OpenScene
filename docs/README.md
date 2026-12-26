@@ -14,6 +14,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Agent focus and skills](agent-focus-and-skills.md): limiting the agent to one aspect, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
+- [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
 - [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.

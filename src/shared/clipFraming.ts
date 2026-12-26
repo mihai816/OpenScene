@@ -1,5 +1,7 @@
 import type { OutputFrame } from './outputFrame';
-import { CLIP_EFFECT_RANGES, type ClipEffects, type MediaAsset } from './timelineTypes';
+import { keyframedValue } from './clipKeyframes';
+import { clipTimelineEndMs } from './timelineClipGeometry';
+import { CLIP_EFFECT_RANGES, type ClipEffectProperty, type ClipEffects, type ClipKeyframe, type KeyframeInterpolation, type MediaAsset, type PersistedTimelineClip } from './timelineTypes';
 
 export const CLIP_FIT_MODES = ['contain', 'cover'] as const;
 export type ClipFitMode = (typeof CLIP_FIT_MODES)[number];
@@ -26,12 +28,101 @@ export function fitScale(source: SourceSize | null | undefined, frame: OutputFra
   return Math.ceil(scale * 1_000_000) / 1_000_000;
 }
 
-/** The effects that centre a clip in the frame, whole or filling it. */
-export function fitClipToFrame(asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode): ClipFit {
+/** A place in the source picture: 0 is its left or top edge, 1 its right or bottom. */
+export type PicturePoint = { readonly x: number; readonly y: number };
+export type PathPoint = PicturePoint & { readonly atMs: number };
+const CENTRE: PicturePoint = Object.freeze({ x: 0.5, y: 0.5 });
+
+/**
+ * The offset that brings a point of the picture to the middle of the frame.
+ *
+ * As near as it can: an edge of the picture never comes inside the frame, so a
+ * subject by the edge ends up off-centre instead of beside a black bar. Along a
+ * side where the picture is smaller than the frame there is nothing to choose.
+ */
+function offsetFor(source: { readonly width: number; readonly height: number }, frame: OutputFrame, scale: number, point: PicturePoint): { readonly positionX: number; readonly positionY: number } {
+  const along = (size: number, limit: number, at: number): number => {
+    const spare = Math.max(0, (size * scale - limit) / 2);
+    return Math.round(Math.min(spare, Math.max(-spare, (0.5 - at) * size * scale))) + 0;
+  };
+  return { positionX: along(source.width, frame.width, point.x), positionY: along(source.height, frame.height, point.y) };
+}
+
+/** The effects that place a clip in the frame, whole or filling it, around `point`. */
+export function fitClipToFrame(asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, point: PicturePoint = CENTRE): ClipFit {
   const scale = fitScale(asset?.metadata, frame, mode);
   if (scale === null) return { success: false, error: 'The source size is unknown, so it cannot be fitted. Open the project in the editor to read it.' };
   if (scale > CLIP_EFFECT_RANGES.scale.max) {
     return { success: false, error: `The source is too small for a ${frame.width}×${frame.height} frame (needs ${scale.toFixed(1)}×, limit ${CLIP_EFFECT_RANGES.scale.max}×).` };
   }
-  return { success: true, effects: { scale, positionX: 0, positionY: 0 } };
+  return { success: true, effects: { scale, ...offsetFor({ width: asset!.metadata!.width!, height: asset!.metadata!.height! }, frame, scale, point) } };
+}
+
+const without = (keyframes: readonly ClipKeyframe[], properties: readonly ClipEffectProperty[]): readonly ClipKeyframe[] =>
+  keyframes.filter((keyframe) => !properties.includes(keyframe.property));
+const POSITION = ['positionX', 'positionY'] as const;
+const FRAMING = ['scale', ...POSITION] as const;
+
+/** Drop animated framing, so a new still framing is what shows. */
+export function withoutFramingKeyframes(clip: PersistedTimelineClip): PersistedTimelineClip {
+  return { ...clip, keyframes: without(clip.keyframes, FRAMING) };
+}
+
+/** Fit a clip around a subject that moves, easing from one place to the next. */
+export function followInFrame(clip: PersistedTimelineClip, asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, path: readonly PathPoint[]): PersistedTimelineClip | string {
+  const endMs = clipTimelineEndMs(clip);
+  if (path.length < 2) return 'Give a path of at least two points, or pointX and pointY for a subject that stays put.';
+  if (path.some((point, index) => point.atMs < clip.timelineStartMs || point.atMs > endMs || (index > 0 && point.atMs <= path[index - 1]!.atMs))) {
+    return `Path times must rise and stay inside the clip, ${Math.round(clip.timelineStartMs)} to ${Math.round(endMs)} ms.`;
+  }
+  const fits = path.map((point) => fitClipToFrame(asset, frame, mode, point));
+  const keyframes: ClipKeyframe[] = [];
+  for (const [index, fit] of fits.entries()) {
+    if (!fit.success) return fit.error;
+    for (const property of POSITION) keyframes.push({ property, timelineTimeMs: path[index]!.atMs, value: fit.effects[property], interpolation: 'easeInOut' });
+  }
+  const first = fits[0]!;
+  return first.success ? { ...clip, effects: { ...clip.effects, ...first.effects }, keyframes: [...without(clip.keyframes, FRAMING), ...keyframes] } : first.error;
+}
+
+export type PunchIn = { readonly atMs: number; readonly endMs: number; readonly zoom: number; readonly rampMs: number; readonly point: PicturePoint | null };
+export const PUNCH_ZOOM = { min: 1.02, max: 4 } as const;
+
+/**
+ * Move closer to part of the picture for a while, then come back.
+ *
+ * Written as ordinary keyframes on top of whatever framing the clip already has,
+ * so it can be seen, changed and removed like any other. A ramp of zero is a
+ * hard jump, the way a cut to a closer shot looks.
+ */
+export function punchIn(clip: PersistedTimelineClip, asset: MediaAsset | undefined, frame: OutputFrame, punch: PunchIn): PersistedTimelineClip | string {
+  const width = asset?.metadata?.width, height = asset?.metadata?.height;
+  if (!width || !height) return 'The source size is unknown, so it cannot be framed. Open the project in the editor to read it.';
+  const startMs = clip.timelineStartMs, clipEndMs = clipTimelineEndMs(clip), { atMs, zoom, rampMs } = punch;
+  const endMs = Math.min(punch.endMs, clipEndMs), returns = endMs < clipEndMs - 1;
+  if (atMs < startMs || atMs >= clipEndMs || endMs - atMs < 100) return `A punch-in must last at least 100 ms inside the clip, ${Math.round(startMs)} to ${Math.round(clipEndMs)} ms.`;
+  if (rampMs < 0 || (returns && rampMs > 0 ? rampMs * 2 >= endMs - atMs : rampMs > endMs - atMs)) return 'The ramps are longer than the punch-in. Use a shorter rampMs or a later endMs.';
+  if ((clip.keyframes ?? []).some((keyframe) => (FRAMING as readonly string[]).includes(keyframe.property) && keyframe.timelineTimeMs > atMs && keyframe.timelineTimeMs < endMs)) {
+    return 'The framing of this clip already moves during that time. Choose another time or remove those keyframes first.';
+  }
+  const base = Object.fromEntries(FRAMING.map((property) => [property, keyframedValue(clip, property, atMs)])) as Record<(typeof FRAMING)[number], number>;
+  if (FRAMING.some((property) => Math.abs(keyframedValue(clip, property, endMs) - base[property]) > 0.001)) return 'The framing of this clip already moves during that time. Choose another time or remove those keyframes first.';
+  const scale = base.scale * zoom;
+  if (scale > CLIP_EFFECT_RANGES.scale.max) return `That zoom enlarges the source too far (limit ${CLIP_EFFECT_RANGES.scale.max}×).`;
+  // With no point given, the middle of what is on screen now stays in the middle.
+  const near = offsetFor({ width, height }, frame, scale, punch.point ?? { x: 0.5 - base.positionX / (width * base.scale), y: 0.5 - base.positionY / (height * base.scale) });
+  const close = { scale, ...near };
+  const added = FRAMING.flatMap((property): ClipKeyframe[] => {
+    const key = (timelineTimeMs: number, value: number, interpolation: KeyframeInterpolation): ClipKeyframe => ({ property, timelineTimeMs, value, interpolation });
+    const existing = clip.keyframes.some((keyframe) => keyframe.property === property);
+    return [
+      // Holds the wide framing from the start, so the ramp begins here and not at the clip's edge.
+      ...(!existing && atMs > startMs ? [key(startMs, base[property], 'hold')] : []),
+      ...(rampMs > 0 ? [key(atMs, base[property], 'easeOut'), key(atMs + rampMs, close[property], 'hold')] : [key(atMs, close[property], 'hold')]),
+      ...(!returns ? [] : rampMs > 0 ? [key(endMs - rampMs, close[property], 'easeInOut'), key(endMs, base[property], 'hold')] : [key(endMs, base[property], 'hold')])
+    ];
+  });
+  const taken = new Set(added.map((keyframe) => `${keyframe.property}@${keyframe.timelineTimeMs}`));
+  return { ...clip, keyframes: [...clip.keyframes.filter((keyframe) => !taken.has(`${keyframe.property}@${keyframe.timelineTimeMs}`)), ...added]
+    .sort((left, right) => left.timelineTimeMs - right.timelineTimeMs || left.property.localeCompare(right.property)) };
 }

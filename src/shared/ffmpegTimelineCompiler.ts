@@ -71,6 +71,14 @@ export type CompileFfmpegTimelineInput = {
    * sound is left out.
    */
   readonly frameAtMs?: number;
+  /**
+   * Write only the sound, uncompressed, so it can be measured or listened to.
+   *
+   * `mix` is what the export will carry. `ducked` is the lowered music alone,
+   * still reacting to a voice that is left out. A timeline with no such sound
+   * compiles with `hasSound` false and nothing worth running.
+   */
+  readonly soundOnly?: 'mix' | 'ducked';
   readonly width: number;
   readonly height: number;
   readonly frameRate: number;
@@ -628,6 +636,8 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
         inputIndex += 1;
         continue;
       }
+      const carriesSound = track.kind === 'audio' || (input.audibleAssetIds?.has(clip.assetId) === true && propertyIsEverPositive(clip, 'volume'));
+      if (input.soundOnly !== undefined && !carriesSound) continue;
       // The hold has to cover the clip, and the clip cannot run past its source
       // — which for a still is the hold itself — so the two are the same number.
       if (input.stillAssetIds?.has(clip.assetId) === true) {
@@ -638,12 +648,12 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
-        if (propertyIsEverPositive(clip, 'opacity') && propertyIsEverPositive(clip, 'scale')) {
+        if (input.soundOnly === undefined && propertyIsEverPositive(clip, 'opacity') && propertyIsEverPositive(clip, 'scale')) {
           layer.push({ clip, inputIndex });
         }
         // Sound is placed whatever the picture is doing: a clip faded to nothing
         // still carries its voice, which is how a cutaway works.
-        if (input.audibleAssetIds?.has(clip.assetId) === true && propertyIsEverPositive(clip, 'volume')) {
+        if (carriesSound) {
           videoAudioClips.push({ clip, inputIndex });
         }
       } else {
@@ -663,7 +673,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     videoClips.push(...layer);
   }
 
-  filters.push(frameAtMs === undefined
+  if (input.soundOnly === undefined) filters.push(frameAtMs === undefined
     ? `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate}:d=${seconds(durationMs)}[video-base]`
     : `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate},trim=end_frame=1,setpts=PTS+round(${seconds(frameAtMs)}/TB)[video-base]`);
   let currentVideoLabel = 'video-base';
@@ -688,7 +698,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   });
   // Dips to black go over the finished picture, in cut order so two of them
   // cannot fight over the same label.
-  const dips = input.timeline.transitions.filter((transition) => transition.type === 'dipToBlack');
+  const dips = input.soundOnly !== undefined ? [] : input.timeline.transitions.filter((transition) => transition.type === 'dipToBlack');
   dips.forEach((transition, index) => {
     const toClip = findClip(input.timeline, transition.toClipId);
     if (toClip === null) return;
@@ -705,7 +715,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     They are drawn after the clip overlays because a title belongs on top of the
     picture rather than in it — a caption under a cutaway is still a caption.
   */
-  const titles = (input.timeline.titles ?? []).filter((title) =>
+  const titles = input.soundOnly !== undefined ? [] : (input.timeline.titles ?? []).filter((title) =>
     frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs < title.timelineEndMs));
   if (titles.length > 0) {
     if (!input.titleFontPath && !input.titleFontPaths?.size) {
@@ -755,7 +765,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     return { args, durationMs, hasSound: false };
   }
 
-  filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
+  if (input.soundOnly === undefined) filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
 
   const audioLabels: string[] = [];
   const ducked = new Map<string, { readonly duckDb: number; readonly labels: string[] }>();
@@ -780,7 +790,8 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     // keeps the music from dropping further than asked.
     const groups = [...ducked.values()];
     filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad=whole_dur=${seconds(durationMs)},asplit=${groups.length + 1}[voice]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
-    audioLabels.push('[voice]');
+    if (input.soundOnly === 'ducked') filters.push('[voice]anullsink');
+    else audioLabels.push('[voice]');
     groups.forEach(({ duckDb, labels }, index) => {
       const mix = Number((1 - 10 ** (-duckDb / 20)).toFixed(4));
       filters.push(`${mixed(labels)},${MIX_FORMAT}[bed-${index}]`,
@@ -788,12 +799,20 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       audioLabels.push(`[ducked-${index}]`);
     });
   } else {
+    // Asked for the music alone, any other sound would be an unused output here.
+    if (input.soundOnly === 'ducked') filters.push(...audioLabels.splice(0).map((label) => `${label}anullsink`));
     audioLabels.push(...[...ducked.values()].flatMap(({ labels }) => labels));
   }
   if (audioLabels.length > 0) {
     // `loudnorm` works at 192 kHz internally and would leave the file there.
     const loudness = input.timeline.loudnessLufs === undefined ? '' : `,loudnorm=I=${input.timeline.loudnessLufs}:TP=-1.5:LRA=11,aresample=48000`;
     filters.push(`${mixed(audioLabels)}${loudness},asetpts=N/SR/TB[audio-out]`);
+  }
+
+  if (input.soundOnly !== undefined) {
+    // Floating point, so a mix that would clip is measured as too loud rather than arriving already flattened.
+    args.push('-filter_complex', filters.join(';'), '-map', '[audio-out]', '-c:a', 'pcm_f32le', '-ar', '48000', '-t', seconds(durationMs), input.outputPath);
+    return { args, durationMs, hasSound: audioLabels.length > 0 };
   }
 
   args.push('-filter_complex', filters.join(';'), '-map', '[video-out]');

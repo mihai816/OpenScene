@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { open } from 'node:fs/promises';
 
 import type { ApiResponse } from '../shared/models';
 import type { SubtitleCue } from '../shared/narrationPlan';
@@ -60,23 +61,41 @@ export class TranscriptionService {
     return pending;
   }
 
+  /** The same for a sound file the main process made itself, such as the mix of an edit. */
+  transcribeWordsInFile(input: { filePath: string; durationMs: number; language: string; signal?: AbortSignal | undefined; onProgress?: ((percent: number) => void) | undefined }): ReturnType<TranscriptionService['transcribeWords']> {
+    const pending = this.wordsFrom({ ...input, startMs: 0, endMs: input.durationMs }, 'edit-mix.wav', async () => {
+      const file = await open(input.filePath, 'r').catch(() => null);
+      return file && { file, filePath: input.filePath, mimeType: 'audio/wav', byteLength: (await file.stat()).size };
+    }).finally(() => { this.inspections.delete(pending); });
+    this.inspections.add(pending);
+    return pending;
+  }
+
   private async wordsIn(input: Parameters<TranscriptionService['transcribeWords']>[0]): ReturnType<TranscriptionService['transcribeWords']> {
-    const signal = AbortSignal.any([this.shutdownController.signal, ...(input.signal ? [input.signal] : [])]);
     const asset = await this.dependencies.getAsset(input.projectId, input.assetId);
     if (asset?.kind !== 'video' && asset?.kind !== 'audio') return { success: false, error: 'Select an audio or video file from this project.' };
+    return this.wordsFrom(input, asset.displayName, () => this.dependencies.openAsset(input.projectId, input.assetId));
+  }
+
+  private async wordsFrom(
+    input: Omit<Parameters<TranscriptionService['transcribeWords']>[0], 'projectId' | 'assetId'>,
+    sourceFileName: string,
+    openSource: () => Promise<OpenedAssetPlaybackSource | null>
+  ): ReturnType<TranscriptionService['transcribeWords']> {
+    const signal = AbortSignal.any([this.shutdownController.signal, ...(input.signal ? [input.signal] : [])]);
     const [ffmpeg, whisper] = await Promise.all([
       (this.dependencies.discoverFfmpeg ?? discoverFfmpeg)(),
       (this.dependencies.resolveRuntime ?? resolveWhisperCppRuntime)()
     ]);
     if (ffmpeg.kind === 'unavailable') return { success: false, error: ffmpeg.reason };
     if (whisper.runtime === undefined || !whisper.status.ready) return { success: false, error: whisper.status.reason ?? 'Whisper.cpp is unavailable.' };
-    const source = await this.dependencies.openAsset(input.projectId, input.assetId);
+    const source = await openSource();
     if (source === null) return { success: false, error: 'The audio or video file is no longer available.' };
     const { startMs, endMs } = input, { modelName } = whisper.runtime;
     try {
       signal.throwIfAborted();
       const cues = await (this.dependencies.transcribe ?? transcribeOpenedAsset)({
-        source, sourceFileName: asset.displayName, ffmpegPath: ffmpeg.executablePath, runtime: whisper.runtime, language: input.language,
+        source, sourceFileName, ffmpegPath: ffmpeg.executablePath, runtime: whisper.runtime, language: input.language,
         range: { startMs, endMs }, words: true, signal, onStage: () => undefined, onProgress: (percent) => input.onProgress?.(percent)
       });
       return { success: true, modelName, cues: cues.flatMap((cue) => {
@@ -86,7 +105,7 @@ export class TranscriptionService {
       }) };
     } catch (error) {
       if (error instanceof WhisperCppProcessError && error.contentErrorCode !== undefined) return { success: true, modelName, cues: [] };
-      return { success: false, error: signal.aborted ? 'Captioning was cancelled.' : error instanceof WhisperCppProcessError ? error.message : 'Local speech transcription could not complete.' };
+      return { success: false, error: signal.aborted ? 'Transcription was cancelled.' : error instanceof WhisperCppProcessError ? error.message : 'Local speech transcription could not complete.' };
     } finally {
       await source.file.close().catch(() => undefined);
     }

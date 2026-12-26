@@ -5,7 +5,7 @@ description: >
   or Shorts. Covers the opening, pacing, captions, sound, safe areas and the
   ending, using the editor's own tools. Use when the user asks for a social
   video, a reel, a TikTok, a short, or something more engaging.
-allowed-tools: getProjectTimeline, getEditingCapabilities, watchProjectVideo, watchProjectEdit, transcribeProjectVideoRange, createProjectEdit, removeProjectPauses, findProjectBeats, captionProjectEdit
+allowed-tools: mapProjectSource, readProjectTranscript, measureProjectEdit, getProjectTimeline, getEditingCapabilities, watchProjectVideo, watchProjectEdit, transcribeProjectVideoRange, createProjectEdit, removeProjectPauses, findProjectBeats, captionProjectEdit
 ---
 
 # Social video
@@ -14,7 +14,7 @@ These are starting points, not rules. The user's direction, their brand style an
 
 ## 1. Find the point
 
-Read the timeline, then watch and transcribe the source. Write one sentence saying what a viewer gets from this video. If the footage does not support one, say so and ask what it should be about.
+Read the timeline. For each source call `mapProjectSource` and `readProjectTranscript`, then watch the moments that look strongest. Write one sentence saying what a viewer gets from this video. If the footage does not support one, say so and ask what it should be about.
 
 Ask only what changes the cut: platform, target length, and who it is for. Without an answer, assume vertical 1080x1920 and 20 to 40 seconds.
 
@@ -34,10 +34,10 @@ Whatever the opening promises must happen later. Do not write a hook the footage
 
 Each step works on the saved child of the one before it. Order matters: captions and music are placed against final timing.
 
-1. **Frame.** `output.set` shape portrait, then `clip.fit` cover. Move `positionX`/`positionY` so faces stay in view.
-2. **Structure.** Keep only ranges that serve the sentence from step 1. Remove repeats and false starts.
+1. **Frame.** `output.set` shape portrait, then `clip.fit` cover with `pointX`/`pointY` on the face or product, so it stays in view. If the subject moves, give a `path`.
+2. **Structure.** Keep only ranges that serve the sentence from step 1. Remove repeats and false starts; `slips` in the transcript lists likely ones.
 3. **Pauses.** `removeProjectPauses` for talking footage. Leave a pause that lands a joke or a reveal: raise `minPauseMs`, or skip this step.
-4. **Movement.** Change something on screen every two to four seconds: a new shot, a cutaway, a punch-in or a title. For a punch-in, set `scale` 1.1 to 1.2 above the fitted scale on alternate clips of the same shot, or use an eased scale keyframe. Hard cuts are the default. Use a crossfade only for a change of time or place.
+4. **Movement.** Change something on screen every two to four seconds: a new shot, a cutaway, a punch-in or a title. For a punch-in, use `clip.punch` on the subject: zoom 1.1 to 1.2 to vary a talking shot, up to 1.5 on a key word. Hard cuts are the default. Use a crossfade only for a change of time or place.
 5. **Sound.** Keep the voice clear: `duckDb` 10 to 14 on the music track, `denoise` near 0.4 only if there is audible hiss, and `audio.loudness` -14. For montage, call `findProjectBeats` and cut on its times, usually every second or fourth beat.
 6. **Captions.** `captionProjectEdit` last. Two to four words at a time. In vertical video it places them clear of app controls.
 
@@ -53,13 +53,15 @@ Stop as soon as the promise is paid. Do not fade to black or add an outro unless
 
 ## 6. Check it
 
-Use `watchProjectEdit` with `atMs` for 0, 1000, 2000, each new layout and the last moment. Ask of the frames:
+Call `measureProjectEdit`, naming the music tracks. Fix text outside the safe area, buried speech and clip edges that cut through a word. Judge long still stretches and silences yourself: some are meant.
+
+Then use `watchProjectEdit` with `atMs` for 0, 1000, 2000, each new layout and the last moment. Ask of the frames:
 
 - Would the first frame make sense with the sound off?
 - Is any text cut off, covering a face or outside the safe area?
 - Does any stretch longer than four seconds look the same?
 
-Fix what fails once, then report. Say what you could not check: these frames carry no sound.
+Fix what fails once, then report. After heavy cutting, `readProjectTranscript` without `assetId` shows what a listener hears. Say what you could not check.
 
 ## Do not
 

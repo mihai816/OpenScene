@@ -75,7 +75,7 @@ describe('fitting mixed sources into one frame', () => {
   });
 
   it('advertises both operations to the agent', () => {
-    expect(editingCapabilities().operations).toMatchObject({ 'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode'] });
+    expect(editingCapabilities().operations).toMatchObject({ 'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'] });
   });
 });
 

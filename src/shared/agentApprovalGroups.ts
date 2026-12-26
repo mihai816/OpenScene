@@ -9,6 +9,7 @@ export const TIMELINE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   'setTimelineTransition', 'editProject', 'createProjectEdit'
 ]);
 export function agentApprovalGroup(toolName: string): AgentApprovalGroup | undefined {
-  if (toolName === 'transcribeProjectVideoRange') return 'transcription';
+  // Both hand the same thing to the chat model: words spoken in this project.
+  if (toolName === 'transcribeProjectVideoRange' || toolName === 'readProjectTranscript') return 'transcription';
   return TIMELINE_APPROVAL_TOOL_NAMES.has(toolName) ? 'timeline-edit' : undefined;
 }

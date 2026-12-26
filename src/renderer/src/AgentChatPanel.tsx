@@ -30,6 +30,9 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   watchProjectEdit: 'Watch the edit',
   removeProjectPauses: 'Cut the pauses',
   findProjectBeats: 'Find the beat',
+  mapProjectSource: 'Map the footage',
+  measureProjectEdit: 'Measure the edit',
+  readProjectTranscript: 'Read the transcript',
   createAutoClipShorts: 'AutoClip 쇼츠 만들기',
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
@@ -288,7 +291,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                     <h3 id="agent-chat-approval-title">{t(APPROVAL_LABELS[pendingApproval.toolName] ?? pendingApproval.toolName)}</h3>
                   </div>
                 </header>
-                {pendingApproval.toolName === 'transcribeProjectVideoRange' && (
+                {(pendingApproval.toolName === 'transcribeProjectVideoRange' || pendingApproval.toolName === 'readProjectTranscript') && (
                   <p className="agent-chat-approval__description">{t('OpenScene will transcribe the selected audio or video range locally and send the timestamped text to the selected chat model.')}</p>
                 )}
                 {pendingApproval.toolName === 'exportSpeechSubtitles' && (

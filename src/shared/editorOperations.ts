@@ -14,9 +14,9 @@ import { applyCanvasBlock } from './videoCanvasBlocks';
 import { createCanvasTemplate, CANVAS_TEMPLATES, type CanvasTemplateId } from './canvasTemplates';
 import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelineTransitionLogic';
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
-import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type TimelineDocument } from './timelineTypes';
+import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
-import { CLIP_FIT_MODES, fitClipToFrame, type ClipFitMode } from './clipFraming';
+import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
 import { CANVAS_LAYOUT_MODES, layoutCanvas, type CanvasLayoutMode } from './canvasLayout';
@@ -29,7 +29,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.apply': ['id'], 'canvas.refreshSources': [],
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
-  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode'],
+  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
@@ -70,6 +70,26 @@ function number(value: unknown, fallback?: number, field?: string): number {
   if (value === undefined && fallback !== undefined) return fallback;
   if (typeof value !== 'number' || !Number.isFinite(value)) return badField('A finite numeric value is required.', field, 'finite number');
   return value;
+}
+/** A place in the source picture, or null when neither side was given. */
+function picturePoint(value: Record<string, unknown>): PicturePoint | null {
+  if (value.pointX === undefined && value.pointY === undefined) return null;
+  const x = number(value.pointX, 0.5, 'pointX'), y = number(value.pointY, 0.5, 'pointY');
+  if (x < 0 || x > 1 || y < 0 || y > 1) return badField('pointX and pointY run from 0 (left, top) to 1 (right, bottom) of the picture.', x < 0 || x > 1 ? 'pointX' : 'pointY', 'number from 0 to 1');
+  return { x, y };
+}
+function subjectPath(value: unknown): readonly PathPoint[] {
+  if (!Array.isArray(value) || value.length > 64) return badField('Give path as a list of up to 64 points.', 'path', 'list of {atMs,pointX,pointY}');
+  return value.map((entry) => {
+    const point = record(entry, 'path');
+    if (!hasAllowedKeys(point, ['atMs', 'pointX', 'pointY'])) return badField('Each path point takes atMs, pointX and pointY.', 'path', 'list of {atMs,pointX,pointY}');
+    return { atMs: number(point.atMs, undefined, 'path'), ...(picturePoint(point) ?? { x: 0.5, y: 0.5 }) };
+  });
+}
+function replaceClip(timeline: TimelineDocument, next: PersistedTimelineClip | string): TimelineDocument {
+  if (typeof next === 'string') throw new Error(next);
+  return { ...timeline, tracks: timeline.tracks.map(track => track.clips.some(clip => clip.id === next.id)
+    ? { ...track, clips: track.clips.map(clip => clip.id === next.id ? next : clip) } : track) };
 }
 function record(value: unknown, field?: string): Record<string, unknown> {
   if (!isPlainRecord(value)) return badField('An object is required.', field, 'object');
@@ -227,13 +247,27 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (!CLIP_FIT_MODES.includes(op.mode as ClipFitMode)) throw new Error('Choose contain (whole picture) or cover (fill the frame).');
             const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips : []) : [findClip().clip];
             if (!clips.length) throw new Error('Add a video clip before fitting.');
-            const frame = outputFrameFor({ timeline: next, assets });
+            const frame = outputFrameFor({ timeline: next, assets }), point = picturePoint(op);
+            if (op.path !== undefined) {
+              if (op.clipId === undefined || point) throw new Error('A path follows the subject of one clip: give clipId and path, without pointX or pointY.');
+              const { clip } = findClip();
+              changed = replaceClip(next, followInFrame(clip, assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode, subjectPath(op.path))); break;
+            }
             changed = next;
             for (const clip of clips) {
-              const fit = fitClipToFrame(assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode);
+              if (point) changed = changed && replaceClip(changed, withoutFramingKeyframes(clip));
+              const fit = fitClipToFrame(assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode, point ?? undefined);
               if (!fit.success) throw new Error(`Clip ${clip.id}: ${fit.error}`);
               changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: fit.effects });
             } break;
+          }
+          case 'clip.punch': {
+            const { clip, track } = findClip();
+            if (track.kind !== 'video') throw new Error('Choose a video clip to punch in on.');
+            const atMs = number(op.atMs, undefined, 'atMs'), zoom = number(op.zoom, 1.2, 'zoom');
+            if (zoom < PUNCH_ZOOM.min || zoom > PUNCH_ZOOM.max) return badField(`zoom runs from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}.`, 'zoom', `number from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}`);
+            changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
+              { atMs, endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), zoom, rampMs: number(op.rampMs, 0, 'rampMs'), point: picturePoint(op) })); break;
           }
           case 'clip.look': changed = updateClipEffects(next, { clipId: id(op.clipId), effects: visualEffectValues(op.preset as VisualEffectPresetId, number(op.amount, 1)) }); break;
           case 'clip.duplicate': {
@@ -317,7 +351,7 @@ export function editingCapabilities() {
       inputs: 'Zero-based port numbers. Template sourceIds preserves selection order. Apply a final block to update the timeline.',
       trim: 'clip.trim atMs is an absolute timeline edge. Canvas trim startMs/endMs is relative to its input; endMs=0 means input end.',
       order: 'clip.reorder clipIds lists every clip of one track in its new order and places them back to back from where the track starts, closing gaps. Use it instead of several clip.move operations. Other tracks, titles and captions keep their times.',
-      framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, follow it with clip.effects positionX/positionY in output pixels, up to ±(source size × scale − output size) / 2. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
+      framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, give pointX and pointY: where the subject is in the source picture, 0 at its left/top edge and 1 at its right/bottom, as seen with watchProjectVideo. The crop centres there without showing a black edge. For a subject that moves, give clipId and path=[{atMs,pointX,pointY}] with rising timeline times; both replace earlier scale and position keyframes. clip.punch jumps closer to a point from atMs until endMs (default the end of the clip): zoom 1.1-1.2 to vary a talking shot, up to 1.5 for emphasis; rampMs 0 cuts in hard, 150-400 pushes in. Without a point it zooms on what is already centred. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
