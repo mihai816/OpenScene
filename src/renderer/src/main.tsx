@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { AiDomainModelProvider } from './AiDomainModelContext';
 
 import { App } from './App';
+import { ButtonHints } from './ButtonHints';
 import { ChatGptAuthProvider } from './ChatGptAuthContext';
 import { LlmProvider } from './LlmProviderContext';
 import './styles.css';
@@ -37,6 +38,7 @@ createRoot(rootElement).render(
           </AiDomainModelProvider>
         </ChatGptAuthProvider>
       </LlmProvider>
+      <ButtonHints />
     </ThemeProvider>
   </React.StrictMode>
 );

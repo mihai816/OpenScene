@@ -2,7 +2,7 @@ import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGeneratio
 import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../shared/speechGeneration';
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
 import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
@@ -59,7 +59,10 @@ import type { CustomTitleFont, TitleFontData, TitleFontRequest } from '../shared
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  DeleteProjectEditsInput,
+  DeleteProjectEditsResult,
   DeleteProjectInput,
+  GroupProjectEditsInput,
   DetachVideoAudioInput,
   DetachVideoAudioResult,
   GetAssetPlaybackUrlInput,
@@ -150,8 +153,12 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   openProject(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProjectFolder(input?: { readonly projectType: import('../shared/projectTypes').ProjectType }): Promise<ApiResponse<OpenProjectFolderResult>>;
   deleteProject(input: DeleteProjectInput): Promise<ApiResponse<{ readonly deleted: boolean }>>;
+  /** Delete edits of one project; edits based on them move to the nearest remaining edit. */
+  deleteProjectEdits(input: DeleteProjectEditsInput): Promise<ApiResponse<DeleteProjectEditsResult>>;
+  groupProjectEdits(input: GroupProjectEditsInput): Promise<ApiResponse<{ readonly grouped: true }>>;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
+  importDroppedAssets(projectId: string, files: readonly File[]): Promise<ApiResponse<ImportProjectAssetsResult>>;
   importRecordingResultAsset(input: ImportRecordingResultAssetInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
@@ -339,9 +346,13 @@ const videoTool: VideoToolApi = {
   openProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpen, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProjectFolder: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpenFolder, input) as Promise<ApiResponse<OpenProjectFolderResult>>,
   deleteProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDelete, input) as Promise<ApiResponse<{ readonly deleted: boolean }>>,
+  deleteProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDeleteEdits, input) as Promise<ApiResponse<DeleteProjectEditsResult>>,
+  groupProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsGroupEdits, input) as Promise<ApiResponse<{ readonly grouped: true }>>,
   renameProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsRename, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   importProjectAssets: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
+  importDroppedAssets: (projectId, files) =>
+    ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImportDropped, { projectId, filePaths: files.map(file => webUtils.getPathForFile(file)) }) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   importRecordingResultAsset: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectRecordingResultImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   removeProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetRemove, input) as Promise<ApiResponse<LocalProjectSnapshot>>,

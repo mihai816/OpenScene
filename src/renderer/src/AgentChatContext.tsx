@@ -85,6 +85,7 @@ interface AgentChatController {
   readonly historyEntries: readonly AgentChatHistoryEntry[];
   readonly startNewSession: () => void;
   readonly switchSession: (conversationId: string) => Promise<void>;
+  readonly deleteSession: (conversationId: string) => Promise<boolean>;
   readonly sendMessage: (text: string) => Promise<void>;
   readonly queuedMessages: readonly QueuedMessage[];
   readonly isCancelling: boolean;
@@ -324,6 +325,30 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setStatus('error');
         setError(cause instanceof Error ? cause.message : 'Could not open the chat session.');
       }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  /** Forget one saved chat. Deleting the open chat continues in a new, empty one. */
+  const deleteSession = async (conversationId: string): Promise<boolean> => {
+    if (isBusy || pendingApproval || projectId === null) return false;
+    setIsBusy(true);
+    try {
+      const response = await window.videoTool.agentChatHistoryDelete({ projectId, conversationId });
+      if (!response.ok) return false;
+      for (const [key, session] of projectSessionsRef.current) {
+        if (session.conversationId === conversationId) projectSessionsRef.current.delete(key);
+      }
+      updateQueue(conversationId, () => []);
+      pausedQueues.current.delete(conversationId);
+      setPlan(current => current?.conversationId === conversationId ? null : current);
+      setHistoryEntries(entries => entries.filter(entry => entry.conversationId !== conversationId));
+      setHistoryRevision(revision => revision + 1);
+      if (conversationIdRef.current === conversationId) activateSession(createConversationId(), null);
+      return true;
+    } catch {
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -787,6 +812,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     historyEntries,
     startNewSession,
     switchSession,
+    deleteSession,
     sendMessage,
     queuedMessages,
     isCancelling,

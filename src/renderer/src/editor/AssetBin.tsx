@@ -56,12 +56,14 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     selectedAssetId={editor.selectedAssetId}
     onFiltersChange={onFiltersChange}
     onImport={() => { void editor.importAssets([kind], { placeFirstVideo: true }); }}
+    onDropFiles={(files) => { void editor.importAssets(undefined, { files, placeFirstVideo: true }); }}
     {...(filter === undefined ? { onImportReference: () => { void editor.importAssets(['image']); } } : {})}
     onSelect={(assetId) => {
       editor.setSelectedAssetId(assetId);
       editor.setSelectedClipId('');
     }}
     {...(placeLabel === undefined ? {} : { placeLabel })}
+    {...(onUseAsset === undefined ? { placeLabel: 'Add to end', onPlaceOnNewTrack: editor.placeSelectedAssetOnNewTrack } : {})}
     {...(allowUnreadyPlacement === undefined ? {} : { allowUnreadyPlacement })}
     {...(allowImportWithoutProject === undefined ? {} : { allowImportWithoutProject })}
     onPlace={onUseAsset === undefined ? editor.placeSelectedAsset : () => onUseAsset(editor.selectedAssetId)}

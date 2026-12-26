@@ -10,9 +10,12 @@ import { createInitialTimeline } from '../shared/timelineLogic';
 import { PROJECT_SCHEMA_VERSION, resultAssetOriginKey } from '../shared/timelineTypes';
 import type {
   CreateProjectInput,
+  DeleteProjectEditsResult,
+  GroupProjectEditsInput,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,
+  ProjectEditVersion,
   TimelineDocument,
   UpdateAssetMetadataInput
 } from '../shared/timelineTypes';
@@ -281,7 +284,7 @@ export class ProjectStore {
           assets,
           id,
           name: `Edit ${number}`,
-          editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}), ...(copyOptions?.reelPlanId ? { reelPlanId: copyOptions.reelPlanId } : {}) },
+          editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.group ? { group: source.editVersion.group } : {}), ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}), ...(copyOptions?.reelPlanId ? { reelPlanId: copyOptions.reelPlanId } : {}) },
           createdAt: timestamp,
           updatedAt: timestamp
         };
@@ -360,7 +363,7 @@ export class ProjectStore {
       const number = await this.nextEditVersionNumber(rootProjectId);
       return this.saveTimeline(projectId, timeline, new Date(), beforePublish, {
         name: `Shorts ${number - 1}`,
-        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(autoClipRunId ? { autoClipRunId } : {}) }
+        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(source.editVersion?.group ? { group: source.editVersion.group } : {}), ...(autoClipRunId ? { autoClipRunId } : {}) }
       });
     });
   }
@@ -374,7 +377,7 @@ export class ProjectStore {
       const [number, generated] = await Promise.all([this.nextEditVersionNumber(rootProjectId), this.requireProject(projectId)]);
       return this.saveTimeline(projectId, timeline, new Date(), () => signal.throwIfAborted(), {
         name: generated.name,
-        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, ...(shotNotes ? { shotNotes } : {}) }
+        editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, ...(source.editVersion?.group ? { group: source.editVersion.group } : {}), ...(shotNotes ? { shotNotes } : {}) }
       });
     });
   }
@@ -571,8 +574,70 @@ export class ProjectStore {
       if (current === null) {
         return false;
       }
-      await rm(projectDirectory(this.rootDirectory, current.id), { recursive: true });
+      // Windows can hold a just-closed media file for a moment.
+      await rm(projectDirectory(this.rootDirectory, current.id), { recursive: true, maxRetries: 5, retryDelay: 100 });
       return true;
+    });
+  }
+
+  /**
+   * Delete some edits of one project. Edits made from a deleted one stay, and
+   * move to its nearest remaining ancestor so they keep the shared chats.
+   */
+  async deleteEdits(rootProjectId: string, projectIds: readonly string[]): Promise<DeleteProjectEditsResult> {
+    return this.mutateProject(rootProjectId, async () => {
+      const edits = await this.requireEdits(rootProjectId, projectIds);
+      const doomed = new Set(projectIds);
+      for (const edit of edits.values()) {
+        const parentId = edit.editVersion!.parentProjectId;
+        if (doomed.has(edit.id) || parentId === undefined || !doomed.has(parentId)) continue;
+        let ancestor: string | undefined = parentId;
+        const visited = new Set<string>();
+        while (ancestor !== undefined && doomed.has(ancestor) && !visited.has(ancestor)) {
+          visited.add(ancestor);
+          ancestor = edits.get(ancestor)?.editVersion?.parentProjectId;
+        }
+        const parentProjectId = ancestor !== undefined && edits.has(ancestor) && !doomed.has(ancestor) ? ancestor : rootProjectId;
+        await this.updateEditVersion(edit.id, version => ({ ...version, parentProjectId }));
+      }
+      const deletedIds: string[] = [];
+      const failedIds: string[] = [];
+      for (const id of projectIds) {
+        const deleted = await this.delete(id).catch(() => false);
+        (deleted ? deletedIds : failedIds).push(id);
+      }
+      return { deletedIds, failedIds };
+    });
+  }
+
+  async groupEdits({ rootProjectId, name, projectIds, previousName }: GroupProjectEditsInput): Promise<void> {
+    await this.mutateProject(rootProjectId, async () => {
+      const edits = await this.requireEdits(rootProjectId, projectIds);
+      const members = new Set(projectIds);
+      for (const edit of edits.values()) {
+        const current = edit.editVersion!.group;
+        const next = members.has(edit.id) ? name : previousName !== undefined && current === previousName ? undefined : current;
+        if (next === current) continue;
+        await this.updateEditVersion(edit.id, ({ group: _group, ...version }) => ({ ...version, ...(next === undefined ? {} : { group: next }) }));
+      }
+    });
+  }
+
+  /** All edits of the project, after checking that every requested one belongs to it. */
+  private async requireEdits(rootProjectId: string, projectIds: readonly string[]): Promise<ReadonlyMap<string, LocalProjectSummary>> {
+    const edits = new Map((await this.list())
+      .filter(item => item.id !== rootProjectId && item.editVersion?.rootProjectId === rootProjectId)
+      .map(item => [item.id, item]));
+    if (projectIds.some(id => !edits.has(id))) throw new ProjectStoreError('An edit was not found in this project.');
+    return edits;
+  }
+
+  /** Organizing an edit is not a content change, so its modified time stays. */
+  private async updateEditVersion(projectId: string, update: (version: ProjectEditVersion) => ProjectEditVersion): Promise<void> {
+    await this.mutateProject(projectId, async () => {
+      const current = await this.requireProject(projectId);
+      if (current.editVersion === undefined) throw new ProjectStoreError('An edit was not found in this project.');
+      await this.persist({ ...current, editVersion: update(current.editVersion) });
     });
   }
 

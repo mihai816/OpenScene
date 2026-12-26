@@ -29,10 +29,12 @@ export type EditorMediaLibraryProps = {
   readonly selectedAssetId: string;
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
   readonly onImport: () => void;
+  readonly onDropFiles?: (files: readonly File[]) => void;
   readonly onImportReference?: () => void;
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
   readonly placeLabel?: string;
+  readonly onPlaceOnNewTrack?: () => void;
   readonly allowUnreadyPlacement?: boolean;
   readonly allowImportWithoutProject?: boolean;
   readonly onActivateAsset: (assetId: string) => void;
@@ -69,10 +71,12 @@ export function EditorMediaLibrary({
   selectedAssetId,
   onFiltersChange,
   onImport,
+  onDropFiles,
   onImportReference,
   onSelect,
   onPlace,
   placeLabel = 'Place on timeline',
+  onPlaceOnNewTrack,
   allowUnreadyPlacement = false,
   allowImportWithoutProject = false,
   onActivateAsset,
@@ -89,7 +93,16 @@ export function EditorMediaLibrary({
   const canPlaceSelected = hasProject && !busy && selectedAsset !== null && (selectedAsset.ready || allowUnreadyPlacement);
 
   return (
-    <section className="asset-bin" aria-label={title}>
+    <section className="asset-bin" aria-label={title}
+      onDragOver={event => {
+        if (onDropFiles && !busy && event.dataTransfer.types.includes('Files')) event.preventDefault();
+      }}
+      onDrop={event => {
+        const files = [...event.dataTransfer.files];
+        if (!onDropFiles || busy || files.length === 0) return;
+        event.preventDefault();
+        onDropFiles(files);
+      }}>
       <div className="panel-heading asset-bin__header">
         <h2 className="asset-bin__title">{title}</h2>
         <LibraryViewToggle mode={viewMode} onChange={setViewMode} />
@@ -112,10 +125,15 @@ export function EditorMediaLibrary({
           type="button"
           className="button asset-bin__toolbar-button"
           disabled={!canPlaceSelected}
+          title={onPlaceOnNewTrack ? t('Play it after the last clip on the track') : undefined}
           onClick={onPlace}
         >
           {t(placeLabel)}
         </button>
+        {onPlaceOnNewTrack && <button type="button" className="button asset-bin__toolbar-button"
+          disabled={!canPlaceSelected}
+          title={t('Play it at the same time as the other tracks, from the playhead')}
+          onClick={onPlaceOnNewTrack}>{t('Add on new track')}</button>}
         {onRemove && <button type="button" className="button asset-bin__toolbar-button asset-bin__remove"
           disabled={busy || selectedAsset === null || removalBlocked}
           title={t(removalBlocked ? 'Remove the file’s clips from the timeline or canvas first.' : 'Remove selected file from project')}

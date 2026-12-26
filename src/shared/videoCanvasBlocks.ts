@@ -8,6 +8,7 @@ import { canvasInputType, canvasOutputType, canvasPortMatches, canvasSourceTimel
 import { canvasSettings, canvasDefaultInputCount } from './canvasBlockCatalog';
 import { visualEffectValues, type VisualEffectPresetId } from './visualEffectPresets';
 import { isValidClipEffects } from './timelineEffects';
+import { silentClip } from './trackSound';
 
 type BlockClip = { readonly clip: PersistedTimelineClip; readonly offsetMs: number };
 type BlockLane = { readonly kind: 'video' | 'audio'; readonly clips: readonly BlockClip[]; readonly mix: AudioTrackMix };
@@ -102,7 +103,7 @@ export function evaluateCanvasBlock(timeline: TimelineDocument, graph: VideoCanv
         success: true,
         output: {
           type: track.kind, durationMs: clipDurationMs(clip),
-          lanes: [{ kind: track.kind, mix: track.kind === 'audio' ? track.mix : { ...DEFAULT_AUDIO_TRACK_MIX }, clips: [{ clip, offsetMs: 0 }] }]
+          lanes: [{ kind: track.kind, mix: track.kind === 'audio' ? track.mix : { ...DEFAULT_AUDIO_TRACK_MIX }, clips: [{ clip: track.kind === 'video' && track.muted ? silentClip(clip) : clip, offsetMs: 0 }] }]
         }
       };
     }

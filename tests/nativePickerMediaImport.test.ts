@@ -37,6 +37,24 @@ describe('native picker media import', () => {
     expect((await projects.open(project.id))?.assets).toEqual([]);
   });
 
+  it('imports dropped files through the same checks as the picker', async () => {
+    const mediaFixture = await createMp4MediaFixture();
+    fixture = mediaFixture;
+    const root = join(mediaFixture.directory, 'projects');
+    const projects = new ProjectStore(root);
+    const project = await projects.create({ name: 'Dropped file' });
+    const service = new TimelineIpcService({ projects, assets: new AssetLibraryStore(root, projects) });
+
+    const dropped = await service.importDroppedAssets({ projectId: project.id, filePaths: [mediaFixture.filePath] });
+    expect(dropped).toMatchObject({ ok: true, value: { assets: [{ kind: 'video' }] } });
+    expect(JSON.stringify(dropped)).not.toContain(JSON.stringify(mediaFixture.filePath).slice(1, -1));
+
+    for (const filePaths of [undefined, [''], [7], ['notes.txt'], ['relative.mp4'], [join(mediaFixture.directory, 'notes.txt')]]) {
+      expect((await service.importDroppedAssets({ projectId: project.id, filePaths })).ok).toBe(false);
+    }
+    expect((await projects.open(project.id))?.assets).toHaveLength(1);
+  });
+
   it('copies a real MP4 into project storage without exposing or retaining dependence on its source path', async () => {
     // Given
     const mediaFixture = await createMp4MediaFixture();

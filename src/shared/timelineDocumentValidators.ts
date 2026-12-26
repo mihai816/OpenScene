@@ -59,16 +59,18 @@ function parseTrackBase(
 function parseCurrentTrack(value: unknown): TimelineTrack | null {
   if (!isPlainRecord(value)) return null;
   const kind = getMediaKind(value, 'kind');
+  if (value.solo !== undefined && typeof value.solo !== 'boolean') return null;
+  const solo = value.solo === true ? { solo: true } : {};
   if (kind === 'video') {
-    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips'])) return null;
+    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'muted', 'solo']) || (value.muted !== undefined && typeof value.muted !== 'boolean')) return null;
     const track = parseTrackBase(value, parseTimelineClip);
-    return track === null ? null : { ...track, kind: 'video' };
+    return track === null ? null : { ...track, kind: 'video', ...(value.muted === true ? { muted: true } : {}), ...solo };
   }
   if (kind === 'audio') {
-    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'mix'])) return null;
+    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'mix', 'solo'])) return null;
     const track = parseTrackBase(value, parseTimelineClip);
     const mix = parseAudioTrackMix(value.mix);
-    return track === null || mix === null ? null : { ...track, kind: 'audio', mix };
+    return track === null || mix === null ? null : { ...track, kind: 'audio', mix, ...solo };
   }
   return null;
 }

@@ -1,4 +1,6 @@
 import { restyleCaptions, type RestyleCaptionsInput } from '../../../shared/captionWords';
+import { isStacked, stackVideos, unstackVideos } from '../../../shared/stackLayout';
+import { setTrackSound } from '../../../shared/trackSound';
 import { updateAudioTrackMix } from '../../../shared/timelineMetadataLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -13,7 +15,6 @@ import type { OutputFrame } from '../../../shared/outputFrame';
 import { clipDurationMs, clipSpeed, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { isValidClipEffects } from '../../../shared/timelineEffects';
 import {
-  addTrack,
   addTrackBeside,
   deleteClip,
   moveClip,
@@ -38,9 +39,9 @@ import type {
   ClipEffects,
   LocalProjectSnapshot,
   LocalProjectSummary,
-  MediaKind,
   PersistedTimelineClip,
   TimelineDocument,
+  TimelineTrack,
   TransitionType
 } from '../../../shared/timelineTypes';
 import { DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
@@ -60,7 +61,7 @@ export function computeTimelineContentFingerprint(
 import { errorMessage, type StatusMessage } from '../appTypes';
 import { createTimelineHistory, pushTimelineHistory, redoTimelineHistory, undoTimelineHistory, type TimelineHistory } from './editorTimelineHistory';
 import { timelineUsesMediaAsset } from '../../../shared/mediaLibraryView';
-import { findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
+import { addVisibleTrack, dropAssetOnTimeline, findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, moveClipToAddedTrack, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
 import { metadataProbeFailureMessage } from './mediaLoadFailures';
 import { useProjectAssetImports } from './useProjectAssetImports';
 import { useTimelinePlayback } from './useTimelinePlayback';
@@ -414,6 +415,15 @@ export function useTimelineEditor() {
     share is the undo history and the "rejected, and here is why" path, because
     a rule that refuses silently is the thing this editor keeps being caught by.
   */
+  /** Adds a title where the timeline was clicked and shows it. */
+  const addTitleAt = useCallback((atMs: number): string | null => {
+    const id = createOpaqueId('title');
+    const timeline = replaceTimeline((current) => addTitle(current, { id, atMs }), 'Added a title.');
+    if (timeline === null) return null;
+    playback.setPlayheadMs(atMs, timeline);
+    return id;
+  }, [playback, replaceTimeline]);
+
   const addTitleAtPlayhead = useCallback((text?: string) => {
     const id = createOpaqueId('title');
     const result = replaceTimeline(
@@ -605,23 +615,74 @@ export function useTimelineEditor() {
     placeAssetOnTimeline(assetId);
   }, [placeAssetOnTimeline, project]);
 
-  const placeAssetOnTrack = useCallback((assetId: string, trackId: string, timelineStartMs: number) => {
-    if (project === null) return;
-    const asset = project.assets.find((candidate) => candidate.id === assetId) ?? null;
-    if (asset === null) return;
-    const placement = placeReadyAssetOnTimeline(project.timeline, asset, trackId, createOpaqueId('clip'), timelineStartMs);
-    if (placement === null) return;
-    const timeline = replaceTimeline(() => placement.timeline, `Placed ${asset.displayName} on the timeline.`);
-    if (timeline === null) return;
+  /** Null as the track means a new one. A spot that is taken gets a new track too. */
+  const placeAssetOnTrack = useCallback((assetId: string, trackId: string | null, timelineStartMs: number) => {
+    const asset = project?.assets.find((candidate) => candidate.id === assetId);
+    if (project === null || asset === undefined) return;
+    const placement = dropAssetOnTimeline(project.timeline, asset, { trackId, timelineStartMs }, { clipId: createOpaqueId('clip'), newTrackId: createOpaqueId('track') });
+    const timeline = replaceTimeline(
+      () => placement?.timeline ?? null,
+      placement?.addedTrack ? `Placed ${asset.displayName} on a new track, ${placement.track.name}.` : `Placed ${asset.displayName} on ${placement?.track.name}.`,
+      mediaAssetReady(asset) ? `${asset.displayName} could not be placed there.` : `${asset.displayName} is still being read. Try again in a moment.`
+    );
+    if (placement === null || timeline === null) return;
     playback.setPlayheadMs(placement.playheadMs, timeline);
     setSelectedAssetId(asset.id);
     setSelectedClipId(placement.clip.id);
     setSelectedClipIds([placement.clip.id]);
   }, [playback, project, replaceTimeline]);
 
-  const addTimelineTrack = useCallback((kind: MediaKind) => {
-    replaceTimeline((timeline) => addTrack(timeline, { id: createOpaqueId(`${kind}-track`), kind, name: nextTrackName(timeline, kind) }), `Added a ${kind} track.`);
+  /** Starts at the playhead, or at the beginning when the playhead has run to the end. */
+  const placeSelectedAssetOnNewTrack = useCallback(() => {
+    if (project === null || selectedAsset === null) return;
+    const startMs = playback.playheadMs < timelineDurationMs(project.timeline) ? playback.playheadMs : 0;
+    placeAssetOnTrack(selectedAsset.id, null, startMs);
+  }, [placeAssetOnTrack, playback.playheadMs, project, selectedAsset]);
+
+  const addTimelineTrack = useCallback((kind: TimelineTrack['kind']) => {
+    replaceTimeline((timeline) => addVisibleTrack(timeline, kind, createOpaqueId(`${kind}-track`)), `Added a ${kind} track.`);
   }, [replaceTimeline]);
+
+  type PendingDrop = { readonly projectId: string; readonly assetIds: readonly string[]; readonly trackId: string | null; readonly startMs: number };
+  const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
+
+  /** Imports files dropped from the file manager and places each one where it was dropped. */
+  const dropFilesOnTimeline = useCallback(async (files: readonly File[], trackId: string | null, startMs: number) => {
+    if (project === null) return;
+    const assets = await importAssets(undefined, { files });
+    if (assets && assets.length > 0) setPendingDrop({ projectId: project.id, assetIds: assets.map((asset) => asset.id), trackId, startMs });
+  }, [importAssets, project]);
+
+  // A dropped file can be placed once its length is known, which takes a moment after the import.
+  useEffect(() => {
+    if (pendingDrop === null || project === null || isBusy) return;
+    const [assetId, ...rest] = pendingDrop.assetIds;
+    if (assetId === undefined || project.id !== pendingDrop.projectId) {
+      setPendingDrop(null);
+      return;
+    }
+    const asset = project.assets.find((candidate) => candidate.id === assetId);
+    const unreadable = metadataProbeFailuresByAssetId[assetId] !== undefined;
+    if (!unreadable && (asset === undefined || !mediaAssetReady(asset))) return;
+    if (!unreadable) placeAssetOnTrack(assetId, pendingDrop.trackId, pendingDrop.startMs);
+    setPendingDrop({ ...pendingDrop, assetIds: rest });
+  }, [isBusy, metadataProbeFailuresByAssetId, pendingDrop, placeAssetOnTrack, project]);
+
+  const setTimelineTrackSound = useCallback((trackId: string, change: { readonly muted?: boolean; readonly solo?: boolean }) => {
+    replaceTimeline((timeline) => setTrackSound(timeline, trackId, change), 'Updated which tracks are heard.');
+  }, [replaceTimeline]);
+
+  const videosStacked = useMemo(() => project !== null && isStacked(project.timeline), [project]);
+  /** Shows overlapping videos as rows, or gives them the whole frame back. */
+  const toggleStackedVideos = useCallback(() => {
+    if (project === null) return;
+    if (isStacked(project.timeline)) {
+      replaceTimeline(unstackVideos, 'Videos fill the whole frame again.');
+      return;
+    }
+    const result = stackVideos(project.timeline);
+    replaceTimeline(() => result.success ? result.timeline : null, result.success ? `Stacked videos in ${result.rows} rows.` : '', result.success ? undefined : result.error);
+  }, [project, replaceTimeline]);
 
   const removeTimelineTrack = useCallback((trackId: string) => {
     replaceTimeline(
@@ -703,6 +764,11 @@ export function useTimelineEditor() {
 
   const moveClipToTrack = useCallback((clipId: string, trackId: string, timelineStartMs: number) => {
     replaceTimeline((timeline) => moveClip(timeline, { clipId, targetTrackId: trackId, timelineStartMs: Math.max(0, timelineStartMs) }), 'Moved selected clip.');
+    setSelectedClipId(clipId);
+  }, [replaceTimeline]);
+
+  const moveClipToNewTrack = useCallback((clipId: string, timelineStartMs: number) => {
+    replaceTimeline((timeline) => moveClipToAddedTrack(timeline, clipId, createOpaqueId('track'), Math.max(0, timelineStartMs)), 'Moved the clip to a new track.');
     setSelectedClipId(clipId);
   }, [replaceTimeline]);
 
@@ -1096,19 +1162,20 @@ export function useTimelineEditor() {
       (timeline) => connectVideoClips(timeline, fromId, toId),
       'Connected clips. The video track now plays continuously in the new order.'
     ),
+    dropFilesOnTimeline, setTimelineTrackSound, toggleStackedVideos, videosStacked,
     addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
     subjectPick, pickSubject, cancelSubjectPick, followSubjectAt,
-    addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
+    addTitleAt, addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
     openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
     clearSelection, goToTimelineEnd, goToTimelineStart, selectAllClips, selectedAsset, selectedAssetId, selectedClip, selectedClipId, selectedClipIds,
     closeProject, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
     splitSelectedClip, statusMessage, trimSelectedClip, updateAssetMetadata, updateSelectedClipEffects, detachSelectedClipAudio,
     activePlaybackClip: playback.activePlaybackClip, canRedoTimeline: (timelineHistory?.future.length ?? 0) > 0,
-    canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack,
-    placeAssetOnTrack, playheadMs: playback.playheadMs, redoTimeline, setIsPlaying: playback.setIsPlaying,
+    canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack, moveClipToNewTrack,
+    placeAssetOnTrack, placeSelectedAssetOnNewTrack, playheadMs: playback.playheadMs, redoTimeline, setIsPlaying: playback.setIsPlaying,
     setPlayheadMs: playback.setPlayheadMs, splitAtPlayhead, stepPlayhead, splitClipAt, trimClipTo, undoTimeline
   };
 }

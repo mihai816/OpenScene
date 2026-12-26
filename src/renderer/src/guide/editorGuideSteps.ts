@@ -87,6 +87,12 @@ export const GUIDE_STEPS = [
     tip: 'Ctrl/Cmd+Z undoes a change and Ctrl/Cmd+S saves.'
   },
   {
+    id: 'stack', chapter: 'Finish', view: 'timeline', target: 'timeline',
+    title: 'Stack videos one above the other',
+    body: 'Drag each video onto the timeline so it gets its own track, line them up, then press Stack. The top track becomes the top row. Press Unstack to go back.',
+    tip: 'To choose what shows in a row, select its clip and use Panel under Video. Mute the tracks you do not want to hear.'
+  },
+  {
     id: 'nodes', chapter: 'Finish', view: 'canvas', target: 'canvas',
     title: 'Combine clips in Nodes',
     body: 'Use blocks to join clips, mix audio or put one picture over another. The timeline does not change until you apply a block.',

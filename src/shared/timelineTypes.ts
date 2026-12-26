@@ -219,10 +219,14 @@ type TimelineTrackBase = {
   readonly id: string;
   readonly name: string;
   readonly clips: readonly PersistedTimelineClip[];
+  /** While any track is solo, only solo tracks are heard. Absent is off. */
+  readonly solo?: boolean;
 };
 
 export type VideoTimelineTrack = TimelineTrackBase & {
   readonly kind: 'video';
+  /** Silences the sound of its clips and keeps their picture. Absent is heard. */
+  readonly muted?: boolean;
 };
 
 export type AudioTimelineTrack = TimelineTrackBase & {
@@ -317,6 +321,8 @@ export type ProjectEditVersion = {
   readonly kind?: 'shorts';
   readonly shotNotes?: import('./productionAssets').ShotNotes;
   readonly autoClipRunId?: string;
+  /** User-chosen folder name shared by a batch of edits in the same project. */
+  readonly group?: string;
   /** The approved plan this draft came from, so repeating an approval never makes a second one. */
   readonly reelPlanId?: string;
   readonly rootProjectId: string;
@@ -437,6 +443,25 @@ type ProjectRequestInput = {
 
 export type OpenProjectInput = ProjectRequestInput;
 export type DeleteProjectInput = ProjectRequestInput;
+
+export type DeleteProjectEditsInput = {
+  readonly rootProjectId: string;
+  readonly projectIds: readonly string[];
+};
+
+/** Edits that could not be removed stay listed in `failedIds`. */
+export type DeleteProjectEditsResult = {
+  readonly deletedIds: readonly string[];
+  readonly failedIds: readonly string[];
+};
+
+/** Puts `projectIds` in the group `name`; members of `previousName` left out are ungrouped. */
+export type GroupProjectEditsInput = {
+  readonly rootProjectId: string;
+  readonly name: string;
+  readonly projectIds: readonly string[];
+  readonly previousName?: string;
+};
 
 export type ImportProjectAssetsInput = ProjectRequestInput & {
   readonly acceptedKinds?: readonly MediaKind[];

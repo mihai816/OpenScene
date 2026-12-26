@@ -7,6 +7,8 @@ import type { ApiResponse } from '../shared/models';
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  ImportProjectAssetsInput,
+  DeleteProjectEditsResult,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,
@@ -15,7 +17,9 @@ import type {
 } from '../shared/timelineTypes';
 import {
   parseCreateProjectInput,
+  parseDeleteProjectEditsInput,
   parseDeleteProjectInput,
+  parseGroupProjectEditsInput,
   parseGetAssetPlaybackUrlInput,
   parseImportProjectAssetsInput,
   parseListProjectsInput,
@@ -164,6 +168,27 @@ export class TimelineIpcService {
     }
   }
 
+  async deleteProjectEdits(payload: unknown): Promise<ApiResponse<DeleteProjectEditsResult>> {
+    const input = parseDeleteProjectEditsInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit delete payload was not valid.');
+    try {
+      return ok(await this.dependencies.projects.deleteEdits(input.rootProjectId, input.projectIds));
+    } catch (error: unknown) {
+      return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be deleted.');
+    }
+  }
+
+  async groupProjectEdits(payload: unknown): Promise<ApiResponse<{ readonly grouped: true }>> {
+    const input = parseGroupProjectEditsInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit group payload was not valid.');
+    try {
+      await this.dependencies.projects.groupEdits(input);
+      return ok({ grouped: true });
+    } catch (error: unknown) {
+      return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be grouped.');
+    }
+  }
+
   async renameProject(payload: unknown): Promise<ApiResponse<LocalProjectSnapshot>> {
     const input = payload as { projectId?: unknown; name?: unknown } | undefined;
     if (typeof input?.projectId !== 'string' || typeof input.name !== 'string') {
@@ -189,10 +214,26 @@ export class TimelineIpcService {
       if (selectedFiles.canceled) {
         return ok({ assets: [] });
       }
-      assertAssetSelectionCount(selectedFiles.filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
-      const imports = selectedFiles.filePaths.map((sourcePath) =>
-        this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath)
-      );
+      return await this.importSelectedFiles(input, selectedFiles.filePaths);
+    } catch (error: unknown) {
+      return safeProjectError(error, 'FILE_WRITE_FAILED', 'Selected media could not be imported.');
+    }
+  }
+
+  /** Files dropped from the system's file manager. The preload reads their paths; the page never sees them. */
+  async importDroppedAssets(payload: unknown): Promise<ApiResponse<ImportProjectAssetsResult>> {
+    const { filePaths, ...request } = (typeof payload === 'object' && payload !== null ? payload : {}) as { readonly filePaths?: unknown };
+    const input = parseImportProjectAssetsInput(request);
+    if (input === null || !Array.isArray(filePaths) || !filePaths.every((path): path is string => typeof path === 'string' && path.length > 0)) {
+      return fail('INVALID_INPUT', 'Only files from this computer can be dropped here.');
+    }
+    return this.importSelectedFiles(input, filePaths);
+  }
+
+  private async importSelectedFiles(input: ImportProjectAssetsInput, filePaths: readonly string[]): Promise<ApiResponse<ImportProjectAssetsResult>> {
+    try {
+      assertAssetSelectionCount(filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
+      const imports = filePaths.map((sourcePath) => this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath));
       return ok({ assets: await this.dependencies.assets.importMany(imports) });
     } catch (error: unknown) {
       if (error instanceof AssetImportValidationError) {

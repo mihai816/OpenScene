@@ -2,6 +2,7 @@ import { timelineDurationMs } from './timelineLogic';
 import { cuts, transitionForCut } from './timelineTransitionLogic';
 import { clipColour } from './clipColour';
 import { clipSpeed } from './timelineClipGeometry';
+import { heardTimeline } from './trackSound';
 import type { TimelineDocument, TimelineTitle } from './timelineTypes';
 
 /**
@@ -174,7 +175,7 @@ export function buildCompositionPlan(input: {
   const videoLayers: CompositionSegment[][] = [];
   const audioSegments: AudioSegment[] = [];
 
-  for (const track of input.timeline.tracks) {
+  for (const track of heardTimeline(input.timeline).tracks) {
     if (track.kind === 'video') {
       const layer: CompositionSegment[] = [];
       for (const clip of track.clips) {

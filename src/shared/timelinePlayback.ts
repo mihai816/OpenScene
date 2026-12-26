@@ -1,4 +1,5 @@
 import { clipTimelineEndMs, sourceTimeMsAt } from './timelineClipGeometry';
+import { heardTimeline } from './trackSound';
 import type { PersistedTimelineClip, TimelineDocument } from './timelineTypes';
 
 /**
@@ -59,7 +60,7 @@ export function resolveVisibleClip(timeline: TimelineDocument, playheadMs: numbe
 /** Every audible clip at `playheadMs`, muted tracks excluded. */
 export function resolveAudibleClips(timeline: TimelineDocument, playheadMs: number): readonly ActiveClip[] {
   const active: ActiveClip[] = [];
-  for (const track of timeline.tracks) {
+  for (const track of heardTimeline(timeline).tracks) {
     if (track.kind !== 'audio' || track.mix.muted) continue;
     for (const clip of track.clips) {
       if (!isClipActiveAt(clip, playheadMs)) continue;

@@ -44,6 +44,13 @@ describe('updater capability', () => {
     expect(updaterCapability({ platform: 'linux', packaged: true, appImagePath: '' }).kind).toBe('notify');
   });
 
+  it('leaves a locally built installer alone on every platform', () => {
+    // Given / When / Then
+    for (const platform of ['win32', 'darwin', 'linux'] as const) {
+      expect(updaterCapability({ platform, packaged: true, macSigned: true, updateFeed: false }).kind).toBe('none');
+    }
+  });
+
   it('installs on Windows', () => {
     // Given / When / Then
     expect(updaterCapability({ platform: 'win32', packaged: true }).kind).toBe('install');
