@@ -33,7 +33,7 @@ Without a description, a video in which no speech is found is searched for physi
 
 ## Framing
 
-A clip fills the upright frame around the person when they stay inside the crop. If they move across the picture, or their place is not clear, the whole picture is kept with bars. **Show the whole picture instead of filling the frame** always keeps it. Either way it is ordinary clip framing and can be changed in the editor.
+A clip fills the upright frame around the person when their whole body stays inside the crop. If they move across the picture, or their place is not clear, the whole picture is kept with bars. **Show the whole picture instead of filling the frame** always keeps it. Either way it is ordinary clip framing and can be changed in the editor.
 
 ## Long recordings
 

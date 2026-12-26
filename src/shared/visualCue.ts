@@ -99,6 +99,23 @@ export function cueClipRange(run: CueRun, durationMs: number, bounds: { readonly
 
 const median = (values: readonly number[]): number => [...values].sort((left, right) => left - right)[Math.floor(values.length / 2)]!;
 
+/** How far from the middle of the crop a person's centre may be, as a share of the way to its side. The rest is for their body. */
+const BODY_ROOM = 0.6;
+
+/** The centre that keeps the most positions in view along one direction, and which positions it still loses. */
+function axis(positions: readonly number[], visible: number, room: number): { readonly centre: number; readonly outside: (at: number) => boolean } {
+  const half = visible / 2, usual = median(positions);
+  const outsideOf = (centre: number) => {
+    const middle = Math.min(1 - half, Math.max(half, centre));
+    // At the edge of the picture itself the crop cuts nothing off.
+    return (at: number): boolean => (at < middle && middle > half && middle - at > half * room) || (at > middle && middle < 1 - half && at - middle > half * room);
+  };
+  const lost = (centre: number): number => positions.filter(outsideOf(centre)).length;
+  const between = positions.flatMap((one, index) => positions.slice(index).map(other => Math.round((one + other) * 500) / 1000));
+  const centre = [usual, ...between].sort((one, other) => lost(one) - lost(other) || Math.abs(one - usual) - Math.abs(other - usual))[0]!;
+  return { centre, outside: outsideOf(centre) };
+}
+
 /**
  * Where to centre an upright crop, or null when cropping would lose the subject.
  *
@@ -108,12 +125,9 @@ const median = (values: readonly number[]): number => [...values].sort((left, ri
 export function cueCropFocus(places: readonly SubjectPlace[], source: { readonly width: number; readonly height: number }, output: { readonly width: number; readonly height: number }): { readonly x: number; readonly y: number } | null {
   const placed = places.filter(place => place !== null);
   if (placed.length === 0 || placed.length * 2 < places.length) return null;
-  const focus = { x: median(placed.map(item => item.x)), y: median(placed.map(item => item.y)) };
   const scale = Math.max(output.width / source.width, output.height / source.height);
-  const outside = (at: number, centre: number, size: number, limit: number): boolean => {
-    const half = Math.min(1, limit / (size * scale)) / 2, middle = Math.min(1 - half, Math.max(half, centre));
-    return Math.abs(at - middle) > half;
-  };
-  const lost = placed.filter(item => outside(item.x, focus.x, source.width, output.width) || outside(item.y, focus.y, source.height, output.height)).length;
-  return lost * 5 > placed.length ? null : focus;
+  const across = axis(placed.map(item => item.x), Math.min(1, output.width / (source.width * scale)), BODY_ROOM);
+  const down = axis(placed.map(item => item.y), Math.min(1, output.height / (source.height * scale)), 1);
+  const lost = placed.filter(item => across.outside(item.x) || down.outside(item.y)).length;
+  return lost * 5 > placed.length ? null : { x: across.centre, y: down.centre };
 }

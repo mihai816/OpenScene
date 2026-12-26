@@ -58,6 +58,11 @@ describe('visual cue rules', () => {
     expect(cueCropFocus([{ x: 0.7, y: 0.5 }, { x: 0.72, y: 0.4 }, null], wide, upright)).toEqual({ x: 0.72, y: 0.5 });
     expect(cueCropFocus([{ x: 0.1, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.9, y: 0.5 }], wide, upright)).toBeNull();
     expect(cueCropFocus([null, null], wide, upright)).toBeNull();
+    // Between two places that both fit, instead of cutting the person in half at one of them.
+    expect(cueCropFocus([{ x: 0.65, y: 0.5 }, { x: 0.65, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }], wide, upright)).toEqual({ x: 0.575, y: 0.5 });
+    // Too far apart for a whole body at both.
+    expect(cueCropFocus([{ x: 0.7, y: 0.5 }, { x: 0.7, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }], wide, upright)).toBeNull();
+    expect(cueCropFocus([{ x: 0.02, y: 0.5 }], wide, upright)).toEqual({ x: 0.02, y: 0.5 });
     // An upright phone video loses nothing, wherever the subject is.
     expect(cueCropFocus([{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }], upright, upright)).not.toBeNull();
   });
