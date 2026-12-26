@@ -28,6 +28,13 @@ const cues = [
 const provider: ShortsSelectionProvider = async () => ({ candidates: cues.map(cue => ({ firstEvidenceId: cue.id, lastEvidenceId: cue.id, reason: cue.text,
   evidenceIds: [cue.id], context: { completeThought: true, notes: 'Complete fixed fixture passage.' } })) });
 
+const rawF4Cues = [
+  { id: 'intro', text: 'Production notes.', startMs: 0, endMs: 4960 },
+  { id: 'setup', text: 'Check the wind before setting up the camera.', startMs: 4960, endMs: 9500 },
+  { id: 'answer', text: 'The railing shields the interview from gusts.', startMs: 9500, endMs: 19960 },
+  { id: 'outro', text: 'Pack the tripod.', startMs: 19960, endMs: 27960 }
+];
+
 async function setup(options: { provider?: ShortsSelectionProvider; transcript?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'shorts-service-')); roots.push(root);
   const projects = new ProjectStore(join(root, 'projects'), new ProjectLocationRegistry(join(root, 'locations.json')));
@@ -74,6 +81,62 @@ async function settled(service: ShortsService, id: string): Promise<ShortsJob> {
 }
 
 describe('local multi-shorts service', () => {
+  it('uses the measured source end for fresh ASR, then waits for explicit candidate review', async () => {
+    const raw = [...rawF4Cues, { id: 'outside', text: 'Outside the measured source.', startMs: 27960, endMs: 30000 }];
+    const choose = vi.fn<ShortsSelectionProvider>(async () => ({ candidates: [{
+      firstEvidenceId: 'setup', lastEvidenceId: 'answer', reason: 'Complete interview.',
+      evidenceIds: ['setup', 'answer'], context: { completeThought: true, notes: 'Setup and answer.' }
+    }] }));
+    const s = await setup({ transcript: false, provider: choose });
+    const before = await s.projects.open(s.project.id);
+    s.transcription.get.mockReturnValue({ ...s.transcription.get(), draft: { cues: raw } });
+    const service = new ShortsService({ ...s.dependencies,
+      measureSource: async () => ({ durationMs: 25000, width: 1280, height: 720 }) });
+    const job = await settled(service, value(await service.start({ ...s.request, requestedCount: 1, maxDurationMs: 17000 })).id);
+    const expected = [...rawF4Cues.slice(0, 3), { ...rawF4Cues[3]!, endMs: 25000 }];
+    expect(choose).toHaveBeenCalledOnce();
+    expect(choose.mock.calls[0]?.[0]).toMatchObject({ transcript: expected, sourceDurationMs: 25000 });
+    expect(job).toMatchObject({ stage: 'review', captions: expected, items: [],
+      selection: { candidates: [{ startMs: 4960, endMs: 19960, evidenceIds: ['setup', 'answer'] }] } });
+    expect(raw[3]?.endMs).toBe(27960);
+    expect(raw[4]?.id).toBe('outside');
+    expect(await s.projects.list()).toHaveLength(1);
+    expect(await s.projects.open(s.project.id)).toEqual(before);
+    expect(s.exports.startExportJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [...rawF4Cues, { id: 'intro', text: 'Duplicate beyond source.', startMs: 27960, endMs: 29000 }],
+    [...rawF4Cues, { id: 'outside', text: 'Reversed timestamps.', startMs: 29000, endMs: 28000 }],
+    [...rawF4Cues, { id: 'outside', text: '', startMs: 27960, endMs: 29000 }],
+    [rawF4Cues[1]!, rawF4Cues[0]!]
+  ].map(cues => [cues] as const))('rejects malformed fresh evidence before clipping or contacting the provider', async malformed => {
+    const choose = vi.fn<ShortsSelectionProvider>(provider);
+    const s = await setup({ transcript: false, provider: choose });
+    s.transcription.get.mockReturnValue({ ...s.transcription.get(), draft: { cues: malformed } });
+    const service = new ShortsService({ ...s.dependencies,
+      measureSource: async () => ({ durationMs: 25000, width: 1280, height: 720 }) });
+    const job = await settled(service, value(await service.start(s.request)).id);
+    expect(job).toMatchObject({ stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed' });
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it('preserves approved cues and rejects saved evidence beyond the measured source', async () => {
+    const choose = vi.fn<ShortsSelectionProvider>(provider);
+    const s = await setup({ provider: choose });
+    const saved = (await s.projects.open(s.project.id))!;
+    const approved = await s.projects.saveAiProjectDocument(s.project.id, {
+      ...saved.ai, transcriptionDraft: { ...saved.ai.transcriptionDraft!, cues: rawF4Cues }
+    });
+    const service = new ShortsService({ ...s.dependencies,
+      measureSource: async () => ({ durationMs: 25000, width: 1280, height: 720 }) });
+    const job = await settled(service, value(await service.start(s.request)).id);
+    expect(job).toMatchObject({ stage: 'failed', captions: rawF4Cues });
+    expect(await s.projects.open(s.project.id)).toEqual(approved);
+    expect(s.transcription.start).not.toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
   it('renders the active timeline with separate audio and saves MP4s under durable child edits', async () => {
     const s = await setup();
     const parent = await s.projects.createEditVersion(s.project.id, async (projectId, assetId) =>

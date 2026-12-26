@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ApiResponse } from '../shared/models';
-import type { SubtitleCue } from '../shared/narrationPlan';
+import { parseSubtitleCues, type SubtitleCue } from '../shared/narrationPlan';
 import type { ShortsJob, ShortsItem, ShortsRecipe, ShortsStartInput } from '../shared/shortsTypes';
 import { isShortsId, parseShortsAction, parseShortsStart } from '../shared/shortsValidators';
 import { buildShortsTimeline } from '../shared/shortsRecipe';
@@ -248,7 +248,18 @@ export class ShortsService {
               await this.patch(id, { stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed', error: transcription.error ?? 'Local transcription produced no speech.' });
               return;
             }
-            cues = transcription.draft.cues;
+            const freshCues = transcription.draft.cues;
+            const validated = freshCues.length ? parseSubtitleCues(freshCues) : [];
+            // Validate every cue before clipping so out-of-source cues cannot hide other malformed data.
+            if (!validated || validated.some((cue, index) => cue.id !== freshCues[index]?.id)) {
+              await this.patch(id, { stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed',
+                error: 'Local transcription returned invalid subtitle cues.' });
+              return;
+            }
+            cues = freshCues.flatMap(cue => {
+              if (cue.startMs >= measured.durationMs) return [];
+              return [cue.endMs > measured.durationMs ? { ...cue, endMs: measured.durationMs } : cue];
+            });
             break;
           }
           await this.delay();
