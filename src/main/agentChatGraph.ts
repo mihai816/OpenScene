@@ -99,9 +99,13 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
   }
 }
 
-/** Refused calls in one request before the turn stops instead of trying again. */
-const FOCUS_REFUSAL_LIMIT = 3;
-const FOCUS_REFUSAL_KEY = 'openSceneFocusRefusal';
+/**
+ * Rejected attempts in one focused request before the turn stops. An edit is
+ * atomic, so a rejected one saved nothing and can be corrected and sent again;
+ * small models often need that second look at the field names.
+ */
+const FOCUS_ATTEMPT_LIMIT = 3;
+const FOCUS_ATTEMPT_KEY = 'openSceneFocusAttempt';
 
 function buildAgentSystemPrompt(
   contextAssets: readonly EditAgentContextAsset[],
@@ -112,7 +116,7 @@ function buildAgentSystemPrompt(
   // A focused request gets a brief about that aspect alone, so a small local
   // model is not asked to weigh the whole editor for one kind of change.
   let prompt = editFocus === 'everything' ? AGENT_CHAT_SYSTEM_PROMPT
-    : [agentFocusPrompt(editFocus), AGENT_REPLY_CHOICES_POLICY, AGENT_SCOPE_POLICY].join('\n\n');
+    : [agentFocusPrompt(editFocus), AGENT_SCOPE_POLICY].join('\n\n');
 
   if (projectContext !== null) {
     prompt += family
@@ -315,6 +319,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         return { messages: [new AIMessage(content)], toolFailure: null, consecutiveCommentary: 0 };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
+      // A small model can stop with nothing said and nothing done. Ask once more.
+      if (configurable.editFocus !== undefined && configurable.editFocus !== 'everything' && state.consecutiveCommentary === 0
+        && !response.tool_calls?.length && !response.text.trim()) return { consecutiveCommentary: 1 };
       const consecutiveCommentary = !response.tool_calls?.length && agentAssistantPhase(response) === 'commentary'
         ? state.consecutiveCommentary + 1 : 0;
       if (consecutiveCommentary >= 3) throw new Error(korean
@@ -387,11 +394,19 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const model = typeof modelId === 'string' ? getLlmModel(modelId) : undefined;
       const ollamaModel = typeof modelId === 'string' ? discoveredOllamaModel(modelId, config?.configurable?.ollamaBaseUrl) : undefined;
       const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
-      let focusRefusals = 0;
+      let rejectedAttempts = 0;
+      let skipRemaining = false;
       for (const message of state.messages) {
-        if (isHumanMessage(message) && !isInternalVisualEvidence(message)) focusRefusals = 0;
-        else if (message.additional_kwargs[FOCUS_REFUSAL_KEY] === true) focusRefusals += 1;
+        if (isHumanMessage(message) && !isInternalVisualEvidence(message)) rejectedAttempts = 0;
+        else if (message.additional_kwargs[FOCUS_ATTEMPT_KEY] === true) rejectedAttempts += 1;
       }
+      const failed = (call: { readonly name: string }, result: ToolMessage, detail: string | null): void => {
+        if (detail === null || editFocus === 'everything' || call.name !== 'createProjectEdit') { toolFailure = detail; return; }
+        result.additional_kwargs[FOCUS_ATTEMPT_KEY] = true;
+        rejectedAttempts += 1;
+        if (rejectedAttempts >= FOCUS_ATTEMPT_LIMIT) toolFailure = detail;
+        else skipRemaining = true;
+      };
       for (const call of last.tool_calls) {
         if (!call.id) continue;
         const perCall = perCallApprovalToolNames.has(call.name);
@@ -400,16 +415,16 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           continue;
         }
         if (perCall) executedPerCallIds.push(call.id);
-        if (toolFailure !== null) {
+        if (toolFailure !== null || skipRemaining) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
           continue;
         }
 
         const refusal = agentFocusRefusal(editFocus, call.name, call.args);
         if (refusal !== null) {
-          results.push(new ToolMessage({ content: refusal, tool_call_id: call.id, name: call.name, additional_kwargs: { [FOCUS_REFUSAL_KEY]: true } }));
-          focusRefusals += 1;
-          if (focusRefusals >= FOCUS_REFUSAL_LIMIT) toolFailure = refusal;
+          results.push(new ToolMessage({ content: refusal, tool_call_id: call.id, name: call.name, additional_kwargs: { [FOCUS_ATTEMPT_KEY]: true } }));
+          rejectedAttempts += 1;
+          if (rejectedAttempts >= FOCUS_ATTEMPT_LIMIT) toolFailure = refusal;
           continue;
         }
 
@@ -476,13 +491,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
             continue;
           }
           const content = typeof output === 'string' ? output : JSON.stringify(output);
-          results.push(completed(content));
-          toolFailure = failedToolDetail(content);
+          const result = completed(content);
+          results.push(result);
+          failed(call, result, failedToolDetail(content));
         } catch (err) {
           config.signal?.throwIfAborted();
           const detail = err instanceof Error ? err.message : String(err);
-          results.push(completed(JSON.stringify({ success: false, error: detail })));
-          toolFailure = detail;
+          const result = completed(JSON.stringify({ success: false, error: detail }));
+          results.push(result);
+          failed(call, result, detail);
         }
       }
       return { messages: [...results, ...visualEvidence], executedPerCallIds, toolFailure };
@@ -493,7 +510,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (last && isAiLike(last) && last.tool_calls && last.tool_calls.length > 0) {
         return 'checkApproval';
       }
-      if (last && state.consecutiveCommentary > 0 && agentAssistantPhase(last) === 'commentary') return 'agent';
+      if (last && state.consecutiveCommentary > 0 && (isToolMessage(last) || isHumanMessage(last) || agentAssistantPhase(last) === 'commentary')) return 'agent';
       return END;
     })
     .addEdge('checkApproval', 'executeTools')

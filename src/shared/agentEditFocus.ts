@@ -42,7 +42,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   cuts: {
     operations: ['timeline.insertGap', 'clip.add', 'clip.move', 'clip.duplicate', 'clip.delete', 'clip.split', 'clip.trim', 'track.add', 'track.remove', 'track.rename', 'track.reorder'],
     tools: ['transcribeProjectVideoRange'], ranges: true, imports: true,
-    guidance: 'Clips on one track cannot overlap. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
+    guidance: 'Clips on one track cannot overlap, even between two operations of a batch. To change the order, first move a clip to free space after the end of the edit, then move the others into place from time 0 without gaps. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
     example: [{ action: 'clip.split', clipId: 'existing-clip-id', id: 'new-clip-id', atMs: 4000 }, { action: 'clip.delete', clipId: 'new-clip-id' }]
   },
   speed: {
@@ -53,7 +53,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   framing: {
     operations: ['output.set', 'clip.fit', 'clip.effects', ...KEYFRAMES],
     effects: ['scale', 'positionX', 'positionY', 'rotation', 'motionPreset', 'easing'],
-    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. Omit clipId to fit every video clip. After cover, positionX/positionY move the picture in output pixels to keep the subject in view, up to ±(source size × scale − output size) / 2. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
+    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. After cover, positionX/positionY move the picture in output pixels to keep the subject in view, up to ±(source size × scale − output size) / 2. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
     example: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }]
   },
   transitions: {
@@ -152,7 +152,7 @@ export function agentFocusPrompt(focus: ScopedFocus): string {
   const effects = rules.effects?.map(name => ranges[name] ? `${name} (${ranges[name].min} to ${ranges[name].max})` : name).join(', ');
   return [
     `You are the OpenScene in-app editing agent. The user set Focus to "${label}": ${description.toLowerCase()}. Change only that and leave every other part of the edit exactly as it is. Other changes are blocked. If the user asks for one, do the part that fits, then say in one sentence that Focus must be changed for the rest.`,
-    'Steps: 1. Call getProjectTimeline for the current clip, track and title ids. 2. If the choice depends on what is in the picture and you can view images, call watchProjectVideo. 3. Make one createProjectEdit call with projectId and all operations together. It saves a new version and returns its projectId; the original is kept. 4. Report what changed. For follow-up changes, use the new projectId.',
+    'When the request is clear, make the edit now instead of asking first or only describing it; the app asks the user to approve it. Steps: 1. Call getProjectTimeline for the current clip, track and title ids. 2. If the choice depends on what is in the picture and you can view images, call watchProjectVideo. 3. Make one createProjectEdit call with projectId and all operations together. It saves a new version and returns its projectId; the original is kept. If it is rejected, nothing was saved: read the error, correct the operations and send the whole batch again. 4. Report what changed. For follow-up changes, use the new projectId.',
     'Each operation is an object with "action" and only the fields listed here. All times are timeline milliseconds.\n' +
       rules.operations.map(name => `- ${name}: ${EDITOR_OPERATION_FIELDS[name].join(', ')}`).join('\n'),
     ...(effects ? [`clip.effects takes effects={...} with only these keys: ${effects}.`] : []),

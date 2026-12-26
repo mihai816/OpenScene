@@ -18,9 +18,21 @@ The **Focus** menu sits next to the approval setting under the message box. It s
 
 With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, external MCP servers and paid video generation need **Everything**.
 
-The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call is returned to the model with the allowed operations; the third refusal in one request ends it.
+The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call, or an edit the editor rejects, saves nothing and goes back to the model to correct. Each corrected edit needs its own approval, and the third rejection in one request ends it. An empty reply is asked for once more. With **Everything**, the first failed edit still ends the request.
 
 Side effects of a permitted edit still happen: shortening or deleting a clip can remove a transition that no longer has a cut.
+
+### Checked with a small local model
+
+On 2026-12-26, Qwen3.5 9B in Ollama received three plain requests, three times each, on a project of three mixed-size test clips. Every proposed edit was approved, and the saved timeline was checked. These were scripted conversations with the real model and tools, not the app window.
+
+| Request | Everything | Matching focus |
+| --- | --- | --- |
+| Make this a vertical video where every clip fills the frame | 0 of 3 | 3 of 3 |
+| Put the last clip first and remove one clip | 0 of 3 | 1 of 3 |
+| Make every clip black and white | 1 of 3 | 3 of 3 |
+
+Without a focus the model mostly guessed field names. Both focused failures described the edit without making it. The largest prompt was about 3,600 to 4,500 tokens with a focus and 8,200 to 12,300 without. This is a small sample; other requests and models will differ.
 
 ## Skills
 

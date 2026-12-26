@@ -99,3 +99,24 @@ it('stops after repeated refusals and rejects an unknown focus', async () => {
   expect(prompts).toHaveLength(4);
   expect(runs).not.toHaveBeenCalled();
 });
+
+it('lets a focused edit be corrected after the editor rejects it, and leaves unfocused requests as they were', async () => {
+  const fit = (id: string) => edit(id, { action: 'clip.fit', mode: 'cover' });
+  for (const [focus, calls] of [['framing', 2], ['everything', 1]] as const) {
+    const { runs, session, send } = chat([fit('1'), fit('2')]);
+    runs.mockResolvedValueOnce('{"success":false,"error":"Operation 1: Unknown operation."}');
+    let turn = await send(focus);
+    while (turn.pendingApproval) turn = await session.respondToApproval({ conversationId: 'c', toolCallId: turn.pendingApproval.toolCallId, decision: 'approve' });
+    expect(turn.status).toBe('idle');
+    expect(runs).toHaveBeenCalledTimes(calls);
+  }
+});
+
+it('asks once more when a focused model answers with nothing', async () => {
+  const empty = () => new AIMessage('');
+  const recovered = chat([empty(), edit('1', { action: 'clip.fit', mode: 'cover' })]);
+  expect((await recovered.send('framing')).pendingApproval?.toolCallId).toBe('1');
+  const silent = chat([empty(), empty(), new AIMessage('unused')]);
+  expect(await silent.send('framing')).toMatchObject({ status: 'idle' });
+  expect(silent.prompts).toHaveLength(2);
+});
