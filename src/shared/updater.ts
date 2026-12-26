@@ -35,6 +35,8 @@ export type UpdaterCapability =
 export type UpdaterPlatformInput = {
   readonly platform: HostPlatform;
   readonly packaged: boolean;
+  // False for an installer built locally, which has nowhere to look for updates.
+  readonly updateFeed?: boolean;
   // electron-builder sets APPIMAGE for AppImage runs; a .deb install does not
   // have it, and electron-updater has no path for deb.
   readonly appImagePath?: string | undefined;
@@ -47,6 +49,10 @@ export type UpdaterPlatformInput = {
 export function updaterCapability(input: UpdaterPlatformInput): UpdaterCapability {
   if (!input.packaged) {
     return { kind: 'none', reason: 'Updates apply to installed builds; this one runs from source.' };
+  }
+
+  if (input.updateFeed === false) {
+    return { kind: 'none', reason: 'This is a local build, so it does not check for updates. Install a newer one over it.' };
   }
 
   if (input.platform === 'darwin') {

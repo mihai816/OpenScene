@@ -1,4 +1,4 @@
-import { appendFileSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync, statSync } from 'node:fs';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -20,6 +20,8 @@ export function resolveUpdaterCapability(): UpdaterCapability {
   return updaterCapability({
     platform: process.platform,
     packaged: app.isPackaged,
+    // electron-builder writes this file only when the build names an update feed.
+    updateFeed: existsSync(join(process.resourcesPath, 'app-update.yml')),
     appImagePath: process.env.APPIMAGE,
     // The mac targets are signed with a Developer ID certificate and notarized,
     // so Squirrel.Mac can verify the running app and replace it. Builds from

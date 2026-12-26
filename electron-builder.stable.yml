@@ -1,0 +1,7 @@
+# A personal installer built from this checkout. See docs/stable-builds.md.
+extends: electron-builder.yml
+# No update feed. The release configuration points at the public releases, so an
+# installed local build would be replaced by one that lacks this checkout's work.
+# Without a feed electron-builder writes no app-update.yml, which is what the app
+# reads to decide that it cannot check for updates.
+publish: null

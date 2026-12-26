@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { registerAgentExtensions } from './agentExtensions';
+import { developmentUserDataPath } from './developmentProfile';
 import { VIDEO_GENERATION_CHANNELS } from '../shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS } from '../shared/googleFlow';
 import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from './videoGenerationService';
@@ -129,6 +130,12 @@ try {
 }
 
 registerTimelineAssetScheme();
+
+// Before any store below resolves its folder.
+const developmentUserData = developmentUserDataPath({
+  packaged: app.isPackaged, appData: app.getPath('appData'), appName: app.getName(), userData: app.getPath('userData')
+});
+if (developmentUserData) app.setPath('userData', developmentUserData);
 
 const sourceCatalog = new SourceCatalog();
 const recordingStore = new RecordingFileStore(resolveRecordingsDirectory());

@@ -905,6 +905,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "어시스턴트": { ko: "어시스턴트", en: "Assistant" },
   "Agent": { ko: "에이전트", en: "Agent" },
   "Looking for a newer release…": { ko: "새 버전을 확인하는 중입니다…", en: "Looking for a newer release…" },
+  "This is a local build, so it does not check for updates. Install a newer one over it.": { ko: "로컬에서 만든 빌드라서 업데이트를 확인하지 않습니다. 새 빌드를 그 위에 설치하세요.", en: "This is a local build, so it does not check for updates. Install a newer one over it." },
   "Updates apply to installed builds; this one runs from source.": { ko: "업데이트는 설치된 빌드에서 사용할 수 있습니다.", en: "Updates apply to installed builds; this one runs from source." },
   "Installing…": { ko: "설치 중…", en: "Installing…" },
   "Updates unavailable": { ko: "업데이트를 사용할 수 없습니다", en: "Updates unavailable" },
