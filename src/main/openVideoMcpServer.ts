@@ -821,7 +821,7 @@ export class OpenVideoMcpServer {
     description:
       'Put a transition on the cut nearest a moment, or take one off. A transition needs two clips that ' +
       'touch on the same video track, and has to fit inside both — it is refused otherwise rather than ' +
-      'shortened silently. All three kinds render as a dip through black, because clips do not overlap. ' +
+      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black. ' +
       'This changes a saved project and requires explicit user approval.',
     input: z.object({
       projectId: z.string().min(1),

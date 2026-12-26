@@ -15,6 +15,8 @@ import {
   type TimelineMediaEffectsElement
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
+import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
+import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
@@ -81,6 +83,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const [resolution, setResolution] = useState('Full');
   const [showSafeMargins, setShowSafeMargins] = useState(false);
   const [readyAssetId, setReadyAssetId] = useState<string | null>(null);
+  const [paintedAttemptId, setPaintedAttemptId] = useState(0);
   /*
     The preview pane's size in CSS pixels, watched rather than assumed.
 
@@ -122,13 +125,15 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
   const mediaVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
-  const activeVideoStyle: CSSProperties | undefined = activeClipEffects === null ? undefined : {
-    opacity: activeClipEffects.opacity,
-    transform: effectCssTransform(activeClipEffects, titleReferenceFrame === null ? undefined : { source: primaryVisualLayer?.asset?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width }),
+  const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => ({
+    opacity: effects.opacity,
+    transform: effectCssTransform(effects, titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
-    filter: effectCssFilter(activeClipEffects)
-  };
+    filter: effectCssFilter(effects)
+  });
+  const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
+  const dissolve = previewState?.dissolve ?? null;
   const blackOverlayStyle: CSSProperties | undefined = previewState === null || previewState.blackOpacity === 0 ? undefined : {
     background: '#000',
     inset: 0,
@@ -293,9 +298,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
         };
         const mediaLabel = `${asset.kind === 'video' ? 'Video' : asset.kind === 'image' ? 'Image' : 'Audio'} preview: ${asset.displayName}`;
         if (asset.kind === 'video') {
-          preview = <video muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
+          preview = <video muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onLoadedData={() => setPaintedAttemptId(readyAttemptId)} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
         } else if (asset.kind === 'image') {
-          preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onError={() => reportMediaFailure(readyAttemptId)} />;
+          preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onLoad={() => setPaintedAttemptId(readyAttemptId)} onError={() => reportMediaFailure(readyAttemptId)} />;
         } else {
           preview = (
             <div className="preview-frame__empty">
@@ -327,6 +332,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             style={{ '--program-frame-ratio': titleReferenceFrame === null ? 16 / 9 : titleReferenceFrame.width / titleReferenceFrame.height } as CSSProperties}
           >
             {preview}
+            {projectId !== null && dissolve !== null && (
+              <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} playing={editor.isPlaying}
+                covering={!readyPreviewIsActivePlaybackClip || paintedAttemptId !== readyAttemptId} styleFor={layer => pictureStyle(layer.effects, layer.asset)} />
+            )}
             {blackOverlayStyle === undefined ? null : <div aria-hidden="true" style={blackOverlayStyle} />}
             {/*
               Titles, over the picture and under the safe margins — the margins

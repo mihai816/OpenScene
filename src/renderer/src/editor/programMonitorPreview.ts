@@ -1,9 +1,10 @@
 import { clipFadeFactor } from '../../../shared/clipFades';
 import { keyframedValue } from '../../../shared/clipKeyframes';
 import { evaluateClipMotion } from '../../../shared/clipMotion';
+import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
-import { dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
+import { crossfadeForClip, dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
 import type {
   AudioTrackMix,
@@ -32,6 +33,19 @@ export type ProgramMonitorVisualLayer = {
   readonly trackId: string;
 };
 
+export type ProgramMonitorDissolveLayer = ProgramMonitorVisualLayer & {
+  readonly speed: number;
+  /** The footage has run out, or the crossfade has not started, so one frame is held. */
+  readonly held: boolean;
+};
+
+/** Two pictures to mix, `to` over `from`. `before` and `after` are for loading and handing over. */
+export type ProgramMonitorDissolve = {
+  readonly from: ProgramMonitorDissolveLayer;
+  readonly to: ProgramMonitorDissolveLayer;
+  readonly phase: 'before' | 'during' | 'after';
+};
+
 export type ProgramMonitorAudioLayer = {
   readonly asset: MediaAsset | null;
   readonly clip: PersistedTimelineClip;
@@ -45,6 +59,7 @@ export type ProgramMonitorAudioLayer = {
 export type ProgramMonitorPreview = {
   readonly audioLayers: readonly ProgramMonitorAudioLayer[];
   readonly blackOpacity: number;
+  readonly dissolve: ProgramMonitorDissolve | null;
   readonly meterLeft: number;
   readonly meterRight: number;
   readonly primaryVisualLayer: ProgramMonitorVisualLayer | null;
@@ -54,6 +69,7 @@ export type ProgramMonitorPreview = {
 const NO_PREVIEW: ProgramMonitorPreview = Object.freeze({
   audioLayers: [],
   blackOpacity: 0,
+  dissolve: null,
   meterLeft: 0,
   meterRight: 0,
   primaryVisualLayer: null
@@ -130,6 +146,34 @@ function applyTransitionToEffects(
 
 
 
+/** How early both pictures of a crossfade are loaded, and how long they may stand in for the next clip. */
+const DISSOLVE_MARGIN_MS = 1_500;
+/** Seeking to the very end of a file can land past its last frame. */
+const LAST_FRAME_MS = 40;
+
+function dissolveAt(input: ProgramMonitorPreviewInput, track: TimelineTrack, activeClip: PersistedTimelineClip, assetById: ReadonlyMap<string, MediaAsset>): ProgramMonitorDissolve | null {
+  const { playheadMs } = input;
+  const moment = crossfadeForClip(input.timeline, activeClip.id, playheadMs, DISSOLVE_MARGIN_MS);
+  if (moment === null) return null;
+  const layerFor = (clipId: string, alpha: number): ProgramMonitorDissolveLayer | null => {
+    const clip = track.clips.find((candidate) => candidate.id === clipId);
+    if (clip === undefined) return null;
+    const asset = assetById.get(clip.assetId) ?? null;
+    const speed = clipSpeed(clip);
+    // Outside its own edges a clip keeps the look it had there and shows the
+    // footage trimmed off it, or its first or last frame once that runs out.
+    const lookMs = clamp(playheadMs, clip.timelineStartMs, clipTimelineEndMs(clip));
+    const effects = evaluateClipEffects(clip, lookMs, input.frameWidth ?? asset?.metadata?.width, input.frameHeight ?? asset?.metadata?.height);
+    const wantedMs = clip.sourceStartMs + (clamp(playheadMs, moment.startMs, moment.endMs) - clip.timelineStartMs) * speed;
+    const sourceTimeMs = clamp(wantedMs, 0, Math.max(0, clip.sourceDurationMs - LAST_FRAME_MS));
+    return { asset, clip, effects: { ...effects, opacity: effects.opacity * alpha }, sourceTimeMs, speed, trackId: track.id,
+      held: sourceTimeMs !== wantedMs || playheadMs < moment.startMs || playheadMs > moment.endMs };
+  };
+  const from = layerFor(moment.fromClipId, moment.fromAlpha), to = layerFor(moment.toClipId, moment.toAlpha);
+  if (from === null || to === null) return null;
+  return { from, to, phase: playheadMs < moment.startMs ? 'before' : playheadMs > moment.endMs ? 'after' : 'during' };
+}
+
 function gainFromDb(db: number): number {
   return 10 ** (db / 20);
 }
@@ -147,6 +191,7 @@ function audioPanGains(volume: number, mix: AudioTrackMix): Pick<ProgramMonitorA
 export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview {
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]));
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
+  let dissolve: ProgramMonitorDissolve | null = null;
   const audioLayers: ProgramMonitorAudioLayer[] = [];
 
   for (const track of input.timeline.tracks) {
@@ -178,6 +223,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
             sourceTimeMs,
             trackId: track.id
           };
+          dissolve = dissolveAt(input, track, activeClip, assetById);
         }
         break;
       case 'audio': {
@@ -202,6 +248,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
   return {
     audioLayers,
     blackOpacity: dipToBlackOpacityAt(input.timeline, input.playheadMs),
+    dissolve,
     meterLeft: clamp(audioLayers.reduce((total, layer) => total + layer.leftGain, 0), 0, 1),
     meterRight: clamp(audioLayers.reduce((total, layer) => total + layer.rightGain, 0), 0, 1),
     primaryVisualLayer
