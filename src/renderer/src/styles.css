@@ -6793,3 +6793,7 @@ button {
 .os-ui-dialog__content.motion-title-dialog { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); overflow-y:auto; }
 .motion-title-dialog__preview { display:block; margin-inline:auto; width:100%; max-height:20rem; border:1px solid var(--os-ui-border); border-radius:.5rem; background:var(--os-ui-media-surface); }
 .motion-title-dialog__options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.75rem; }
+
+.claude-footage-consent { display: grid; gap: 6px; }
+.claude-footage-consent label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.claude-footage-consent p { margin: 0; }

@@ -34,6 +34,7 @@ import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agen
 import { IPC_CHANNELS } from '../shared/ipc';
 import { JEV_CREDENTIAL_CHANNELS, type JevCredentialApi } from '../shared/jevCredentials';
 import { JEV_CONFIG_CHANNELS, type JevConfigApi } from '../shared/jevConfig';
+import { FOOTAGE_SHARING_CHANNELS, type FootageSharingApi } from '../shared/footageSharing';
 import type {
   AbortRecordingInput,
   ApiResponse,
@@ -84,7 +85,7 @@ type AssetPlaybackUrl = {
   readonly url: string;
 };
 
-export interface VideoToolApi extends JevCredentialApi, JevConfigApi, ReaGenerationApi {
+export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSharingApi, ReaGenerationApi {
   discoverOllama(input: { readonly baseUrl: string }): Promise<ApiResponse<import('../shared/ollamaModels').OllamaDiscovery>>;
   reaAnalysisRuntime(): Promise<ApiResponse<ReaAnalysisRuntime>>;
   reaAnalysisStart(input: ReaAnalysisInput): Promise<ApiResponse<ReaAnalysisJob>>;
@@ -246,6 +247,8 @@ const videoTool: VideoToolApi = {
   reaAnalysisPrepareImport: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.prepareImport, input),
   getJevConfig: () => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.get),
   setJevConfig: config => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.set, config),
+  getClaudeFootageAllowed: () => ipcRenderer.invoke(FOOTAGE_SHARING_CHANNELS.get),
+  setClaudeFootageAllowed: allowed => ipcRenderer.invoke(FOOTAGE_SHARING_CHANNELS.set, allowed),
   getJevCredentialStatus: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.status),
   setJevCredential: apiKey => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.set, apiKey),
   clearJevCredential: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.clear),

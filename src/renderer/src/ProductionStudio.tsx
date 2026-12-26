@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import type { ShortsJob } from '../../shared/shortsTypes';
+import { CUE_CLIP_LIMITS } from '../../shared/visualCue';
 import { useAgentChat } from './AgentChatContext';
+import { ClaudeFootageConsent } from './ClaudeFootageConsent';
 import { useLlmModel } from './LlmProviderContext';
 import { ShortsReferencePicker } from './ProductionReferences';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
@@ -35,6 +37,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   const [reference, setReference] = useState('');
   const [referenceAssetId, setReferenceAssetId] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
+  const [cue, setCue] = useState('');
+  const [wholePicture, setWholePicture] = useState(false);
   const [count, setCount] = useState(3);
   const [jobs, setJobs] = useState<readonly ShortsJob[]>([]);
   const [starting, setStarting] = useState(false);
@@ -98,7 +102,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
         ...(!localChatRuntime && selectedModel.openAiAuthMode ? { openAiAuthMode: selectedModel.openAiAuthMode } : {}),
         ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
-        requestedCount: count, referenceNotes: reference.trim(),
+        requestedCount: cue.trim() ? count : Math.min(count, 5), referenceNotes: reference.trim(),
+        ...(cue.trim() ? { visualCue: cue.trim(), ...(wholePicture ? { wholePicture: true as const } : {}) } : {}),
         ...(referenceAssetId ? { referenceAssetId } : {})
       });
       if (response.ok) setJobs(current => [response.value, ...current.filter(job => job.id !== response.value.id)]);
@@ -137,6 +142,15 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
             if (assets?.[0]) { setAssetId(assets[0].id); setUseTimeline(false); }
           });
         }}>{t('Import video')}</Button>
+        <label>{t('What to look for (optional)')}
+          <Textarea value={cue} maxLength={CUE_CLIP_LIMITS.maxCueLength} rows={2} onChange={event => setCue(event.target.value)}
+            placeholder={t('For example: every working set, skip the rest periods.')} />
+        </label>
+        {cue.trim() && <>
+          <p>{t('Clips are picked from the picture, not from speech or music. This needs a local model that can see images, or Claude Code.')}</p>
+          {localChatRuntime === 'claude-code' && <ClaudeFootageConsent />}
+          <label className="production-studio__check"><input type="checkbox" checked={wholePicture} onChange={event => setWholePicture(event.target.checked)} />{t('Show the whole picture instead of filling the frame')}</label>
+        </>}
         <label>{t('Reference video (optional)')}
           <select className="os-ui-input" value={referenceAssetId} onChange={event => setReferenceAssetId(event.target.value)}>
             <option value="">{t('None')}</option>
@@ -156,8 +170,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
           <Textarea value={reference} maxLength={4000} rows={3} onChange={event => setReference(event.target.value)}
             placeholder={t('Describe the reference hook, pacing, or topics to keep.')} />
         </label>
-        <label>{t('Maximum clips')}<select className="os-ui-input" value={count} onChange={event => setCount(Number(event.target.value))}>
-          {[1, 2, 3, 4, 5].map(value => <option key={value}>{value}</option>)}
+        <label>{t('Maximum clips')}<select className="os-ui-input" value={cue.trim() ? count : Math.min(count, 5)} onChange={event => setCount(Number(event.target.value))}>
+          {(cue.trim() ? [1, 2, 3, 4, 5, 6, 8, 10, 12] : [1, 2, 3, 4, 5]).map(value => <option key={value}>{value}</option>)}
         </select></label>
         {(!modelReady) && <p>{t('Choose a connected model in chat to generate Shorts.')}</p>}
         <Button type="submit" variant="primary" disabled={editor.isBusy || starting || !!running || !selectedId || !modelReady}>{t('Create Shorts')}</Button>
@@ -169,9 +183,11 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
         <strong>{t('Latest short')}</strong>
         <VideoResultActions projectId={latestResultId} onOpen={onOpenResult} disabled={editor.isBusy || chatBusy || !!pendingApproval} />
       </article>}
+      {!running && latest?.selection?.warnings.map(warning => <p key={warning}>{t(warning)}</p>)}
       {visibleJob && <article>
         <strong>{t(visibleJob.cleanupComplete ? visibleJob.stage : `Shorts: ${visibleJob.stage}`)}</strong>
         {visibleJob === running && visibleJob.stage !== 'cancelling' && <Button size="sm" onClick={() => void cancel(visibleJob.id)}>{t('Cancel')}</Button>}
+        {visibleJob.footageProgressPercent !== undefined && <progress max={100} value={visibleJob.footageProgressPercent} aria-label={t('Watching the footage…')} />}
         {visibleJob.renderProgressPercent !== undefined && <progress max={100} value={visibleJob.renderProgressPercent} />}
         {visibleJob.stage === 'transcribing' && visibleJob.transcription && <progress max={100} value={visibleJob.transcription.progressPercent} />}
         {visibleJob.error && <p role="alert">{t(visibleJob.error)}</p>}

@@ -23,6 +23,7 @@ type CliEvent = {
   readonly subtype?: string;
   readonly is_error?: boolean;
   readonly result?: string;
+  readonly structured_output?: unknown;
   readonly usage?: unknown;
   readonly event?: { readonly type?: string; readonly delta?: { readonly type?: string; readonly text?: string } };
 };
@@ -133,7 +134,7 @@ function assertChatAvailable(runtime: LocalChatRuntime): void {
 }
 
 export async function invokeLocalChat(runtime: LocalChatRuntime,
-  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void }, model?: string, reasoningEffort?: string, editorTools: readonly DynamicStructuredTool[] = []
+  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void; /** Claude Code only: the shape the answer must have. */ jsonSchema?: Readonly<Record<string, unknown>> }, model?: string, reasoningEffort?: string, editorTools: readonly DynamicStructuredTool[] = []
 ): Promise<AIMessage> {
   // V1 ignores V2 policies; V2 global/system policies can override project denies.
   // Fail before launching any subprocess until an enforceable profile exists.
@@ -171,6 +172,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
       ] } })
     ] : [...CLAUDE_CHAT_ARGS, '--include-partial-messages'];
     if (request.images.length && runtime === 'claude-code') args.push('--input-format', 'stream-json');
+    if (options?.jsonSchema && runtime === 'claude-code') args.push('--json-schema', JSON.stringify(options.jsonSchema));
     if (runtime === 'codex') {
       for (const [index, image] of request.images.entries()) {
         const extension = image.mediaType === 'image/jpeg' ? 'jpg' : image.mediaType.split('/')[1]!;
@@ -247,7 +249,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
           } else {
             const event = entry as CliEvent | null;
             if (event?.type === 'result') {
-              result = { success: event.subtype === 'success' && !event.is_error, text: event.result, error: event.result };
+              result = { success: event.subtype === 'success' && !event.is_error, text: options?.jsonSchema && event.structured_output !== undefined ? JSON.stringify(event.structured_output) : event.result, error: event.result };
               totalTokens = localCliTokenTotal(runtime, event.usage) ?? 0;
             }
             const delta = event?.type === 'stream_event' && event.event?.type === 'content_block_delta' ? event.event.delta : undefined;

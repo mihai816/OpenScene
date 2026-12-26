@@ -84,6 +84,9 @@ import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
 import { ChatGptOAuthService } from './chatGptOAuthService';
 import { CredentialStore } from './credentialStore';
 import { createJevService, registerJevCredentialIpc } from './jevCredentialService';
+import { claudeFootageModel, isClaudeCodeModel } from './claudeFootageModel';
+import { FootageSharingStore, registerFootageSharingIpc } from './footageSharing';
+import { invokeLocalChat } from './localCliChat';
 import { JevConfigStore } from './jevConfigStore';
 import { registerJevConfigIpc } from './jevConfigIpc';
 import { LlmExecutionAdapter } from './llmAdapter';
@@ -95,7 +98,9 @@ import { registerTranscriptionIpcHandlers } from './transcriptionIpcHandlers';
 import { TranscriptionService } from './transcriptionService';
 import { ShortsService } from './shortsService';
 import { createShortsCandidateProvider } from './shortsCandidateProvider';
-import { FootageIndexer } from './footageIndex';
+import { FootageIndexer, measureActivity, type FootageModel } from './footageIndex';
+import { findCueClips, VisualCueError } from './visualCueFinder';
+import { extractVideoSection } from './videoSection';
 import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractVideoFrames } from './videoFrameAnalysis';
@@ -157,6 +162,7 @@ const reaGeneration = new ReaGenerationService(credentialStore, reaGenerationJob
 }, reaGenerationSubmission, generationSourceIdentity, reaGenerationObserver);
 const jevService = createJevService({ store: credentialStore });
 const jevConfigStore = new JevConfigStore(app.getPath('userData'));
+const footageSharing = new FootageSharingStore(app.getPath('userData'));
 let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
 const updaterPromptIo = {
@@ -273,6 +279,15 @@ const reelService = new ReelService({
   })
 });
 
+/** A model on this computer that can see footage. A string says what to change. */
+function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId: string; ollamaBaseUrl?: string | undefined; openAiAuthMode?: unknown }): FootageModel | string {
+  if (!isLocalOllamaEditModel(modelId, ollamaBaseUrl, openAiAuthMode)) return 'Watching whole recordings needs a local Ollama model. Choose one in the model menu; your footage stays on this computer.';
+  const discovered = discoveredOllamaModel(modelId, ollamaBaseUrl);
+  if (!discovered?.vision) return 'This model cannot see video frames. Choose a local model with vision, such as qwen3.5.';
+  return { identity: `${discovered.name}@${discovered.digest ?? 'unknown'}`,
+    handle: createAgentChatModel([], credentialStore, null)({ modelId, ollamaBaseUrl, openAiAuthMode: undefined, reasoningEffort: undefined }) };
+}
+
 const shortsService = new ShortsService({
   projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
   onChildSaved: notifyProjectTimelineChanged,
@@ -281,6 +296,24 @@ const shortsService = new ShortsService({
     modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
   }), { localOllamaDirectJson: isLocalOllamaEditModel(input.modelId, input.ollamaBaseUrl, input.openAiAuthMode) }),
   measureSource: measureVideoSource,
+  findCueClips: async (input, measured, signal, onProgress) => {
+    // Claude is the one exception to looking at footage on this computer only, and only once the user has said so.
+    const model = isClaudeCodeModel(input.modelId) ? claudeFootageModel(input.modelId, () => footageSharing.claudeAllowed, invokeLocalChat) : localFootageModel(input);
+    if (typeof model === 'string') throw new VisualCueError(model);
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new VisualCueError('Set up FFmpeg in Settings to look at the footage.');
+    const source = await assetLibraryStore.openPlaybackSource(input.projectId, input.assetId);
+    if (!source) throw new VisualCueError('The video is no longer available. Import it again.');
+    try {
+      return await findCueClips({ filePath: source.filePath, ...measured, cue: input.visualCue, wholePicture: input.wholePicture, requestedCount: input.requestedCount, minDurationMs: input.minDurationMs, maxDurationMs: input.maxDurationMs },
+        { ffmpegPath: ffmpeg.executablePath, model, extractFrames: extractVideoFrames, measureActivity }, signal, onProgress);
+    } finally { await source.file.close(); }
+  },
+  extractSection: async (filePath, section, signal) => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new Error('Set up FFmpeg in Settings to create clips.');
+    return extractVideoSection(ffmpeg.executablePath, filePath, section, signal);
+  },
   detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new ReaProcessError('runtime-unavailable');
@@ -604,6 +637,7 @@ async function installIpcHandlers(): Promise<void> {
 
   registerJevCredentialIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: jevService });
   registerJevConfigIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: jevConfigStore });
+  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: footageSharing });
 
   ipcMain.handle(IPC_CHANNELS.getProviderCredentials, async () => {
     try {
@@ -719,13 +753,7 @@ async function installIpcHandlers(): Promise<void> {
   const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
     createAgentChatModel([], credentialStore, chatGptOAuthService));
   const hyperframes = createHyperframesTool(comfyShots, projectStore);
-  const reelTools = createReelTools(reelService, ({ modelId, ollamaBaseUrl, openAiAuthMode }) => {
-    if (!isLocalOllamaEditModel(modelId, ollamaBaseUrl, openAiAuthMode)) return 'Watching whole recordings needs a local Ollama model. Choose one in the model menu; your footage stays on this computer.';
-    const discovered = discoveredOllamaModel(modelId, ollamaBaseUrl);
-    if (!discovered?.vision) return 'This model cannot see video frames. Choose a local model with vision, such as qwen3.5.';
-    return { identity: `${discovered.name}@${discovered.digest ?? 'unknown'}`,
-      handle: createAgentChatModel([], credentialStore, null)({ modelId, ollamaBaseUrl, openAiAuthMode: undefined, reasoningEffort: undefined }) };
-  });
+  const reelTools = createReelTools(reelService, localFootageModel);
   const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
   const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio, ...reelTools];
   const agentChatGraphBundle = buildAgentChatGraph({
@@ -764,6 +792,7 @@ app.setAboutPanelOptions({
 
 app.whenReady().then(async () => {
   await jevConfigStore.load();
+  await footageSharing.load();
   installApplicationMenu(() => {
     // The user asked, so an up-to-date or failed answer is reported here where
     // the startup path stays quiet about both.

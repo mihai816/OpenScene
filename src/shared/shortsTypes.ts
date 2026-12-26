@@ -7,6 +7,10 @@ export type ShortsStartInput = {
   readonly outputMode?: 'edit-tabs';
   readonly sourceMode?: 'timeline';
   readonly referenceNotes?: string;
+  /** What to look for on screen. Clips are then chosen from the picture alone; speech and music are not used. */
+  readonly visualCue?: string;
+  /** Keep the whole picture in the upright frame instead of filling it around the subject. */
+  readonly wholePicture?: true;
   readonly referenceAssetId?: string;
   readonly projectId: string;
   readonly assetId: string;
@@ -45,6 +49,8 @@ export type ShortsJob = {
   readonly parentJobId?: string;
   readonly transcription?: { readonly jobId: string; readonly progressPercent: number; readonly status: string };
   readonly renderProgressPercent?: number;
+  /** How much of the footage has been looked at. Not stored. */
+  readonly footageProgressPercent?: number;
   readonly selection?: ShortsSelectionResult;
   /** Original source milliseconds, not candidate-relative preview timestamps. */
   readonly captions?: readonly SubtitleCue[];
@@ -53,7 +59,7 @@ export type ShortsJob = {
   readonly error?: string;
   readonly failureKind?: 'configuration' | 'transcription' | 'provider' | 'media' | 'storage';
   readonly errorCode?: 'transcription_not_configured' | 'transcription_failed' | 'llm_not_configured' | 'provider_failed' |
-    'scene_runtime_unavailable' | 'scene_media_invalid' | 'storage_failed' | 'interrupted';
+    'scene_runtime_unavailable' | 'scene_media_invalid' | 'visual_cue_failed' | 'storage_failed' | 'interrupted';
 };
 export type ShortsRecipe = {
   readonly version: 1;
@@ -65,6 +71,8 @@ export type ShortsRecipe = {
   readonly sourceDimensions: { readonly width: number; readonly height: number };
   readonly candidate: ShortsCandidate;
   readonly evidenceSnapshot: readonly SubtitleCue[];
-  readonly output: { readonly width: 1080; readonly height: 1920; readonly frameRate: 30; readonly fit: 'contain' };
+  /** The part of the source the result keeps, with room to move its edges. Absent when it keeps the whole file. */
+  readonly section?: { readonly startMs: number; readonly endMs: number };
+  readonly output: { readonly width: 1080; readonly height: 1920; readonly frameRate: 30; readonly fit: 'contain' | 'cover' };
   readonly createdAt: string;
 };

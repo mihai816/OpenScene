@@ -7,9 +7,10 @@ import { parseSubtitleCues, type SubtitleCue } from '../shared/narrationPlan';
 import type { ShortsJob, ShortsItem, ShortsRecipe, ShortsStartInput } from '../shared/shortsTypes';
 import { isShortsId, parseShortsAction, parseShortsStart } from '../shared/shortsValidators';
 import { buildShortsTimeline } from '../shared/shortsRecipe';
-import { selectShortsCandidates, type ShortsSelectionProvider } from '../shared/shortsCandidateSelection';
+import { selectShortsCandidates, type ShortsSelectionProvider, type ShortsSelectionResult } from '../shared/shortsCandidateSelection';
 import { selectVisualShorts } from '../shared/shortsVisualSelection';
-import type { MediaAsset } from '../shared/timelineTypes';
+import { CUE_CLIP_LIMITS, DEFAULT_VISUAL_CUE } from '../shared/visualCue';
+import { DEFAULT_CLIP_EFFECTS, type MediaAsset, type TimelineDocument } from '../shared/timelineTypes';
 import { isPlainRecord, hasAllowedKeys } from '../shared/timelineValidationPrimitives';
 import type { ProjectStore } from './projectStore';
 import type { AssetLibraryStore } from './assetLibraryStore';
@@ -20,6 +21,7 @@ import { hashExportOutput } from './exportOutputFiles';
 import { observeExportJob } from './observeExportJob';
 import { measuredToolPercent } from './agentToolProgress';
 import { ReaProcessError } from './reaVideoAnalysisProcess';
+import { VisualCueError } from './visualCueFinder';
 
 type Dependencies = {
   projects: ProjectStore;
@@ -31,16 +33,23 @@ type Dependencies = {
   /** Main-only media probe; metadata supplied by the renderer is not measurement. */
   measureSource: (projectId: string, assetId: string) => Promise<{ durationMs: number; width: number; height: number; hasSoundTrack?: boolean }>;
   detectSceneCuts?: (projectId: string, assetId: string, durationMs: number, signal: AbortSignal) => Promise<readonly number[]>;
+  /** Chooses clips by what is seen. Throws a VisualCueError when the selected model or the tools cannot do it. */
+  findCueClips?: (input: ShortsStartInput & { readonly visualCue: string }, measured: { readonly durationMs: number; readonly width: number; readonly height: number }, signal: AbortSignal, onProgress: (fraction: number) => void) => Promise<ShortsSelectionResult>;
+  /** Cuts one part of a source into its own file, so a clip does not carry a copy of an hour of video. */
+  extractSection?: (filePath: string, section: { readonly startMs: number; readonly endMs: number }, signal: AbortSignal) => Promise<{ readonly path: string; readonly discard: () => Promise<void> }>;
   pollMs?: number;
   onChildSaved?: (projectId: string) => void;
 };
 type ActiveRun = { controller: AbortController; promise: Promise<void>; settling: boolean };
+/** Room on both sides of a clip, so its start and end can still be moved in the editor. */
+const SECTION_ROOM_MS = 10_000;
 const busyStages = new Set(['transcribing', 'selecting', 'creating', 'exporting', 'cancelling']);
 
 /** One local source, isolated editable projects, and explicitly separate export runs. */
 export class ShortsService {
   private readonly jobs = new Map<string, ShortsJob>();
   private readonly renderProgress = new Map<string, number>();
+  private readonly footageProgress = new Map<string, number>();
   private readonly active = new Map<string, ActiveRun>();
   private readonly writes = new Map<string, Promise<void>>();
   private loaded: Promise<void> | undefined;
@@ -144,7 +153,7 @@ export class ShortsService {
         let sourceInput = input;
         let sourceAsset = asset;
         let cues = project.ai?.transcriptionDraft?.sourceAssetId === asset.id ? project.ai.transcriptionDraft.cues : undefined;
-        if (input.sourceMode === 'timeline') {
+        if (input.sourceMode === 'timeline' && !(input.visualCue && isWholeAsset(project.timeline, asset))) {
           try {
             const measured = await this.deps.measureSource(project.id, asset.id);
             const { width, height } = project.editVersion?.kind === 'shorts' ? { width: 1080, height: 1920 } : measured;
@@ -163,6 +172,7 @@ export class ShortsService {
             return;
           }
         }
+        else if (input.sourceMode === 'timeline') sourceInput = { ...input, assetId: asset.id };
         await this.select(job.id, sourceInput, sourceAsset, cues, signal, referenceTranscript);
         if (signal.aborted || job.outputMode !== 'edit-tabs') return;
         const selected = this.jobs.get(job.id)!;
@@ -221,8 +231,10 @@ export class ShortsService {
       const measured = await this.deps.measureSource(input.projectId, asset.id);
       signal.throwIfAborted();
       if (!Number.isSafeInteger(measured.durationMs) || measured.durationMs <= 0 || !Number.isSafeInteger(measured.width) || !Number.isSafeInteger(measured.height) || measured.width <= 0 || measured.height <= 0) throw new Error('Source measurement unavailable.');
-      let cues = existing ?? [];
-      if (cues.length === 0 && measured.hasSoundTrack !== false) {
+      const cue = input.visualCue?.trim();
+      // With a cue the picture decides. Gym music would otherwise be transcribed and its lyrics chosen from.
+      let cues = cue ? [] : existing ?? [];
+      if (!cue && cues.length === 0 && measured.hasSoundTrack !== false) {
         const runtime = await this.deps.transcription.runtimeStatus();
         signal.throwIfAborted();
         if (!runtime.ready) {
@@ -268,8 +280,19 @@ export class ShortsService {
       }
       signal.throwIfAborted();
       await this.patch(id, { stage: 'selecting', captions: cues });
+      let seen: ShortsSelectionResult | undefined;
+      if (cues.length === 0) {
+        try {
+          seen = await this.findBySight(id, input, cue, measured, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'visual_cue_failed',
+            error: error instanceof VisualCueError ? error.message : 'The footage could not be looked at. Check that the selected model is available and can see images, and that FFmpeg is ready.' });
+          return;
+        }
+      }
       let sceneCuts: readonly number[] = [];
-      if (cues.length === 0 && this.deps.detectSceneCuts) {
+      if (!seen && cues.length === 0 && this.deps.detectSceneCuts) {
         try {
           sceneCuts = await this.deps.detectSceneCuts(input.projectId, asset.id, measured.durationMs, signal);
         } catch (error) {
@@ -290,8 +313,10 @@ export class ShortsService {
       }
       signal.throwIfAborted();
       try {
-        let selection;
-        if (cues.length === 0) {
+        let selection: ShortsSelectionResult;
+        if (seen) {
+          selection = seen;
+        } else if (cues.length === 0) {
           selection = selectVisualShorts(measured.durationMs, sceneCuts, input);
         } else {
           // Wait for provider settlement too: selection cancellation races alone do not prove transport cleanup.
@@ -310,7 +335,8 @@ export class ShortsService {
         signal.throwIfAborted();
         const job = this.jobs.get(id)!;
         const recipes: ShortsRecipe[] = selection.candidates.map(candidate => ({ version: 1, sourceProjectId: job.sourceProjectId, sourceAssetId: job.sourceAssetId, sourceDurationMs: measured.durationMs, sourceSha256, sourceDimensions: { width: measured.width, height: measured.height },
-          candidate, evidenceSnapshot: cues.filter(cue => cue.startMs < candidate.endMs && cue.endMs > candidate.startMs), output: { width: 1080, height: 1920, frameRate: 30, fit: 'contain' }, createdAt: new Date().toISOString() }));
+          candidate, evidenceSnapshot: cues.filter(cue => cue.startMs < candidate.endMs && cue.endMs > candidate.startMs), output: { width: 1080, height: 1920, frameRate: 30, fit: candidate.focus && !input.wholePicture ? 'cover' : 'contain' },
+          ...(seen && this.deps.extractSection ? { section: { startMs: Math.max(0, candidate.startMs - SECTION_ROOM_MS), endMs: Math.min(measured.durationMs, candidate.endMs + SECTION_ROOM_MS) } } : {}), createdAt: new Date().toISOString() }));
         await this.patch(id, { stage: 'review', selection, recipes });
       } catch (error) {
         signal.throwIfAborted();
@@ -324,13 +350,31 @@ export class ShortsService {
       }
     }
   }
+  /** Undefined when there is no cue and this computer cannot look at footage, so the caller can fall back. */
+  private async findBySight(id: string, input: ShortsStartInput, cue: string | undefined, measured: { durationMs: number; width: number; height: number }, signal: AbortSignal): Promise<ShortsSelectionResult | undefined> {
+    if (!this.deps.findCueClips) {
+      if (cue) throw new VisualCueError('Choosing clips from the picture is unavailable.');
+      return undefined;
+    }
+    try {
+      this.footageProgress.set(id, 0);
+      const result = await this.deps.findCueClips({ ...input, visualCue: cue ?? DEFAULT_VISUAL_CUE, ...(cue || input.requestedCount ? {} : { requestedCount: 4 }) }, measured, signal,
+        fraction => this.footageProgress.set(id, measuredToolPercent(fraction, 1) ?? 0));
+      return cue || result.candidates.length > 0 ? result : undefined;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (cue) throw error;
+      return undefined;
+    } finally { this.footageProgress.delete(id); }
+  }
   async get(payload: unknown): Promise<ApiResponse<ShortsJob>> {
     const input = parseShortsAction(payload);
     if (!input) return fail('INVALID_INPUT', 'A valid shorts job id is required.');
     await this.load();
     const job = this.jobs.get(input.jobId);
     const percent = this.renderProgress.get(input.jobId);
-    return job ? ok(structuredClone(percent === undefined ? job : { ...job, renderProgressPercent: percent })) : fail('JOB_NOT_FOUND', 'The shorts run was not found.');
+    const looked = this.footageProgress.get(input.jobId);
+    return job ? ok(structuredClone({ ...job, ...(percent === undefined ? {} : { renderProgressPercent: percent }), ...(looked === undefined ? {} : { footageProgressPercent: looked }) })) : fail('JOB_NOT_FOUND', 'The shorts run was not found.');
   }
   async list(payload: unknown): Promise<ApiResponse<readonly ShortsJob[]>> {
     if (!isPlainRecord(payload) || !hasAllowedKeys(payload, ['projectId']) || !isShortsId(payload.projectId)) return fail('INVALID_INPUT', 'A project id is required.');
@@ -352,7 +396,7 @@ export class ShortsService {
   async materialize(payload: unknown): Promise<ApiResponse<ShortsJob>> {
     if (this.shuttingDown) return fail('INVALID_INPUT', 'OpenScene is shutting down.');
     const input = parseShortsAction(payload, 'candidateIds');
-    if (!input) return fail('INVALID_INPUT', 'Choose one to five distinct candidates.');
+    if (!input) return fail('INVALID_INPUT', `Choose one to ${CUE_CLIP_LIMITS.maxCount} distinct candidates.`);
     await this.load();
     const job = this.jobs.get(input.jobId);
     if (!job) return fail('JOB_NOT_FOUND', 'The shorts run was not found.');
@@ -367,6 +411,7 @@ export class ShortsService {
   }
 
   private async createProjects(job: ShortsJob, candidateIds: readonly string[], signal: AbortSignal, timelineSource?: ShortsStartInput): Promise<void> {
+    let sourceSha256: string | undefined;
     for (const [index, candidateId] of candidateIds.entries()) {
       if (signal.aborted) break;
       const recipe = job.recipes!.find(item => item.candidate.id === candidateId)!;
@@ -383,15 +428,25 @@ export class ShortsService {
           const name = `Short ${index + 1}`;
           const project = timelineSource ? await this.deps.projects.createShortsChild(job.sourceProjectId, name, job.id) : await this.deps.projects.create({ name });
           resultProjectId = project.id;
-          const imported = await this.deps.assets.import({ projectId: project.id, sourcePath: source.filePath, displayName: sourceAsset.displayName, kind: 'video', mimeType: sourceAsset.mimeType });
+          if (recipe.section && this.deps.extractSection) {
+            // Checked once: the parts all come from the same open file.
+            sourceSha256 ??= (await hashExportOutput(source.filePath)).sha256;
+            if (sourceSha256 !== recipe.sourceSha256) throw new Error('Source changed since selection; select again.');
+          }
+          const section = recipe.section && this.deps.extractSection ? await this.deps.extractSection(source.filePath, recipe.section, signal) : undefined;
+          let imported: MediaAsset;
+          try {
+            imported = await this.deps.assets.import({ projectId: project.id, sourcePath: section?.path ?? source.filePath, displayName: sourceAsset.displayName, kind: 'video', mimeType: section ? 'video/mp4' : sourceAsset.mimeType });
+          } finally { await section?.discard(); }
           const copied = await this.deps.assets.openPlaybackSource(project.id, imported.id);
           if (!copied) throw new Error('Copy unavailable.');
           try {
-            if ((await hashExportOutput(copied.filePath)).sha256 !== recipe.sourceSha256) throw new Error('Source changed since selection; select again.');
+            if (!section && (await hashExportOutput(copied.filePath)).sha256 !== recipe.sourceSha256) throw new Error('Source changed since selection; select again.');
           } finally { await copied.file.close(); }
           signal.throwIfAborted();
-          const asset = await this.deps.assets.updateMetadata({ projectId: project.id, assetId: imported.id, ...recipe.sourceDimensions, durationMs: recipe.sourceDurationMs });
-          const timeline = buildShortsTimeline(asset, recipe);
+          const placed = section ? withinSection(recipe, await this.deps.measureSource(project.id, imported.id)) : recipe;
+          const asset = await this.deps.assets.updateMetadata({ projectId: project.id, assetId: imported.id, ...placed.sourceDimensions, durationMs: placed.sourceDurationMs });
+          const timeline = buildShortsTimeline(asset, placed);
           let exportJobId: string | undefined;
           if (timelineSource) {
             await this.deps.projects.saveTimeline(project.id, timeline);
@@ -487,4 +542,19 @@ export class ShortsService {
     await Promise.all([...this.active.values()].map(run => run.promise));
     await Promise.all([...this.writes.values()]);
   }
+}
+
+/** The same moments, counted from the start of the part that was cut out. */
+function withinSection(recipe: ShortsRecipe, measured: { readonly durationMs: number; readonly width: number; readonly height: number }): ShortsRecipe {
+  const offset = recipe.section!.startMs, { candidate } = recipe;
+  return { ...recipe, sourceDurationMs: measured.durationMs, sourceDimensions: { width: measured.width, height: measured.height }, evidenceSnapshot: [],
+    candidate: { ...candidate, startMs: candidate.startMs - offset, endMs: Math.min(measured.durationMs, candidate.endMs - offset) } };
+}
+
+/** One untouched recording. It can be read directly, without rendering an hour of timeline first and losing sharpness. */
+function isWholeAsset(timeline: TimelineDocument, asset: MediaAsset): boolean {
+  const clips = timeline.tracks.flatMap(track => track.clips), clip = clips[0];
+  return clips.length === 1 && clip!.assetId === asset.id && !timeline.titles?.length && clip!.timelineStartMs === 0 && clip!.sourceStartMs === 0 && clip!.keyframes.length === 0 &&
+    Math.abs(clip!.sourceEndMs - (asset.metadata?.durationMs ?? clip!.sourceDurationMs)) < 100 &&
+    Object.entries(clip!.effects).every(([name, value]) => ['scale', 'positionX', 'positionY'].includes(name) || value === (DEFAULT_CLIP_EFFECTS as Record<string, unknown>)[name]);
 }
