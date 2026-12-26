@@ -5,6 +5,11 @@ import { act, createElement, useState, type ComponentType, type ReactElement } f
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const i18nPath = '../src/renderer/src/i18n';
+const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
+// These assertions use the Korean labels.
+setLanguage('ko');
+
 type AnyProps = Record<string, unknown>;
 type AnyComponent = ComponentType<AnyProps>;
 

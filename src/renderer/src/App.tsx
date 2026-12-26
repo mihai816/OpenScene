@@ -471,7 +471,7 @@ export function App(): ReactElement {
         onOpenVideoResult={openVideoWorkspace}
       >
       <div className="app-page-stack">
-          {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{navigationError || editor.statusMessage.text}</p>}
+          {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{t(navigationError || editor.statusMessage.text)}</p>}
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
             {productionMode !== null && workspaceIsVisible && <ProductionStudio

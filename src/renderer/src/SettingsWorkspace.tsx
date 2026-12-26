@@ -455,7 +455,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
               {agentModels.filter(model => model.available && (isProviderConnected(model.providerId, credentialStatus) || (chatGptAuth.isConnected && model.openAiAuthMode === 'chatgpt')))
                 .map(model => <option key={model.id} value={model.id}>{model.providerLabel} → {model.label}</option>)}
             </select>
-            <StatusCard tone="neutral"><strong>{selectedModel.label}</strong>: {selectedModel.description}</StatusCard>
+            <StatusCard tone="neutral"><strong>{t(selectedModel.label)}</strong>: {t(selectedModel.description)}</StatusCard>
             <Button variant="default" onClick={() => void runModelTest()} disabled={!selectedModelId || testState.status === 'running'}>{testState.status === 'running' ? t("Testing...") : t("Test selected model")}</Button>
             {testState.status === 'success' && <StatusCard tone="success">{t("Model responded:")} {testState.completion}</StatusCard>}
             {testState.status === 'error' && <StatusCard tone="danger">{testState.error}</StatusCard>}

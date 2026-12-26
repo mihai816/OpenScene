@@ -14,8 +14,11 @@ export type VideoChatTreeNode = VideoChatTab | {
 };
 
 export function localizedVideoTabLabel(name: string, translate: (message: string) => string): string {
-  const generated = /^(편집|쇼츠) (\d+)$/.exec(name);
-  return generated ? `${translate(generated[1]!)} ${generated[2]}` : translate(name);
+  // Earlier versions saved generated names in Korean; current ones save English.
+  const generated = /^(편집|쇼츠|Edit|Shorts) (\d+)$/.exec(name);
+  if (!generated) return translate(name);
+  const kind = generated[1] === '쇼츠' || generated[1] === 'Shorts' ? '쇼츠' : '편집';
+  return `${translate(kind)} ${generated[2]}`;
 }
 
 export function latestChatForVideoTab(

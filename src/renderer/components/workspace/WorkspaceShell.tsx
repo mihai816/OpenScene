@@ -165,7 +165,7 @@ export function WorkspaceShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null;
-  const projectDisplayName = activeProject?.name ?? '새 프로젝트';
+  const projectDisplayName = activeProject?.name ?? t('새 프로젝트');
   const activeTabValue = mode === 'intake' ? '' : mode;
 
   const handleOpenAssets = (): void => {
@@ -221,7 +221,7 @@ export function WorkspaceShell({
           </div>
 
           <div className="os-ws-header__center">
-            <TabsList className="os-ws-mode-tabs__list" aria-label="작업 모드">
+            <TabsList className="os-ws-mode-tabs__list" aria-label={t('작업 모드')}>
               <TabsTrigger className="os-ws-mode-tabs__trigger" value="natural" data-testid="mode-tab-natural">{t("채팅")}</TabsTrigger>
               <TabsTrigger className="os-ws-mode-tabs__trigger" value="precision" data-testid="mode-tab-precision">{t("편집")}</TabsTrigger>
               <TabsTrigger className="os-ws-mode-tabs__trigger" value="node" data-testid="mode-tab-node">{t("노드")}</TabsTrigger>
@@ -235,23 +235,23 @@ export function WorkspaceShell({
                   variant="ghost"
                   size="icon"
                   className="os-ws-header__btn"
-                  aria-label="프로젝트 더보기"
+                  aria-label={t('프로젝트 더보기')}
                   data-testid="workspace-project-menu-trigger"
                 >
                   <MoreIcon />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuLabel>프로젝트 작업</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={onNewVideo}>새 영상 시작</DropdownMenuItem>
-                {onProjectSettings && <DropdownMenuItem onSelect={onProjectSettings}>프로젝트 설정</DropdownMenuItem>}
+                <DropdownMenuLabel>{t('프로젝트 작업')}</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={onNewVideo}>{t('새 영상 시작')}</DropdownMenuItem>
+                {onProjectSettings && <DropdownMenuItem onSelect={onProjectSettings}>{t('프로젝트 설정')}</DropdownMenuItem>}
                 {onDuplicateProject !== undefined && (
-                  <DropdownMenuItem onSelect={onDuplicateProject}>프로젝트 복제</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onDuplicateProject}>{t('프로젝트 복제')}</DropdownMenuItem>
                 )}
                 {onRevealExports !== undefined && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={onRevealExports}>내보내기 폴더 열기</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={onRevealExports}>{t('내보내기 폴더 열기')}</DropdownMenuItem>
                   </>
                 )}
               </DropdownMenuContent>
@@ -263,13 +263,13 @@ export function WorkspaceShell({
               className="os-ws-header__btn"
               disabled={!canUndo || onUndo === undefined}
               onClick={onUndo}
-              aria-label="실행 취소"
+              aria-label={t('실행 취소')}
               data-testid="workspace-undo-btn"
             >
               <UndoIcon />
-              <span>실행 취소</span>
+              <span>{t('실행 취소')}</span>
             </Button>
-            {onRedo && <Button variant="ghost" size="sm" disabled={!canRedo} onClick={onRedo} aria-label="다시 실행" data-testid="workspace-redo-btn">↪</Button>}
+            {onRedo && <Button variant="ghost" size="sm" disabled={!canRedo} onClick={onRedo} aria-label={t('다시 실행')} data-testid="workspace-redo-btn">↪</Button>}
 
             <Button
               variant="primary"
@@ -289,18 +289,18 @@ export function WorkspaceShell({
           <div className="os-ws-safety-strip__group">
             <span className="os-ws-safety-item">
               <span className={safety.sourcePreserved ? 'os-ws-dot os-ws-dot--ok' : 'os-ws-dot os-ws-dot--warn'} aria-hidden="true" />
-              <span>{safety.sourcePreserved ? '원본 파일 보존됨' : '원본 확인 필요'}</span>
+              <span>{safety.sourcePreserved ? t('원본 파일 보존됨') : t('원본 확인 필요')}</span>
             </span>
 
             <span className="os-ws-safety-item">
               <span className={safety.dirty ? 'os-ws-dot os-ws-dot--warn' : 'os-ws-dot os-ws-dot--ok'} aria-hidden="true" />
-              <span>{safety.saving === true ? '저장 중' : safety.dirty ? `${saveScopeLabel === undefined ? '' : `${saveScopeLabel} · `}저장되지 않은 변경 있음` : saveScopeLabel === undefined ? '모든 변경 저장됨' : `${saveScopeLabel} 저장됨`}</span>
+              <span>{safety.saving === true ? t('저장 중') : safety.dirty ? saveScopeLabel === undefined ? t('저장되지 않은 변경 있음') : t('{scope} · 저장되지 않은 변경 있음', { scope: saveScopeLabel }) : saveScopeLabel === undefined ? t('모든 변경 저장됨') : t('{scope} 저장됨', { scope: saveScopeLabel })}</span>
             </span>
 
             {safety.pendingApprovalCount > 0 && (
               <span className="os-ws-safety-item os-ui-tabular-nums" data-testid="workspace-pending-approvals">
                 <span className="os-ws-dot os-ws-dot--warn" aria-hidden="true" />
-                <span>승인 대기 {safety.pendingApprovalCount}건</span>
+                <span>{t('승인 대기 {count}건', { count: safety.pendingApprovalCount })}</span>
               </span>
             )}
           </div>
@@ -310,7 +310,7 @@ export function WorkspaceShell({
         </>}
 
         <div className="os-ws-body">
-          {showSidebar && <aside className="os-ws-sidebar" aria-label="프로젝트 및 후보 탐색">
+          {showSidebar && <aside className="os-ws-sidebar" aria-label={t('프로젝트 및 후보 탐색')}>
             <ScrollArea className="os-ws-sidebar__scroll">
               <div className="os-ws-sidebar__inner">
                 {videoList ?? <section className="os-ws-sidebar__section">
@@ -322,12 +322,12 @@ export function WorkspaceShell({
                       onClick={onNewVideo}
                       data-testid="sidebar-new-video-btn"
                     >
-                      + 새 영상
+                      {t('+ 새 영상')}
                     </Button>
                   </div>
 
                   {projects.length === 0 ? (
-                    <div className="os-ws-sidebar__empty">아직 열린 프로젝트가 없습니다.</div>
+                    <div className="os-ws-sidebar__empty">{t('아직 열린 프로젝트가 없습니다.')}</div>
                   ) : (
                     projects.map((project) => (
                       <button
@@ -349,12 +349,12 @@ export function WorkspaceShell({
 
                 {showCandidateNavigation && <section className="os-ws-sidebar__section">
                   <div className="os-ws-sidebar__section-header">
-                    <span className="os-ws-sidebar__heading">쇼츠 후보</span>
+                    <span className="os-ws-sidebar__heading">{t('쇼츠 후보')}</span>
                     <span className="os-ws-sidebar__meta">{candidates.length}</span>
                   </div>
 
                   {candidates.length === 0 ? (
-                    <div className="os-ws-sidebar__empty">후보 구간이 아직 없습니다.</div>
+                    <div className="os-ws-sidebar__empty">{t('후보 구간이 아직 없습니다.')}</div>
                   ) : (
                     candidates.map((candidate) => (
                       <button
@@ -385,7 +385,7 @@ export function WorkspaceShell({
                 data-testid="sidebar-assets-btn"
               >
                 <FolderIcon />
-                <span>자산</span>
+                <span>{t('자산')}</span>
               </Button>
               {showSettingsShortcut && <Button
                 variant="ghost"
@@ -395,7 +395,7 @@ export function WorkspaceShell({
                 data-testid="sidebar-settings-btn"
               >
                 <SlidersIcon />
-                <span>설정 · Jev</span>
+                <span>{t('설정 · Jev')}</span>
               </Button>}
             </div>
           </aside>}
@@ -426,8 +426,8 @@ export function WorkspaceShell({
           <Sheet open={assetsOpen} onOpenChange={setAssetsOpen}>
             <SheetContent side="right">
               <SheetHeader>
-                <SheetTitle>프로젝트 자산</SheetTitle>
-                <SheetDescription>가져온 원본 미디어와 오디오 파일을 관리합니다.</SheetDescription>
+                <SheetTitle>{t('프로젝트 자산')}</SheetTitle>
+                <SheetDescription>{t('가져온 원본 미디어와 오디오 파일을 관리합니다.')}</SheetDescription>
               </SheetHeader>
               {assetsDrawerContent}
             </SheetContent>
@@ -438,8 +438,8 @@ export function WorkspaceShell({
           <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
             <SheetContent side="right" surfaceKind="settings">
               <SheetHeader>
-                <SheetTitle>설정 · Jev</SheetTitle>
-                <SheetDescription>로컬 모델, 전사 엔진, Jev 연결 설정을 관리합니다.</SheetDescription>
+                <SheetTitle>{t('설정 · Jev')}</SheetTitle>
+                <SheetDescription>{t('로컬 모델, 전사 엔진, Jev 연결 설정을 관리합니다.')}</SheetDescription>
               </SheetHeader>
               {settingsDrawerContent}
             </SheetContent>

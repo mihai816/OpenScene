@@ -48,6 +48,8 @@ export function translate(message: string, locale: Language, values?: Readonly<R
   return values === undefined ? template : template.replace(/\{(\w+)\}/g, (match, key: string) => String(values[key] ?? match));
 }
 
+export type Translate = (message: string, values?: Readonly<Record<string, string | number>>) => string;
+
 export function useI18n() {
   const locale = useSyncExternalStore(subscribe, () => language, () => 'ko' as const);
   return {

@@ -141,7 +141,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     group: t('Project files'),
     label: asset.displayName,
     description: t({ video: 'Video', audio: 'Audio', image: 'Image' }[asset.kind]),
-    prompt: projectAssetReference(asset) + ' ',
+    prompt: projectAssetReference(asset, t) + ' ',
     file: true
   })) : [];
   const query = slashMatch?.query.toLocaleLowerCase() ?? '';
@@ -322,7 +322,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               );
             })()}
 
-            {error && <div className="agent-chat-error" role="alert"><p>{error}</p></div>}
+            {error && <div className="agent-chat-error" role="alert"><p>{t(error)}</p></div>}
             <div ref={listEndRef} />
           </div>
         </div>

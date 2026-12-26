@@ -273,7 +273,7 @@ export class ProjectStore {
           timeline,
           assets,
           id,
-          name: `편집 ${number}`,
+          name: `Edit ${number}`,
           editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}) },
           createdAt: timestamp,
           updatedAt: timestamp
@@ -352,7 +352,7 @@ export class ProjectStore {
     return this.mutateProject(rootProjectId, async () => {
       const number = await this.nextEditVersionNumber(rootProjectId);
       return this.saveTimeline(projectId, timeline, new Date(), beforePublish, {
-        name: `쇼츠 ${number - 1}`,
+        name: `Shorts ${number - 1}`,
         editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(autoClipRunId ? { autoClipRunId } : {}) }
       });
     });
