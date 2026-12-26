@@ -39,6 +39,10 @@ import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
 import { resolveVideoInspectionRange, sampleVideoInspectionSeconds } from '../shared/videoInspectionRange';
 import type { ExportIpcService } from './exportIpcService';
+import { CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, isAutomaticCaptionId } from '../shared/captionStyle';
+import { restyleCaptions } from '../shared/captionWords';
+import { propertyIsEverPositive } from '../shared/clipKeyframes';
+import { applyTranscriptionCues, type TranscriptionDraft } from '../shared/transcription';
 import { renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import type { ProjectStore } from './projectStore';
@@ -81,6 +85,21 @@ async function defaultWatchFrameExtractor(input: {
   }
   return extractVideoFrames({ ffmpegPath: ffmpeg.executablePath, filePath, timestampsMs: input.timestampsMs });
 }
+
+export const CAPTION_EDIT_DESCRIPTION = 'Caption an edit from its own speech: transcribes the audible clips on the timeline locally with whisper.cpp, times every word, and saves a new child edit with short animated captions. ' +
+  'Replaces earlier speech captions and keeps manual titles. Defaults to 3 words at a time with a pop and a highlighted word. Pass assetIds to caption only the clips with a voice. The transcript is not sent to the model. Requires approval.';
+export const captionEditInput = z.object({
+  projectId: z.string().min(1),
+  assetIds: z.array(z.string().min(1)).min(1).max(32).optional().describe('Only these timeline assets. Omit for every audible clip.'),
+  language: z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional(),
+  preset: z.enum(['clean', 'boxed', 'cinema', 'social']).optional(),
+  maxWords: z.number().int().min(1).max(12).optional(),
+  highlightColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe('null turns the lit word off.'),
+  animation: z.enum(CAPTION_ANIMATIONS).optional(),
+  uppercase: z.boolean().optional(),
+  sizePx: z.number().min(8).max(400).optional(),
+  placement: z.enum(CAPTION_PLACEMENTS).optional()
+}).strict();
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
@@ -263,7 +282,7 @@ export class OpenVideoMcpServer {
             })),
             // Both were invisible: an agent asked about a caption could not tell
             // one existed, let alone edit it.
-            titles: project.timeline.titles ?? [],
+            titles: (project.timeline.titles ?? []).map(({ words, ...title }) => ({ ...title, ...(words === undefined ? {} : { wordTimed: true }) })),
             transitions: project.timeline.transitions,
             canvas: project.timeline.canvas ?? EMPTY_CANVAS_GRAPH
           }
@@ -1023,6 +1042,43 @@ export class OpenVideoMcpServer {
         ...(imported.aliases.size ? { importedAssets: [...imported.aliases].map(([alias, assetId]) => ({ alias, assetId })) } : {}) };
     } catch (error) {
       return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
+    }
+  }
+
+  @McpTool({
+    description: CAPTION_EDIT_DESCRIPTION,
+    input: captionEditInput
+  })
+  async captionProjectEdit(params: z.infer<typeof captionEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset || !this.transcriptionService) return { success: false, error: 'Local captioning is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const heard = project.timeline.tracks.filter(track => track.kind === 'video' || !track.mix.muted)
+        .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume') && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image');
+      const assetIds = [...new Set(heard.map(clip => clip.assetId))].filter(id => params.assetIds === undefined || params.assetIds.includes(id));
+      if (assetIds.length === 0) return { success: false, error: 'No audible clip on this timeline matches.' };
+      const drafts: TranscriptionDraft[] = [];
+      for (const [index, assetId] of assetIds.entries()) {
+        const clips = heard.filter(clip => clip.assetId === assetId);
+        const result = await this.transcriptionService.transcribeWords({ projectId: project.id, assetId, language: params.language ?? 'auto', signal,
+          startMs: Math.floor(Math.min(...clips.map(clip => clip.sourceStartMs))), endMs: Math.ceil(Math.max(...clips.map(clip => clip.sourceEndMs))),
+          onProgress: percent => onProgress?.(Math.round((index + percent / 100) / assetIds.length * 100)) });
+        if (!result.success) return result;
+        if (result.cues.length > 0) drafts.push({ id: `words-${assetId}`, sourceAssetId: assetId, engine: 'whisper.cpp', modelName: result.modelName, language: params.language ?? 'auto', createdAt: new Date().toISOString(), status: 'approved', cues: result.cues });
+      }
+      if (drafts.length === 0) return { success: false, error: 'No speech was found in the clips on this timeline.' };
+      const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
+      const { projectId: _projectId, assetIds: _assetIds, language: _language, ...style } = params;
+      const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source => restyleCaptions(applyTranscriptionCues(source.timeline, drafts), {
+        preset: 'clean', maxWords: 3, highlightColor: '#ffe14a', animation: 'pop', sizePx: Math.round(Math.min(frame.width, frame.height) * 0.075), ...style
+      }), signal ? { signal } : {});
+      this.notifyProjectTimelineChanged?.(child.id);
+      const captions = (child.timeline.titles ?? []).filter(title => isAutomaticCaptionId(title.id));
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), captionCount: captions.length,
+        measuredWordTimes: drafts.every(draft => draft.cues.every(cue => cue.words !== undefined)) };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Captioning was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The captioned edit could not be saved.' };
     }
   }
 

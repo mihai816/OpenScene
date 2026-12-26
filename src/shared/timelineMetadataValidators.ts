@@ -1,5 +1,6 @@
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { isKeyframeInterpolation } from './clipKeyframes';
+import { parseCaptionWords } from './captionWords';
 import { parseTimelineTitleStyle } from './captionStyle';
 import {
   AUDIO_TRACK_MIX_RANGES,
@@ -169,6 +170,8 @@ export function parseTitles(value: unknown): readonly TimelineTitle[] | null {
     if (!isHexColor(title.color)) return null;
     const style = title.style === undefined ? undefined : parseTimelineTitleStyle(title.style);
     if (style === null) return null;
+    const words = title.words === undefined ? undefined : parseCaptionWords(title.words, title.text, Number(title.timelineEndMs) - Number(title.timelineStartMs));
+    if (words === null) return null;
     titles.push({
       id: title.id,
       text: title.text,
@@ -178,6 +181,7 @@ export function parseTitles(value: unknown): readonly TimelineTitle[] | null {
       color: title.color,
       positionX: Number(title.positionX),
       positionY: Number(title.positionY),
+      ...(words === undefined ? {} : { words }),
       ...(style === undefined ? {} : { style })
     });
   }

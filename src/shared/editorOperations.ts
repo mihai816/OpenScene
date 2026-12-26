@@ -1,3 +1,4 @@
+import { RESTYLE_CAPTION_FIELDS, restyleCaptions, type RestyleCaptionsInput } from './captionWords';
 import { insertTimelineGap } from './timelineInsertGap';
 import { parseTimelineDocument } from './timelineDocumentValidators';
 import { addTrack, removeTrack, renameTrack } from './timelineLogic';
@@ -5,7 +6,7 @@ import { deleteClip, moveClip, placeClip, splitClip, trimClipLeft, trimClipRight
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
-import { applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
+import { CAPTION_ANIMATIONS, applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
 import { visualEffectValues, type VisualEffectPresetId } from './visualEffectPresets';
 import { canvasDefaultInputCount } from './canvasBlockCatalog';
 import { CANVAS_BLOCK_KINDS, CANVAS_BLOCK_LIMIT, EMPTY_CANVAS_GRAPH, canvasSourceTimeline, connectCanvasInput, type CanvasBlockKind } from './videoCanvasGraph';
@@ -33,7 +34,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
-  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'],
+  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
   'transition.set': ['atMs', 'type', 'durationMs'], 'transition.remove': ['atMs']
 } as const;
 export const EDITOR_OPERATION_NAMES = Object.keys(EDITOR_OPERATION_FIELDS) as (keyof typeof EDITOR_OPERATION_FIELDS)[];
@@ -217,6 +218,11 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (!title || !CAPTION_STYLE_PRESETS.some(preset => preset.id === op.preset)) throw new Error('Choose an existing title and style preset.');
             changed = updateTitle(next, title.id, applyCaptionPreset(title, op.preset as CaptionPresetId)); break;
           }
+          case 'captions.restyle': {
+            if (op.titleIds !== undefined && (!Array.isArray(op.titleIds) || op.titleIds.some(value => typeof value !== 'string'))) throw new Error('List existing caption ids.');
+            const { action: _action, ...restyle } = op;
+            changed = restyleCaptions(next, restyle as RestyleCaptionsInput); break;
+          }
           case 'title.applyCaptions': changed = applyTitleAppearanceToAutomaticCaptions(next, id(op.titleId)); break;
           case 'transition.set': case 'transition.remove': {
             const cut = cutNearest(next, number(op.atMs), 500); if (!cut) throw new Error('Choose a cut between touching video clips.');
@@ -249,11 +255,12 @@ export function editingCapabilities() {
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. The editor preview draws a crossfade as a dip; the exported video dissolves.',
+      captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,
     clipEffectRanges: Object.fromEntries(Object.entries(CLIP_EFFECT_RANGES).filter(([name]) => name !== 'volumeDb')),
-    titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
+    titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, captionAnimations: CAPTION_ANIMATIONS, defaultShadow: DEFAULT_TITLE_SHADOW,
     examples: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }, { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };
 }

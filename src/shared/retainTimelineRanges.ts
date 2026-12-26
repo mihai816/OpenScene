@@ -1,3 +1,4 @@
+import { sliceCaption } from './captionWords';
 import { sliceKeyframes } from './clipKeyframes';
 import { clipTimelineEndMs, sourceTimeMsAt } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
@@ -56,7 +57,7 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
     if (endMs <= startMs) return [];
     const suffix = `-range-${index}-${titleIndex}`;
     return [{
-      ...title,
+      ...sliceCaption(title, startMs, endMs),
       id: title.id.slice(0, 128 - suffix.length) + suffix,
       timelineStartMs: startMs + cut.shift,
       timelineEndMs: endMs + cut.shift

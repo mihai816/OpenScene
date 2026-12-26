@@ -209,6 +209,39 @@ export function parseWhisperSrt(value: string, { allowOverlap = false } = {}): r
   return cues;
 }
 
+/**
+ * Word times from whisper.cpp's full JSON, attached to the cues they spell.
+ *
+ * Tokens are pieces of words, and a new word starts with a space. A cue whose
+ * pieces do not add up to its text keeps no times; the caption estimates them.
+ */
+export function attachWhisperWords(cues: readonly SubtitleCue[], json: string): readonly SubtitleCue[] {
+  const compact = (text: string): string => text.replace(/\s+/gu, '');
+  let segments: readonly unknown[];
+  try {
+    const parsed = JSON.parse(json) as { transcription?: unknown };
+    if (!Array.isArray(parsed.transcription)) return cues;
+    segments = parsed.transcription;
+  } catch { return cues; }
+  return cues.map((cue, index) => {
+    const tokens = (segments[index] as { tokens?: unknown } | undefined)?.tokens;
+    if (!Array.isArray(tokens)) return cue;
+    const words: { text: string; startMs: number; endMs: number }[] = [];
+    let clock = cue.startMs;
+    for (const token of tokens as readonly { text?: unknown; offsets?: { from?: unknown; to?: unknown } }[]) {
+      const text = token?.text, from = token?.offsets?.from, to = token?.offsets?.to;
+      if (typeof text !== 'string' || typeof from !== 'number' || typeof to !== 'number') return cue;
+      if (/^\[_.*\]$/u.test(text.trim()) || !text) continue;
+      const startMs = Math.min(cue.endMs, Math.max(clock, from)), endMs = Math.min(cue.endMs, Math.max(startMs, to));
+      const last = words.at(-1);
+      if (last === undefined || /^\s/u.test(text)) { if (text.trim()) words.push({ text: text.trim(), startMs, endMs }); }
+      else { last.text += text.trimEnd(); last.endMs = endMs; }
+      clock = startMs;
+    }
+    return words.length > 0 && compact(words.map((word) => word.text).join('')) === compact(cue.text) ? { ...cue, words } : cue;
+  });
+}
+
 export async function transcribeOpenedAsset(input: {
   readonly source: OpenedAssetPlaybackSource;
   readonly sourceFileName: string;
@@ -218,6 +251,8 @@ export async function transcribeOpenedAsset(input: {
   readonly signal: AbortSignal;
   readonly temporaryRoot?: string;
   readonly range?: { readonly startMs: number; readonly endMs: number };
+  /** Also measure when each word is said. */
+  readonly words?: boolean;
   readonly spawnProcess?: SpawnWhisperProcess;
   readonly onStage: (stage: 'normalizing' | 'transcribing') => void;
   readonly onProgress: (percent: number) => void;
@@ -255,7 +290,7 @@ export async function transcribeOpenedAsset(input: {
     input.onStage('transcribing');
     await runProcess({
       executablePath: input.runtime.executablePath,
-      args: ['-m', input.runtime.modelPath, '-f', normalizedPath, '-l', input.language, '-osrt', '-of', outputPrefix, '-pp'],
+      args: ['-m', input.runtime.modelPath, '-f', normalizedPath, '-l', input.language, '-osrt', ...(input.words === true ? ['-ojf'] : []), '-of', outputPrefix, '-pp'],
       timeoutMs: TRANSCRIBE_TIMEOUT_MS,
       signal: input.signal,
       ...(input.spawnProcess === undefined ? {} : { spawnProcess: input.spawnProcess }),
@@ -270,7 +305,7 @@ export async function transcribeOpenedAsset(input: {
     });
     const cues = parseWhisperSrt(await readFile(`${outputPrefix}.srt`, 'utf8'));
     input.onProgress(100);
-    return cues;
+    return input.words === true ? attachWhisperWords(cues, await readFile(`${outputPrefix}.json`, 'utf8').catch(() => '')) : cues;
   } finally {
     await input.source.file.close().catch(() => undefined);
     await rm(temporaryDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }).catch(() => undefined);

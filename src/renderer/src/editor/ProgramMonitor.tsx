@@ -16,6 +16,7 @@ import {
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
+import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
@@ -50,6 +51,21 @@ function firstPreviewLayerAsset(
   audioLayer: ProgramMonitorAudioLayer | undefined
 ) {
   return visualLayer?.asset ?? audioLayer?.asset ?? null;
+}
+
+/** A caption with the word being said in its own colour. */
+function LitCaption({ text, words, active, color }: { readonly text: string; readonly words: ReturnType<typeof captionWords>; readonly active: number; readonly color: string }): ReactElement {
+  const lines = text.split('\n');
+  const runs = captionLineRuns(lines, words);
+  return <>{lines.map((line, lineIndex) => {
+    let shown = 0;
+    const parts = runs[lineIndex]!.map((run) => {
+      const gap = line.slice(shown, run.start);
+      shown = run.start + run.text.length;
+      return <span key={run.start}>{gap}<span style={run.word === active ? { color } : undefined}>{run.text}</span></span>;
+    });
+    return <span key={lineIndex}>{lineIndex > 0 && '\n'}{parts}</span>;
+  })}</>;
 }
 
 export function ProgramMonitor({ editor, exportControl, reviewMode = false }: ProgramMonitorProps): ReactElement {
@@ -320,6 +336,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 {visibleTitles.map((title) => {
                   const layout = titlePreviewLayout(title, frameSize, titleReferenceFrame ?? undefined, titleFonts.fonts);
                   const titleStyle = resolvedTitleStyle(title);
+                  const elapsedMs = editor.playheadMs - title.timelineStartMs;
+                  const pose = captionPose(titleStyle.animation, elapsedMs);
+                  const words = titleStyle.highlightColor === undefined ? null : captionWords(title);
                   const background = titleStyle.backgroundOpacity <= 0
                     ? 'transparent'
                     : `${titleStyle.backgroundColor}${Math.round(titleStyle.backgroundOpacity * 255).toString(16).padStart(2, '0')}`;
@@ -343,10 +362,11 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                         padding: `${layout.paddingPx}px`,
                         WebkitTextStroke: layout.outlineWidthPx > 0 ? `${layout.outlineWidthPx}px ${titleStyle.outlineColor}` : undefined,
                         paintOrder: 'stroke fill',
-                        transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx}px)`
+                        opacity: pose.opacity,
+                        transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx + pose.offsetY * layout.fontSizePx}px) scale(${pose.scale})`
                       }}
                     >
-                      {layout.text}
+                      {words === null ? layout.text : <LitCaption text={layout.text} words={words} active={activeCaptionWord(words, elapsedMs)} color={titleStyle.highlightColor!} />}
                     </span>
                   );
                 })}

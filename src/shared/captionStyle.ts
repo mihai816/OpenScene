@@ -4,6 +4,8 @@ import { isTitleFontFamily, parseTitleShadow } from './titleTypography';
 
 export const CAPTION_PLACEMENTS = ['free', 'top', 'center', 'bottom'] as const;
 export const CAPTION_FONT_WEIGHTS = ['regular', 'bold'] as const;
+export const CAPTION_ANIMATIONS = ['none', 'pop', 'fade', 'slideUp'] as const;
+export type CaptionAnimation = (typeof CAPTION_ANIMATIONS)[number];
 export type CaptionPresetId = 'clean' | 'boxed' | 'cinema' | 'social';
 
 export const TITLE_STYLE_LIMITS = {
@@ -68,8 +70,10 @@ function isHexColor(value: unknown): value is string {
 
 export function parseTimelineTitleStyle(value: unknown): TimelineTitleStyle | null {
   if (!isPlainRecord(value) || !hasAllowedKeys(value, [
-    'fontWeight', 'outlineColor', 'outlineWidthPx', 'backgroundColor', 'backgroundOpacity', 'paddingPx', 'placement', 'fontFamily', 'shadow'
+    'fontWeight', 'outlineColor', 'outlineWidthPx', 'backgroundColor', 'backgroundOpacity', 'paddingPx', 'placement', 'fontFamily', 'shadow', 'highlightColor', 'animation'
   ])) return null;
+  if (value.highlightColor !== undefined && !isHexColor(value.highlightColor)) return null;
+  if (value.animation !== undefined && !(CAPTION_ANIMATIONS as readonly unknown[]).includes(value.animation)) return null;
   if (value.fontFamily !== undefined && !isTitleFontFamily(value.fontFamily)) return null;
   const shadow = value.shadow === undefined ? undefined : parseTitleShadow(value.shadow);
   if (shadow === null) return null;
@@ -85,6 +89,8 @@ export function parseTimelineTitleStyle(value: unknown): TimelineTitleStyle | nu
   return {
     ...(value.fontFamily === undefined ? {} : { fontFamily: value.fontFamily as import('./titleTypography').TitleFontFamily }),
     ...(shadow === undefined ? {} : { shadow }),
+    ...(value.highlightColor === undefined ? {} : { highlightColor: value.highlightColor as string }),
+    ...(value.animation === undefined ? {} : { animation: value.animation as CaptionAnimation }),
     fontWeight: value.fontWeight as TimelineTitleStyle['fontWeight'],
     outlineColor: value.outlineColor,
     outlineWidthPx: value.outlineWidthPx,
@@ -117,6 +123,8 @@ export function applyCaptionPreset(title: TimelineTitle, presetId: CaptionPreset
     style: {
       ...preset.style,
       ...(title.style?.fontFamily === undefined ? {} : { fontFamily: title.style.fontFamily }),
+      ...(title.style?.highlightColor === undefined ? {} : { highlightColor: title.style.highlightColor }),
+      ...(title.style?.animation === undefined ? {} : { animation: title.style.animation }),
       ...(title.style?.shadow === undefined ? {} : { shadow: { ...title.style.shadow } })
     }
   };

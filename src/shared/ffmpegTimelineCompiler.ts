@@ -7,7 +7,8 @@ import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve
  * result to a spawned binary, and a phone can hand the same result to an FFmpeg
  * binding without the composition logic being written twice.
  */
-import { layoutCaptionText } from './captionTextLayout';
+import { captionLineRuns, captionWords, ffmpegCaptionPose } from './captionWords';
+import { layoutCaptionText, type CaptionTextLayout } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
@@ -433,6 +434,11 @@ export function escapeDrawtext(text: string): string {
   return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
+/** Up to but not including the end, so back-to-back captions never share a frame. */
+function titleWindow(title: TimelineTitle): string {
+  return `gte(t,${seconds(title.timelineStartMs)})*lt(t,${seconds(title.timelineEndMs)})`;
+}
+
 function titleFilter(
   title: TimelineTitle,
   fontPath: string,
@@ -467,8 +473,68 @@ function titleFilter(
     `boxborderw=${Math.round(style.paddingPx)}`,
     `x=${x}`,
     `y=${y}`,
-    `enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${outputLabel}]`
+    `enable='${titleWindow(title)}'[${outputLabel}]`
   ].join(':');
+}
+
+/** Where a capital letter's middle sits above the baseline, in font sizes. */
+const CAPITAL_MIDDLE = 0.35;
+
+/**
+ * A caption whose words light up or move.
+ *
+ * Every word is drawn on its own, so a lit word is a different draw rather than
+ * a second colour painted over the first. Words share a baseline: centring each
+ * on its own height would make "go" and "at" sit at different levels.
+ */
+function movingCaptionFilters(
+  title: TimelineTitle,
+  layout: CaptionTextLayout,
+  fontPath: string,
+  frame: { readonly width: number; readonly height: number },
+  measure: (text: string, size: number) => number,
+  inputLabel: string,
+  outputLabel: string
+): readonly string[] {
+  const style = resolvedTitleStyle(title), position = titleOutputPosition(title, frame);
+  const start = seconds(title.timelineStartMs), size = layout.fontSizePx;
+  const pose = ffmpegCaptionPose(style.animation, start);
+  const words = captionWords(title);
+  const runs = captionLineRuns(layout.lines, words);
+  const lightsAt = (word: number): number => Math.min(title.timelineEndMs, title.timelineStartMs + (words[word]?.startMs ?? Infinity));
+  const draws = layout.lines.flatMap((line, lineIndex) => {
+    const width = measure(line, size);
+    const baseline = (lineIndex - (layout.lines.length - 1) / 2) * layout.lineHeightPx + CAPITAL_MIDDLE * size;
+    return runs[lineIndex]!.flatMap((run) => {
+      const across = measure(line.slice(0, run.start), size) - width / 2;
+      const draw = (color: string, fromMs: number, toMs: number): readonly string[] => seconds(fromMs) === seconds(toMs) || toMs < fromMs ? [] : [[
+        `drawtext=fontfile='${fontPath}'`,
+        `text=${escapeDrawtext(run.text)}`,
+        'expansion=none',
+        `fontsize='${Math.round(size)}*${pose.scale}'`,
+        `fontcolor=${color}`,
+        `alpha='${pose.opacity}'`,
+        ...(style.shadow && style.shadow.opacity > 0 ? [
+          `shadowcolor=${style.shadow.color}@${style.shadow.opacity}`,
+          `shadowx=${Math.round(style.shadow.offsetX)}`,
+          `shadowy=${Math.round(style.shadow.offsetY)}`
+        ] : []),
+        `borderw=${Math.round(style.outlineWidthPx)}`,
+        `bordercolor=${style.outlineColor}`,
+        `x='w/2+${Math.round(position.x)}+(${across.toFixed(2)})*${pose.scale}'`,
+        `y='h/2+${Math.round(position.y)}+(${baseline.toFixed(2)})*${pose.scale}+${Math.round(size)}*${pose.offsetY}-max_glyph_a'`,
+        `enable='gte(t,${seconds(fromMs)})*lt(t,${seconds(toMs)})'`
+      ].join(':')];
+      if (style.highlightColor === undefined) return draw(title.color, title.timelineStartMs, title.timelineEndMs);
+      const from = lightsAt(run.word), until = lightsAt(run.word + 1);
+      return [
+        ...draw(title.color, title.timelineStartMs, from),
+        ...draw(style.highlightColor, from, until),
+        ...draw(title.color, until, title.timelineEndMs)
+      ];
+    });
+  });
+  return draws.length === 0 ? [`[${inputLabel}]null[${outputLabel}]`] : [`[${inputLabel}]${draws.join(',')}[${outputLabel}]`];
 }
 
 function trackGain(track: AudioTimelineTrack, clip: PersistedTimelineClip): number {
@@ -624,7 +690,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     picture rather than in it — a caption under a cutaway is still a caption.
   */
   const titles = (input.timeline.titles ?? []).filter((title) =>
-    frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs <= title.timelineEndMs));
+    frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs < title.timelineEndMs));
   if (titles.length > 0) {
     if (!input.titleFontPath && !input.titleFontPaths?.size) {
       throw new FfmpegTimelineError(
@@ -642,14 +708,20 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       const measure = bytes ? createFontTextMeasurer(bytes) : null;
       const layout = layoutCaptionText(title, input, measure ?? ((text, size) => [...text].length * size));
       let lineInput = currentVideoLabel;
-      const blockBackground = layout.lines.length > 1 && style.backgroundOpacity > 0;
+      const moving = measure !== null && (style.highlightColor !== undefined || (style.animation ?? 'none') !== 'none');
+      const blockBackground = (moving || layout.lines.length > 1) && style.backgroundOpacity > 0;
       if (blockBackground) {
         const position = titleOutputPosition(title, input);
         const width = Math.ceil(layout.blockWidthPx + 2 * style.paddingPx);
         const height = Math.ceil(layout.lines.length * layout.lineHeightPx + 2 * style.paddingPx);
         const background = `${next}-box`;
-        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${background}]`);
+        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='${titleWindow(title)}'[${background}]`);
         lineInput = background;
+      }
+      if (moving) {
+        filters.push(...movingCaptionFilters(title, layout, font, input, measure, lineInput, next));
+        currentVideoLabel = next;
+        return;
       }
       layout.lines.forEach((line, lineIndex) => {
         const lineOutput = lineIndex === layout.lines.length - 1 ? next : `${next}-line-${lineIndex}`;

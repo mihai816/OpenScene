@@ -234,11 +234,19 @@ export type TimelineTitle = {
   readonly color: string;
   readonly positionX: number;
   readonly positionY: number;
+  /** When each word is said, from the caption's own start. Absent on captions nobody timed. */
+  readonly words?: readonly CaptionWord[];
   /** Absent means the legacy unboxed regular style, keeping older projects readable. */
   readonly style?: TimelineTitleStyle;
 };
 
+export type CaptionWord = { readonly text: string; readonly startMs: number; readonly endMs: number };
+
 export type TimelineTitleStyle = {
+  /** Lights the word being said. */
+  readonly highlightColor?: string;
+  /** How the words arrive. */
+  readonly animation?: import('./captionStyle').CaptionAnimation;
   readonly fontFamily?: import('./titleTypography').TitleFontFamily;
   readonly shadow?: import('./titleTypography').TitleShadow;
   readonly fontWeight: 'regular' | 'bold';

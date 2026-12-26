@@ -16,6 +16,7 @@ Desktop tools are declared in `src/main/openVideoMcpServer.ts` and adapted into 
 | `editProject` | Validate and save 1–64 operations atomically; notify open editors once. |
 | `watchProjectVideo` | Return timestamped source images for multimodal inspection. |
 | `watchProjectEdit` | Render timeline-timestamped frames of the edited result through the export graph, so the agent can check its own work. |
+| `captionProjectEdit` | Transcribe placed speech locally and save a child edit with word-timed captions; approval-gated. |
 | Source inspection/transcription tools | Inspect bounded media ranges through configured local runtimes. |
 | `exportProjectVideo` | Start export of the saved timeline at project settings; read job status separately. |
 
