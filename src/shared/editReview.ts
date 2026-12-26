@@ -31,10 +31,16 @@ function visibleClips(timeline: TimelineDocument): readonly PersistedTimelineCli
     .filter((clip) => propertyIsEverPositive(clip, 'opacity') && propertyIsEverPositive(clip, 'scale'));
 }
 
+/** How a clip looks, leaving out its speed, its sound and how it enters and leaves. */
+function look(clip: PersistedTimelineClip): string {
+  const { speed: _speed, volume: _volume, denoise: _denoise, fadeInMs: _in, fadeOutMs: _out, motionIn: _motionIn, motionInMs: _motionInMs, motionOut: _motionOut, motionOutMs: _motionOutMs, ...rest } = clip.effects;
+  return JSON.stringify(rest);
+}
+
 /** Whether the second clip simply carries on from the first: a split that changes nothing on screen. */
 function continues(before: PersistedTimelineClip, after: PersistedTimelineClip): boolean {
   return before.assetId === after.assetId && Math.abs(before.sourceEndMs - after.sourceStartMs) < 40
-    && Math.abs(clipTimelineEndMs(before) - after.timelineStartMs) < 40 && JSON.stringify(before.effects) === JSON.stringify(after.effects);
+    && Math.abs(clipTimelineEndMs(before) - after.timelineStartMs) < 40 && look(before) === look(after);
 }
 
 /** The parts of `span` that no range covers. */
@@ -97,14 +103,15 @@ export function reviewPacing(timeline: TimelineDocument, sourceCutsMs: ReadonlyM
       }
     });
   }
-  const inside = [...cuts].filter((cut) => cut > 0 && cut < durationMs).sort((a, b) => a - b);
+  // Cuts are whole milliseconds, so the end has to be too, or it counts as one of them.
+  const inside = [...cuts].filter((cut) => cut > 0 && cut < round(durationMs)).sort((a, b) => a - b);
   const split = (times: readonly number[]): readonly TimeRange[] => [0, ...times].map((startMs, index) => ({ startMs, endMs: round(times[index] ?? durationMs) }));
   const shots = split(inside);
   const moves = clips.flatMap(movingRanges);
   // Speech captions change with every phrase, so counting them would hide every still picture.
   const titles = (timeline.titles ?? []).filter((title) => !isSubtitleCaptionId(title.id)).flatMap((title) => [title.timelineStartMs, title.timelineEndMs]);
   const changes = [...new Set([...inside, ...titles.map(round), ...moves.filter((move) => move.startMs === move.endMs).map((move) => round(move.startMs))])]
-    .filter((time) => time > 0 && time < durationMs).sort((a, b) => a - b);
+    .filter((time) => time > 0 && time < round(durationMs)).sort((a, b) => a - b);
   const still = split(changes).flatMap((stretch) => uncovered(moves, stretch));
   const longest = (ranges: readonly TimeRange[]): readonly TimeRange[] => [...ranges].sort((a, b) => (b.endMs - b.startMs) - (a.endMs - a.startMs));
   const firstMove = Math.min(...moves.map((move) => move.startMs), ...changes);

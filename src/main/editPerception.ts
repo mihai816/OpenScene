@@ -41,7 +41,7 @@ async function requireFfmpeg(): Promise<string> {
   return ffmpeg.executablePath;
 }
 
-function run(executablePath: string, args: readonly string[], signal?: AbortSignal): Promise<{ readonly ok: boolean; readonly stdout: string; readonly stderr: string }> {
+export function run(executablePath: string, args: readonly string[], signal?: AbortSignal): Promise<{ readonly ok: boolean; readonly stdout: string; readonly stderr: string }> {
   return new Promise((resolve) => {
     if (signal?.aborted) { resolve({ ok: false, stdout: '', stderr: '' }); return; }
     const child = localProcesses.launch(() => spawn(executablePath, [...args], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));

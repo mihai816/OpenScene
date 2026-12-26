@@ -29,6 +29,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   captionProjectEdit: 'Add spoken captions',
   watchProjectEdit: 'Watch the edit',
   removeProjectPauses: 'Cut the pauses',
+  freezeProjectFrame: 'Freeze a frame',
   findProjectBeats: 'Find the beat',
   mapProjectSource: 'Map the footage',
   measureProjectEdit: 'Measure the edit',

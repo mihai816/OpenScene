@@ -3,7 +3,7 @@ import type { InstanceResolver } from '@theorvane/type-mcp';
 import { createLangChainTools } from '@theorvane/type-mcp/langchain';
 import {
   CAPTION_EDIT_DESCRIPTION, captionEditInput, MAP_SOURCE_DESCRIPTION, mapSourceInput, MEASURE_EDIT_DESCRIPTION, measureEditInput, OpenVideoMcpServer,
-  projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
+  FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
 } from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
@@ -150,6 +150,10 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.removeProjectPauses(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'removeProjectPauses', description: REMOVE_PAUSES_DESCRIPTION, schema: removePausesInput });
+  const freezeFrame = tool(async (args, config) => {
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await instance.freezeProjectFrame(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
+  }, { name: 'freezeProjectFrame', description: FREEZE_FRAME_DESCRIPTION, schema: freezeFrameInput });
   // Wrapped so that stopping the chat also stops the decoding behind these.
   const readTranscript = tool(async (args, config) => {
     const report = toolProgressReporter(config);
@@ -182,10 +186,10 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
-    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
+    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

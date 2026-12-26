@@ -1,4 +1,4 @@
-import { CLIP_FADE_MAX_MS, TRANSITION_TYPES, type TransitionType } from '../shared/timelineTypes';
+import { CLIP_FADE_MAX_MS, TRANSITION_TYPES, type TimelineDocument, type TransitionType } from '../shared/timelineTypes';
 import { projectEditInput } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
@@ -52,6 +52,8 @@ import { levelsDb, readSoundEnergy } from './audioAnalysis';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
+import { captureFrame, type FrozenFrame } from './freezeFrame';
+import { freezeClip } from '../shared/clipRetime';
 import { EditPerception, perceptionFailure } from './editPerception';
 import { findSpeechSlips, placementsOf, transcriptPage } from '../shared/sourceEvidence';
 import type { ProjectStore } from './projectStore';
@@ -163,6 +165,14 @@ export const readTranscriptInput = z.object({
   assetId: z.string().min(1).optional().describe('A source file. Omit to hear the finished edit.'),
   fromMs: z.number().finite().min(0).optional().describe('Continue from here; use nextFromMs from the page before.'),
   language: z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional()
+}).strict();
+
+export const FREEZE_FRAME_DESCRIPTION = 'Hold one frame of a video clip for a while, for a reveal, a reaction or a label, then let the clip carry on. Saves the frame as a picture in a new child edit and places it at atMs. The still can be punched in on, coloured or titled like any clip. ' +
+  'Later clips on that track move later by holdMs; other tracks and titles keep their times, so freeze before adding captions or cues. The clip is silent during the hold; music goes on. Requires approval.';
+export const freezeFrameInput = z.object({
+  projectId: z.string().min(1), clipId: z.string().min(1),
+  atMs: z.number().finite().min(0).describe('Timeline moment of the frame.'),
+  holdMs: z.number().int().min(200).max(10_000).describe('600 to 1500 suits short videos.')
 }).strict();
 
 export const MAP_SOURCE_DESCRIPTION = 'Get an overview of one whole video or audio file without watching it: where the picture cuts, the loudest moments (often reactions, impacts or a drop), long quiet stretches, and the sound level across its length. ' +
@@ -1220,6 +1230,46 @@ export class OpenVideoMcpServer {
         ...(endMs < clip.sourceEndMs ? { analysedUntilMs: Math.round(timelineTimeMsAt(clip, endMs)) } : {}) };
     } catch (error) {
       return { success: false, error: error instanceof ExportAssetStagingError ? error.message : 'The beat could not be analysed.' };
+    }
+  }
+
+  @McpTool({ description: FREEZE_FRAME_DESCRIPTION, input: freezeFrameInput })
+  async freezeProjectFrame(params: z.infer<typeof freezeFrameInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    const openEditAsset = this.openEditAsset;
+    let frame: FrozenFrame | null = null;
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      const located = (timeline: TimelineDocument) => timeline.tracks.find(track => track.kind === 'video' && track.clips.some(clip => clip.id === params.clipId))?.clips.find(clip => clip.id === params.clipId);
+      const clip = project ? located(project.timeline) : undefined;
+      const asset = project?.assets.find(candidate => candidate.id === clip?.assetId);
+      if (!project || !clip || !asset) return { success: false, error: 'That video clip is not on this timeline.' };
+      if (asset.kind !== 'video') return { success: false, error: 'This clip is already a still. Trim it longer instead.' };
+      const suffix = randomUUID().slice(0, 8), stillClipId = `freeze-${suffix}`, restClipId = `after-freeze-${suffix}`;
+      const freeze = (timeline: TimelineDocument, stillAssetId: string): TimelineDocument => {
+        const current = located(timeline);
+        if (!current) throw new Error('That video clip is not on this timeline.');
+        const frozen = freezeClip(timeline, current, { atMs: params.atMs, holdMs: params.holdMs, stillAssetId, stillClipId, restClipId });
+        if (typeof frozen === 'string') throw new Error(frozen);
+        return frozen;
+      };
+      // Refuse a bad request before decoding anything.
+      freeze(project.timeline, 'pending-still');
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set([asset.id]));
+      const captured = frame = await captureFrame({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(asset.id)!, clip, atMs: params.atMs, name: `Freeze ${(params.atMs / 1_000).toFixed(1)}s`, signal });
+      const revision = projectEditRevision(project);
+      const child = await this.projectStore.createEditVersion(project.id, (projectId, assetId) => assetId === captured.asset.id ? captured.open() : openEditAsset(projectId, assetId), new Date(),
+        source => freeze(source.timeline, captured.asset.id), {
+          ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), beforeEdit: source => assertProjectEditRevision(source, revision),
+          extraAssets: [{ asset: captured.asset, sourceProjectId: project.id, sourceAssetId: captured.asset.id }] });
+      this.notifyProjectTimelineChanged?.(child.id);
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), stillClipId };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Freezing the frame was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The frozen frame could not be saved.' };
+    } finally {
+      await frame?.discard().catch(() => undefined);
     }
   }
 

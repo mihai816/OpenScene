@@ -16,7 +16,7 @@ import {
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
 import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
-import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
+import { ProgramMonitorDissolvePreview, ProgramMonitorUnderlay } from './ProgramMonitorDissolve';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
@@ -331,6 +331,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             aria-label="Selected asset and active clip preview"
             style={{ '--program-frame-ratio': titleReferenceFrame === null ? 16 / 9 : titleReferenceFrame.width / titleReferenceFrame.height } as CSSProperties}
           >
+            {projectId !== null && previewState?.underlays.map(layer => (
+              <ProgramMonitorUnderlay key={`${projectId}/${layer.trackId}/${layer.clip.id}`} projectId={projectId} layer={layer} playing={editor.isPlaying} muted={previewMuted} style={pictureStyle(layer.effects, layer.asset)} />
+            ))}
             {preview}
             {projectId !== null && dissolve !== null && (
               <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} playing={editor.isPlaying}

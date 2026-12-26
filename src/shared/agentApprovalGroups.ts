@@ -1,5 +1,5 @@
 /** Tools whose result is one saved child edit the user can open. */
-export const CHILD_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set(['createProjectEdit', 'renderHyperframesTitle', 'captionProjectEdit', 'removeProjectPauses']);
+export const CHILD_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set(['createProjectEdit', 'renderHyperframesTitle', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame']);
 
 /** Explicit local capabilities that can share consent within a conversation. */
 export type AgentApprovalGroup = 'transcription' | 'timeline-edit';

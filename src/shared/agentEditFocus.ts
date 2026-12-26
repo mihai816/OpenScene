@@ -46,8 +46,8 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'clip.delete', clipId: 'unwanted-clip-id' }, { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id'] }]
   },
   speed: {
-    operations: ['clip.effects', 'clip.move'], effects: ['speed'],
-    guidance: 'speed 2 is twice as fast and takes half the time on the timeline; 0.5 takes twice the time. After speeding a clip up, move later clips earlier to close the gap. Before slowing a clip down, move later clips later to make room, starting from the last one. clip.move is only for this: keep every clip on its track and in the same order.',
+    operations: ['clip.effects', 'clip.move', 'clip.ramp'], effects: ['speed'], tools: ['freezeProjectFrame'],
+    guidance: 'For part of a clip use clip.ramp: atMs and endMs bound the part, speed 0.5 plays it half as fast, id names the new pieces, and later clips on the track move by themselves. freezeProjectFrame holds one frame. The rest of this is about clip.effects speed, for a whole clip. speed 2 is twice as fast and takes half the time on the timeline; 0.5 takes twice the time. After speeding a clip up, move later clips earlier to close the gap. Before slowing a clip down, move later clips later to make room, starting from the last one. clip.move is only for this: keep every clip on its track and in the same order.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { speed: 1.5 } }]
   },
   framing: {
@@ -135,7 +135,9 @@ function pictureOf(clip: PersistedTimelineClip): unknown {
 /** Rules that depend on the result: the same operation is in or out of focus by what it moved. */
 export function agentFocusResultViolation(before: TimelineDocument, after: TimelineDocument, focus: AgentEditFocus): string | null {
   if (focus === 'speed') {
-    const order = (timeline: TimelineDocument) => JSON.stringify(timeline.tracks.map(track => [track.id, track.clips.map(clip => clip.id)]));
+    // clip.ramp is the only operation here that adds clips, and they are parts of one that was there.
+    const known = new Set(before.tracks.flatMap(track => track.clips.map(clip => clip.id)));
+    const order = (timeline: TimelineDocument) => JSON.stringify(timeline.tracks.map(track => [track.id, track.clips.map(clip => clip.id).filter(clipId => known.has(clipId))]));
     return order(before) === order(after) ? null : 'The "Speed" focus keeps every clip on its track and in the same order. Nothing was changed.';
   }
   if (focus === 'sound') {

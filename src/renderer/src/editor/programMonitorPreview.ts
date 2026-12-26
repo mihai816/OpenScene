@@ -63,6 +63,8 @@ export type ProgramMonitorPreview = {
   readonly meterLeft: number;
   readonly meterRight: number;
   readonly primaryVisualLayer: ProgramMonitorVisualLayer | null;
+  /** Clips on lower video tracks at the same moment, bottom first: what an overlay lies over. */
+  readonly underlays: readonly ProgramMonitorDissolveLayer[];
 };
 
 
@@ -72,7 +74,8 @@ const NO_PREVIEW: ProgramMonitorPreview = Object.freeze({
   dissolve: null,
   meterLeft: 0,
   meterRight: 0,
-  primaryVisualLayer: null
+  primaryVisualLayer: null,
+  underlays: []
 });
 
 function assertNever(value: never): never {
@@ -202,6 +205,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
   let dissolve: ProgramMonitorDissolve | null = null;
   const audioLayers: ProgramMonitorAudioLayer[] = [];
+  const underlays: ProgramMonitorDissolveLayer[] = [];
 
   for (const track of input.timeline.tracks) {
     const activeClip = activeClipFromTrack(track, input.playheadMs);
@@ -233,6 +237,16 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
             trackId: track.id
           };
           dissolve = dissolveAt(input, track, activeClip, assetById);
+        } else {
+          underlays.unshift({
+            asset: activeAsset,
+            clip: activeClip,
+            effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs, frameWidth),
+            sourceTimeMs,
+            trackId: track.id,
+            speed: clipSpeed(activeClip),
+            held: false
+          });
         }
         break;
       case 'audio': {
@@ -260,6 +274,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
     dissolve,
     meterLeft: clamp(audioLayers.reduce((total, layer) => total + layer.leftGain, 0), 0, 1),
     meterRight: clamp(audioLayers.reduce((total, layer) => total + layer.rightGain, 0), 0, 1),
-    primaryVisualLayer
+    primaryVisualLayer,
+    underlays
   };
 }

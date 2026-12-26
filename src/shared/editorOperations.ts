@@ -16,6 +16,7 @@ import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelin
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
 import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument, type TransitionType } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
+import { rampClip } from './clipRetime';
 import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, SHAKE_RANGES, shakeClip, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
@@ -29,7 +30,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.apply': ['id'], 'canvas.refreshSources': [],
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
-  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
+  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
@@ -269,6 +270,15 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
               { atMs, endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), zoom, rampMs: number(op.rampMs, 0, 'rampMs'), point: picturePoint(op) })); break;
           }
+          case 'clip.ramp': {
+            const { clip, track } = findClip();
+            if (assets.find(asset => asset.id === clip.assetId)?.kind === 'image') throw new Error('A still has no speed to change.');
+            const ramped = rampClip(next, clip, { atMs: number(op.atMs, undefined, 'atMs'), endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), speed: number(op.speed, undefined, 'speed'), rampMs: number(op.rampMs, 200, 'rampMs'), idPrefix: id(op.id, 'id') });
+            if (typeof ramped === 'string') throw new Error(ramped);
+            const known = new Set(track.clips.map(candidate => candidate.id));
+            outputIds.push(...ramped.tracks.find(candidate => candidate.id === track.id)!.clips.map(candidate => candidate.id).filter(clipId => !known.has(clipId)));
+            changed = ramped; break;
+          }
           case 'clip.shake': {
             const { clip, track } = findClip();
             if (track.kind !== 'video') throw new Error('Choose a video clip to shake.');
@@ -365,6 +375,7 @@ export function editingCapabilities() {
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
+      speed: 'clip.effects speed retimes a whole clip. clip.ramp changes part of one: from atMs to endMs it plays at speed times its present rate, easing over rampMs (default 200, 0 for a hard change) at each side. 0.4-0.6 dwells on a moment, 2-3 skips dull footage. The clip becomes several clips named from id, and later clips on its track move to stay in place; other tracks and titles keep their times, so ramp before adding captions or cues. Its own sound is retimed too, so avoid speech or set volume 0. freezeProjectFrame holds one frame.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',

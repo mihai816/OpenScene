@@ -17,3 +17,15 @@ The Program Monitor dissolves too: `crossfadeForClip` gives both pictures and th
 ## Shake
 
 `clip.shake` jolts a clip from `atMs` and dies away over `durationMs` (100 to 2000, default 400). `strength` is 0.1 to 1. It writes ordinary scale and position keyframes, always the same ones for the same edit, and refuses a stretch where the framing already moves.
+
+## Speed ramps and freeze frames
+
+`clip.ramp` plays part of a clip at a different speed, easing over `rampMs` (default 200) at each side. A clip has one speed, so a ramp is a row of short clips cut from the same footage without a gap. Captions, beats and pause cutting therefore keep working on it.
+
+`freezeProjectFrame` saves one frame at full size as a picture in a child edit and holds it for `holdMs`. The clip is silent during the hold.
+
+Both move later clips on the same track so they still follow. Other tracks and titles keep their times. Both refuse a clip with a camera move over its whole length. The rules are in `src/shared/clipRetime.ts`.
+
+## Overlays
+
+A picture with transparency on a higher video track lies over the clips below it, in the export and in the preview. The preview also plays the sound of the clips underneath. A crossfade on the top track hides the lower tracks in the preview while it runs; the export shows them.

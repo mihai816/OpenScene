@@ -103,6 +103,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Could not read the SRT timestamps or text.": { ko: "SRT 파일의 시간 코드 또는 내용을 읽을 수 없습니다.", en: "Could not read the SRT timestamps or text." },
   "Added subtitle file to the timeline.": { ko: "자막 파일을 타임라인에 추가했습니다.", en: "Added subtitle file to the timeline." },
   "Transcribe media range": { ko: "음성·영상 구간 전사", en: "Transcribe media range" },
+  "Freeze a frame": { ko: "프레임 정지", en: "Freeze a frame" },
   "Map the footage": { ko: "영상 구성 파악", en: "Map the footage" },
   "Measure the edit": { ko: "편집본 측정", en: "Measure the edit" },
   "Read the transcript": { ko: "전사문 읽기", en: "Read the transcript" },
