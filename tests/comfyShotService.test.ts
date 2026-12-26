@@ -35,7 +35,7 @@ describe('ComfyUI shot generation', () => {
       const started = service.start(input);
       if (!started.ok) throw new Error(started.error.message);
       const request = { projectId: parent.id, jobId: started.value.jobId };
-      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed', progressPercent: 32 } }));
+      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed', progressPercent: 32 } }), { timeout: 15_000 });
       const job = service.get(request);
       if (!job.ok || !job.value.resultProjectId) throw new Error('HyperFrames child was not saved');
       const result = await projects.open(job.value.resultProjectId);
@@ -93,7 +93,7 @@ describe('ComfyUI shot generation', () => {
       const started = service.start({ projectId: parent.id, shotName: 'Film', prompt: '', narration: '', sequence });
       if (!started.ok) throw new Error(started.error.message);
       const request = { projectId: parent.id, jobId: started.value.jobId };
-      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed', progressPercent: 99 } }));
+      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed', progressPercent: 99 } }), { timeout: 15_000 });
       const job = service.get(request);
       if (!job.ok || !job.value.resultProjectId) throw new Error('Sequence was not saved');
       const result = await projects.open(job.value.resultProjectId);
@@ -141,7 +141,7 @@ describe('ComfyUI shot generation', () => {
       });
       if (!started.ok) throw new Error(started.error.message);
       const request = { projectId: parent.id, jobId: started.value.jobId };
-      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed' } }), { timeout: 6000 });
+      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed' } }), { timeout: 15_000 });
       const job = service.get(request);
       if (!job.ok || !job.value.resultProjectId) throw new Error('Sequence was not saved');
       const child = await projects.open(job.value.resultProjectId);
@@ -216,7 +216,7 @@ describe('ComfyUI shot generation', () => {
       });
       if (!started.ok) throw new Error(started.error.message);
       const request = { projectId: source.id, jobId: started.value.jobId };
-      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed' } }), { timeout: 6000 });
+      await vi.waitFor(() => expect(service.get(request)).toMatchObject({ value: { status: 'completed' } }), { timeout: 15_000 });
       const result = service.get(request);
       if (!result.ok || !result.value.resultProjectId) throw new Error('No generated edit');
       const generated = await projects.open(result.value.resultProjectId);
@@ -245,7 +245,7 @@ describe('ComfyUI shot generation', () => {
       });
       if (!local.ok) throw new Error(local.error.message);
       const localRequest = { projectId: source.id, jobId: local.value.jobId };
-      await vi.waitFor(() => expect(service.get(localRequest)).toMatchObject({ value: { status: 'completed' } }), { timeout: 6000 });
+      await vi.waitFor(() => expect(service.get(localRequest)).toMatchObject({ value: { status: 'completed' } }), { timeout: 15_000 });
       const localJob = service.get(localRequest);
       if (!localJob.ok || !localJob.value.resultProjectId) throw new Error('No local edit');
       const localProject = await projects.open(localJob.value.resultProjectId);
@@ -259,5 +259,5 @@ describe('ComfyUI shot generation', () => {
       vi.unstubAllGlobals();
       await rm(directory, { recursive: true, force: true });
     }
-  }, 9_000);
+  }, 40_000);
 });

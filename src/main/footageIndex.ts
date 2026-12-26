@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { SubtitleCue } from '../shared/narrationPlan';
@@ -9,6 +9,7 @@ import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import type { AgentChatModelHandle } from './agentChatGraph';
 import { localProcesses } from './localProcesses';
 import type { ExtractedFrame } from './videoFrameAnalysis';
+import { replaceFile } from './replaceFile';
 
 /** Bump when sampling, prompts or the stored shape change, so old results are not reused. */
 const INDEX_VERSION = 1;
@@ -251,7 +252,7 @@ export class FootageIndexer {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     try {
       await writeFile(`${file}.tmp`, JSON.stringify(index), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await replaceFile(`${file}.tmp`, file);
     } finally { await rm(`${file}.tmp`, { force: true }); }
   }
 

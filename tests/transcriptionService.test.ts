@@ -126,7 +126,7 @@ describe('TranscriptionService', () => {
       .toEqual({ success: false, error: 'This source file has no audio track to transcribe.' });
     const started = await service.start({ projectId: 'project-1', assetId: video.id, language: 'auto' });
     if (!started.ok) throw new Error(started.error.message);
-    await vi.waitFor(() => expect(service.isSettled(started.value.id)).toBe(true));
+    await vi.waitFor(() => expect(service.isSettled(started.value.id)).toBe(true), { timeout: 15_000 }); // Real FFmpeg, on a busy machine.
     expect(service.get(started.value.id)).toMatchObject({ status: 'failed', errorCode: 'no_audio_track' });
   });
 

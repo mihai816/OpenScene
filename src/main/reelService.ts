@@ -1,6 +1,6 @@
 import { repairProjectId } from '../shared/projectEditBatch';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileHandle } from 'node:fs/promises';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
@@ -13,6 +13,7 @@ import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import { hashExportOutput } from './exportOutputFiles';
 import type { FootageIndex, FootageIndexer, FootageModel, FootageSource } from './footageIndex';
 import type { ProjectStore } from './projectStore';
+import { replaceFile } from './replaceFile';
 
 export type PlanReelInput = {
   readonly projectId: string;
@@ -274,7 +275,7 @@ export class ReelService {
     const file = this.file(plan.id);
     try {
       await writeFile(`${file}.tmp`, JSON.stringify(plan), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await replaceFile(`${file}.tmp`, file);
     } finally { await rm(`${file}.tmp`, { force: true }); }
   }
   private async load(projectId: string, planId: string): Promise<ReelPlan> {
