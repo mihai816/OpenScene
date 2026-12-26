@@ -14,7 +14,7 @@
  * - Restrained semantic status tokens only (ok, warn, question, danger, info)
  * - Zero gradients, zero decorative glow shadows, zero pill soup
  * - Explicit z-index scale:
- *     sheet (500) < dialog (600) < dropdown/popover (700) < tooltip (750)
+ *     guide (90) < header (100) < sheet (500) < dialog (600) < dropdown/popover (700) < tooltip (750)
  *   so nested menus and tooltips render above their owning modal without competing controls
  *   always remains strictly on top and unobstructed.
  */
@@ -146,6 +146,7 @@
    */
   --os-z-base: 0;
   --os-z-sticky: 20;
+  --os-z-guide: 90;
   --os-z-header: 100;
   --os-z-sheet: 500;
   --os-z-dialog: 600;

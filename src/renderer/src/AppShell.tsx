@@ -22,6 +22,9 @@ import { CompactInspectorHostProvider, isCompactInspectorLayout } from './editor
 import { useEditorLayoutPreference } from './editor/useEditorLayoutPreference';
 import type { EditorResourceTabId } from './editor/dockTabs';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
+import { EditorGuide, EditorGuideToggle } from './guide/EditorGuide';
+import { setEditorGuideEnabled, useEditorGuide } from './guide/editorGuidePreference';
+import type { GuideView } from './guide/editorGuideSteps';
 import './desktopNavigation.css';
 
 
@@ -30,6 +33,7 @@ type AppShellProps = {
   readonly inlineAgentChat?: boolean;
   readonly productionLayout?: boolean;
   readonly nodeEditor?: boolean;
+  readonly onOpenEditorView?: (view: GuideView) => void;
   readonly activePage: AppPage;
   readonly children: ReactNode;
   readonly sidebar?: ReactNode;
@@ -58,7 +62,7 @@ type AppShellProps = {
   readonly onOpenShortsReview?: ((sourceProjectId: string, jobId: string) => void) | undefined;
 };
 
-function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, productionLayout = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, onOpenVideoResult, exportEditor, editorTabs, treeExportId, onTreeExportHandled }: AppShellProps): ReactElement {
+function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSettingsSection, activeProjectContext, inlineAgentChat = false, productionLayout = false, nodeEditor = false, hasUnsavedTimeline, onOpenShortsReview, onOpenVideoResult, exportEditor, editorTabs, treeExportId, onTreeExportHandled, onOpenEditorView }: AppShellProps): ReactElement {
   const { t } = useI18n();
   const { isBusy, pendingApproval, input, setInput } = useAgentChat();
   const navigationLocked = isBusy || pendingApproval !== null;
@@ -71,7 +75,9 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
   const settingsActive = activePage.id === 'settings';
   const sidebarVisible = sidebarOpen && !settingsActive;
   const editorActive = activePage.id === 'edit' && !productionLayout;
+  const guide = useEditorGuide();
   const naturalVisible = inlineAgentChat && isWorkspacePageId(activePage.id);
+  const guideView: GuideView | null = !editorActive ? null : naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline';
   const precisionEditorActive = editorActive && !naturalVisible && !nodeEditor && exportEditor !== undefined;
   const inspectorInRightSidebar = precisionEditorActive && compactWorkspace && layoutPreference.inspectorPlacement !== 'floating';
   const resourcesVisible = editorActive && layoutPreference.leftDockVisible && exportEditor !== undefined;
@@ -222,6 +228,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" sideOffset={6}>
+            {!settingsActive && <DropdownMenuItem onSelect={() => setEditorGuideEnabled(!guide.enabled)}>{t(guide.enabled ? 'Turn off guide' : 'Turn on guide')}</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => onOpenSettingsSection('shortcuts')}>{t('Shortcuts')}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onOpenSettingsSection('local-tools')}>{t('Local Tools')}</DropdownMenuItem>
           </DropdownMenuContent>
@@ -232,7 +239,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
             disabled={!canExport || saving || !unsaved} onClick={() => { void exportEditor.saveTimeline(); }}>
             <span role="status">{t(saving ? 'Saving…' : unsaved ? 'Save' : 'Saved')}</span>
           </Button>}
-          <Button variant="default" size="sm" aria-label={t('Export video')} title={t('Export video')}
+          <Button variant="default" size="sm" data-guide="export" aria-label={t('Export video')} title={t('Export video')}
             disabled={!canExport} onClick={openExport}>{t('Export')}</Button>
         </div>}
         </div>
@@ -259,7 +266,9 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         </aside>
       </>}
     </div>
-    <ProviderUsageBar onManageAccounts={() => { if (onOpenSettingsSection) onOpenSettingsSection('providers'); else onPageChange('settings'); }} />
+    <ProviderUsageBar onManageAccounts={() => { if (onOpenSettingsSection) onOpenSettingsSection('providers'); else onPageChange('settings'); }}
+      trailing={!settingsActive && <EditorGuideToggle />} />
+    {guide.enabled && !settingsActive && <EditorGuide view={guideView} onOpenView={onOpenEditorView} locked={navigationLocked || exportEditor?.isBusy === true} editor={exportEditor} />}
     {exportEditor && <ExportPanel editor={exportEditor} dialog={{ open: exportOpen, onOpenChange: setExportOpen }}
       onOpenPublishing={onOpenSettingsSection ? () => { setExportOpen(false); onOpenSettingsSection('publishing'); } : undefined} />}
   </main>;

@@ -1,5 +1,5 @@
 import { accountUsageRows, type AccountUsageRow } from '../../shared/accountUsageRows';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProviderQuotaWindow, ProviderUsageSnapshot } from '../../shared/providerUsage';
 import { LLM_PROVIDERS, isProviderConnected } from '../../shared/llmProviders';
@@ -15,7 +15,7 @@ function RefreshIcon(): ReactElement {
 }
 
 /** Account quota and per-request token observations are deliberately separate. */
-export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccounts?: () => void } = {}): ReactElement {
+export function ProviderUsageBar({ onManageAccounts, trailing }: { readonly onManageAccounts?: () => void; readonly trailing?: ReactNode } = {}): ReactElement {
   const { t } = useI18n();
   const { credentialStatus, accountRevision } = useLlmModel();
   const { isConnected } = useChatGptAuth();
@@ -147,6 +147,7 @@ export function ProviderUsageBar({ onManageAccounts }: { readonly onManageAccoun
       aria-label={t('사용량 새로고침')} title={t('사용량 새로고침')} onClick={refresh}>
       <RefreshIcon />
     </button>
+    {trailing}
     {popup}
   </footer>;
 }
