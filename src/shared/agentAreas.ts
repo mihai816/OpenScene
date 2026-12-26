@@ -110,9 +110,9 @@ export function agentAreasPrompt(areas: readonly AgentArea[]): string | null {
 }
 
 const ROUTING_NOTES: Record<ScopedFocus, string> = {
-  cuts: 'which clips are used, their order and length, removing or keeping parts, closing gaps, removing pauses',
+  cuts: 'which clips are used, their length and order such as moving a clip earlier or to the front, removing or keeping parts, closing gaps, removing pauses',
   speed: 'faster, slower, slow motion, freezing a frame',
-  framing: 'vertical, square or wide format, crop, zoom, position, rotation, shake, camera moves, moving a row of a stacked video',
+  framing: 'vertical, square or wide format, crop, zoom, where the picture sits in the frame, rotation, shake, camera moves, moving a row of a stacked video',
   transitions: 'crossfades and other transitions between clips, fading the picture in or out, clips sliding in or out',
   sound: 'volume, muting, music, lowering music under speech, noise',
   titles: 'text on screen, captions, subtitles, their timing and look',
@@ -121,7 +121,7 @@ const ROUTING_NOTES: Record<ScopedFocus, string> = {
 
 /** One small question to the same model before the request itself, without tools or project data. */
 export const CHOOSE_AREAS_PROMPT = [
-  'You sort requests for a video editing app. Reply with only the area names the request needs, separated by commas. Choose as few as possible. Do not answer or carry out the request.',
+  'You sort requests for a video editing app. Reply with only the area names the request needs, separated by commas. Choose as few as possible. Requests can be in any language. Do not answer or carry out the request.',
   ...SCOPED.map(focus => `${focus}: ${ROUTING_NOTES[focus]}`),
   ...JOB_NAMES.map(job => `${job}: ${JOBS[job].purpose}`),
   'general: open-ended requests such as making it better or more engaging, questions, requests that name a skill, and anything unclear or not listed',
