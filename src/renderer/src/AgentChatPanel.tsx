@@ -327,7 +327,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   <p className="agent-chat-approval__description">{t('The signed-in Google Flow session generates a Nano Banana image via gflow-cli using 0 Flow credits (daily image quota).')}</p>
                 )}
                 {pendingApproval.toolName === 'createAutoClipShorts' && (
-                  <p className="agent-chat-approval__description">{t("AutoClip uses the current timeline and its audio. It sends transcribed text to the selected model, adds child edits, and saves MP4s in the project folder.")}</p>
+                  <p className="agent-chat-approval__description">{t(pendingApproval.args.visualCue
+                    ? "AutoClip looks at the footage with the local model and picks the parts that fit your description. It ignores speech and music, adds child edits, and saves MP4s in the project folder."
+                    : "AutoClip uses the current timeline and its audio. It sends transcribed text to the selected model, adds child edits, and saves MP4s in the project folder.")}</p>
                 )}
                 <details className="agent-chat-approval__details"><summary>{t("요청 상세 보기")}</summary>
                   <pre className="agent-chat-approval__args">{JSON.stringify(pendingApproval.args, null, 2)}</pre>

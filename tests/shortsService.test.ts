@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShortsService } from '../src/main/shortsService';
 import { ReaProcessError } from '../src/main/reaVideoAnalysisProcess';
+import { VisualCueError } from '../src/main/visualCueFinder';
+import { DEFAULT_VISUAL_CUE } from '../src/shared/visualCue';
 import { ProjectStore } from '../src/main/projectStore';
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { placeClip, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID } from '../src/shared/timelineLogic';
@@ -208,6 +210,56 @@ describe('local multi-shorts service', () => {
       expect(project?.timeline.titles ?? []).toEqual([]);
     }
     expect(s.transcription.start).toHaveBeenCalledTimes(hasSoundTrack ? 1 : 0);
+  });
+
+  const cueClips = (candidates = [{ id: 'shorts:cue:1', startMs: 30_000, endMs: 45_000, reason: 'Deadlifting', evidenceIds: ['visual-cue:30000:45000'], context: { completeThought: true, notes: '' }, focus: { x: 0.5, y: 0.5 } }]) =>
+    vi.fn<NonNullable<ConstructorParameters<typeof ShortsService>[0]['findCueClips']>>(async () => ({ status: 'completed', candidates, warnings: ['1 more part fits the description, near 6:20.'] }));
+
+  it('follows a visual cue without transcribing music or rendering an untouched timeline, and keeps only the part around each clip', async () => {
+    const s = await setup({ transcript: false });
+    const before = await s.projects.saveTimeline(s.project.id, placeClip((await s.projects.open(s.project.id))!.timeline, { trackId: INITIAL_VIDEO_TRACK_ID,
+      clip: { id: 'whole', assetId: s.asset.id, timelineStartMs: 0, sourceStartMs: 0, sourceEndMs: 12_000, sourceDurationMs: 12_000 } })!);
+    const sectionPath = join(s.root, 'section.mp4');
+    await writeFile(sectionPath, 'one part');
+    const discard = vi.fn(async () => undefined), extractSection = vi.fn(async () => ({ path: sectionPath, discard })), findCueClips = cueClips();
+    const service = new ShortsService({ ...s.dependencies, findCueClips, extractSection,
+      providerFor: () => { throw new Error('No transcript is selected from.'); },
+      measureSource: async (projectId: string) => projectId === s.project.id ? { durationMs: 600_000, width: 1920, height: 1080, hasSoundTrack: true } : { durationMs: 35_000, width: 1920, height: 1080, hasSoundTrack: true } });
+    const { minDurationMs: _min, maxDurationMs: _max, ...request } = s.request;
+    const job = await settled(service, value(await service.start({ ...request, assetId: 'timeline', visualCue: ' every deadlift ', outputMode: 'edit-tabs', sourceMode: 'timeline' })).id);
+    expect(job, JSON.stringify(job)).toMatchObject({ stage: 'completed', captions: [], selection: { warnings: ['1 more part fits the description, near 6:20.'] }, recipes: [{ section: { startMs: 20_000, endMs: 55_000 }, output: { fit: 'cover' } }] });
+    expect(findCueClips).toHaveBeenCalledWith(expect.objectContaining({ projectId: s.project.id, assetId: s.asset.id, visualCue: 'every deadlift' }), expect.objectContaining({ durationMs: 600_000 }), expect.anything(), expect.any(Function));
+    expect(s.transcription.start).not.toHaveBeenCalled();
+    // Only the finished short is rendered.
+    expect(s.exports.startExportJob).toHaveBeenCalledOnce();
+    expect(extractSection).toHaveBeenCalledWith(expect.any(String), { startMs: 20_000, endMs: 55_000 }, expect.anything());
+    expect(discard).toHaveBeenCalledOnce();
+    const child = (await s.projects.open(job.items[0]!.resultProjectId!))!, clip = child.timeline.tracks.flatMap(track => track.clips)[0]!;
+    expect([clip.sourceStartMs, clip.sourceEndMs, clip.sourceDurationMs]).toEqual([10_000, 25_000, 35_000]);
+    expect(clip.effects.scale * 1080).toBeCloseTo(1920, 1);
+    expect(child.assets[0]!.byteLength).toBe('one part'.length);
+    expect(await s.projects.open(s.project.id)).toEqual(before);
+  });
+
+  it('refuses a cue the selected model cannot follow, but without one falls back to scene cuts', async () => {
+    const s = await setup({ transcript: false });
+    const findCueClips = vi.fn(async () => { throw new VisualCueError('Choose a local model with vision.'); });
+    const service = new ShortsService({ ...s.dependencies, findCueClips, measureSource: async () => ({ durationMs: 12_000, width: 640, height: 360, hasSoundTrack: false }), detectSceneCuts: async () => [4500] });
+    expect(await settled(service, value(await service.start({ ...s.request, visualCue: 'squats' })).id)).toMatchObject({ stage: 'failed', errorCode: 'visual_cue_failed', error: 'Choose a local model with vision.', cleanupComplete: true });
+    expect(await settled(service, value(await service.start({ ...s.request, requestedCount: 2 })).id)).toMatchObject({ stage: 'review', selection: { candidates: [{ endMs: 4500 }, {}] } });
+  });
+
+  it('looks for action by itself when a recording has no speech, and refuses a source that changed', async () => {
+    const s = await setup({ transcript: false });
+    const findCueClips = cueClips(), extractSection = vi.fn();
+    const service = new ShortsService({ ...s.dependencies, findCueClips, extractSection, measureSource: async () => ({ durationMs: 600_000, width: 1920, height: 1080, hasSoundTrack: false }) });
+    const job = await settled(service, value(await service.start({ ...s.request, wholePicture: true })).id);
+    expect(job).toMatchObject({ stage: 'review', recipes: [{ output: { fit: 'contain' } }] });
+    expect(findCueClips).toHaveBeenCalledWith(expect.objectContaining({ visualCue: DEFAULT_VISUAL_CUE, requestedCount: 4 }), expect.anything(), expect.anything(), expect.any(Function));
+    await writeFile((await s.assets.getPlaybackSource(s.project.id, s.asset.id))!.filePath, 'SYNTHETIC import bytes, not decodable video');
+    value(await service.materialize({ jobId: job.id, candidateIds: ['shorts:cue:1'] }));
+    expect(await settled(service, job.id)).toMatchObject({ stage: 'failed', items: [{ status: 'failed', error: 'Source changed since selection; select again.' }] });
+    expect(extractSection).not.toHaveBeenCalled();
   });
 
   it.each([

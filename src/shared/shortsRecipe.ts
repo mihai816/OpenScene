@@ -1,4 +1,5 @@
 import { planAutoClipEdit } from './autoClipPlan';
+import { fitClipToFrame } from './clipFraming';
 import { applyEditorOperations } from './editorOperations';
 import { createInitialTimeline } from './timelineLogic';
 import { applyTranscriptionCues } from './transcription';
@@ -23,7 +24,10 @@ export function buildShortsTimeline(asset: MediaAsset, recipe: ShortsRecipe): Ti
   // The existing compiler scales source pixels, then centers them on the output.
   // Keep its persisted effect rule and 2x editor limit; never silently crop a wide source.
   const scale = Math.min(recipe.output.width / width, recipe.output.height / height, CLIP_SCALE_CONTROL_MAX);
-  const edit = applyEditorOperations(timeline, [...plan.operations, { action: 'clip.effects', clipId: 'shorts:clip:0', effects: { scale } }], [asset]);
+  // Filling is chosen only when the crop keeps the subject. A source too small to fill the frame is shown whole.
+  const fill = recipe.output.fit === 'cover' ? fitClipToFrame({ ...asset, metadata: { durationMs: recipe.sourceDurationMs, width, height } }, recipe.output, 'cover', recipe.candidate.focus) : null;
+  const effects = fill?.success ? fill.effects : { scale };
+  const edit = applyEditorOperations(timeline, [...plan.operations, { action: 'clip.effects', clipId: 'shorts:clip:0', effects }], [asset]);
   if (!edit.success) throw new Error(edit.error);
   const cues = recipe.evidenceSnapshot.filter(cue => cue.startMs < endMs && cue.endMs > startMs);
   if (cues.length === 0) return edit.timeline;

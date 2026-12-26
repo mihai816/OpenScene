@@ -23,8 +23,9 @@ export async function settleShortsJob(tools: JobTools, initial: ApiResponse<Shor
       await tools.cancelShortsJob({ jobId });
       return tools.getShortsJob({ jobId });
     }
-    const { renderProgressPercent, transcription, stage } = result.value;
+    const { renderProgressPercent, footageProgressPercent, transcription, stage } = result.value;
     if (renderProgressPercent !== undefined) report?.({ stage: 'rendering', percent: renderProgressPercent });
+    else if (footageProgressPercent !== undefined) report?.({ stage: 'analyzing-footage', percent: footageProgressPercent });
     else if (stage === 'transcribing' && transcription?.status === 'transcribing' && transcription.progressPercent > TRANSCRIPTION_AUDIO_READY_PERCENT) {
       report?.({ stage: 'transcribing', percent: transcription.progressPercent });
     } else report?.({});
