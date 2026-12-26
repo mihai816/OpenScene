@@ -280,6 +280,8 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
     expect(systemPrompt).toContain('The saved timeline is exactly 30000 ms long. Every endMs must be 30000 or less.');
+    expect(systemPrompt).toContain('put the event in the middle');
+    expect(systemPrompt).toContain('If that endMs is over 30000, use endMs 30000 and startMs 30000 minus the length.');
     expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
     expect(systemPrompt).not.toContain('```openscene-choices');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');

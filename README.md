@@ -79,6 +79,8 @@ Apply a workflow to materialize its output on the timeline. The graph and the sa
 
 Request shorts from the current edit. AutoClip uses the timeline and its audio mix, transcribes the source, selects candidate ranges, and can create editable child edits and export MP4s. Review and refine the results in the same workspace.
 
+Combine two to four recordings into one vertical video with stacked panels, using a local vision model. [Stacked reels →](docs/stacked-reels.md)
+
 Selection depends on transcript evidence and the configured model; it can return fewer clips or none. Portrait framing uses contain fit, without automatic subject tracking. [Current shorts scope →](docs/local-shorts-backend.md)
 
 ### Make the workspace yours

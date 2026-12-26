@@ -272,7 +272,9 @@ function savedTimelineLimit(durationMs: unknown): string {
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return '';
   const end = Math.floor(durationMs);
   return ` The saved timeline is exactly ${end} ms long. Every endMs must be ${end} or less. ` +
-    `To keep a fixed length around an event near the end, end at ${end} and move startMs earlier. Near the beginning, start at 0 and move endMs later.`;
+    'endMs itself is not kept, so an event at endMs is cut off. To keep a fixed length around one event, put the event in the middle: ' +
+    'startMs = event time minus half the length, endMs = startMs plus the length. ' +
+    `If that endMs is over ${end}, use endMs ${end} and startMs ${end} minus the length. If that startMs is below 0, use startMs 0 and endMs equal to the length.`;
 }
 
 function failedToolDetail(content: string): string | null {
