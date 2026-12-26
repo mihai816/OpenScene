@@ -1,3 +1,4 @@
+import { parseOutputFrame } from './outputFrame';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { parseVideoCanvasGraph } from './videoCanvasGraph';
 import { parseTimelineClip, parseTimelineClipV1, parseTimelineClipV2 } from './timelineClipValidators';
@@ -91,7 +92,7 @@ function parseDocument(
 ): TimelineDocument | null {
   const allowedKeys =
     schemaVersion === TIMELINE_SCHEMA_VERSION
-      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas']
+      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output']
       : ['schemaVersion', 'tracks'];
   if (!isPlainRecord(value) || !hasAllowedKeys(value, allowedKeys) || value.schemaVersion !== schemaVersion) return null;
   const rawTracks = value.tracks;
@@ -121,6 +122,8 @@ function parseDocument(
   const canvas = value.canvas === undefined ? undefined : parseVideoCanvasGraph(value.canvas);
   if (canvas === null) return null;
   if (canvas?.blocks.some(block => clipIds.has(block.id))) return null;
+  const output = value.output === undefined ? undefined : parseOutputFrame(value.output);
+  if (output === null) return null;
   // The key is left off when there is nothing in it, so a document that had no
   // titles is written back exactly as it came: absent and empty already mean the
   // same thing to every reader, and inventing the key would rewrite files that
@@ -128,7 +131,8 @@ function parseDocument(
   return {
     schemaVersion: TIMELINE_SCHEMA_VERSION, tracks, transitions,
     ...(titles.length === 0 ? {} : { titles }),
-    ...(canvas === undefined ? {} : { canvas })
+    ...(canvas === undefined ? {} : { canvas }),
+    ...(output === undefined ? {} : { output })
   };
 }
 

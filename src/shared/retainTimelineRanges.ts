@@ -61,7 +61,8 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
       timelineEndMs: endMs + cut.shift
     }];
   }));
-  const child = parseTimelineDocument(pruneInvalidTransitions({ schemaVersion: timeline.schemaVersion, tracks, transitions, titles }));
+  const child = parseTimelineDocument(pruneInvalidTransitions({ schemaVersion: timeline.schemaVersion, tracks, transitions, titles,
+    ...(timeline.output === undefined ? {} : { output: timeline.output }) }));
   if (!child) throw new Error('The resulting edit exceeds the timeline limits or contains invalid clips.');
   return child;
 }

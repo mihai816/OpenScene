@@ -10,7 +10,7 @@ Desktop tools are declared in `src/main/openVideoMcpServer.ts` and adapted into 
 
 | Tool | Purpose |
 | --- | --- |
-| `getProjectTimeline` | Read project, asset IDs, tracks, clips, keyframes, titles, transitions and saved canvas. |
+| `getProjectTimeline` | Read project, asset IDs and source dimensions, output frame, tracks, clips, keyframes, titles, transitions and saved canvas. |
 | `getEditingCapabilities` | Discover operation fields, 12 blocks/settings, four templates, six layout modes and editing conventions. |
 | `getCanvasWorkflow` | Read graph inputs, connections, parameters and per-output readiness/duration. |
 | `editProject` | Validate and save 1–64 operations atomically; notify open editors once. |
@@ -22,10 +22,11 @@ Existing focused clip, title and transition tools remain available. Discover act
 
 ## Atomic editing
 
-The shared batch surface currently has 34 actions:
+The shared batch surface currently has 36 actions:
 
 - Canvas: add, configure, connect, disconnect, remove, change input count, move a block, quick-start template, apply, refresh sources and layout.
 - Clips: add, move, duplicate, delete, split, trim, effects, colour look and add/update/remove keyframes.
+- Framing: set the project's output frame and fit clips to it. See [framing mixed sources](clip-framing.md).
 - Tracks: add, remove, rename, mix and reorder.
 - Titles: add, update, remove, apply a preset and copy appearance to automatic captions.
 - Transitions: set and remove.

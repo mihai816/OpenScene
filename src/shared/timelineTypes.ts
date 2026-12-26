@@ -24,7 +24,9 @@ export const CLIP_FADE_MAX_MS = 30000;
 export const CLIP_MOTION_DEFAULT_MS = 600;
 export const CLIP_EFFECT_RANGES = {
   opacity: { min: 0, max: 1 },
-  scale: { min: 0, max: 2 },
+  // Wide enough to fill a 1920px edge from a 240px one. Sliders stop at
+  // CLIP_SCALE_CONTROL_MAX; only fitting a small source goes past it.
+  scale: { min: 0, max: 8 },
   positionX: { min: -10_000, max: 10_000 },
   positionY: { min: -10_000, max: 10_000 },
   rotation: { min: 0, max: 360 },
@@ -112,6 +114,9 @@ export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({
 export type ClipEffectProperty = (typeof CLIP_EFFECT_PROPERTIES)[number];
 export type KeyframeInterpolation = (typeof KEYFRAME_INTERPOLATIONS)[number];
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
+
+/** Where hand-operated scale controls, and the shorts recipe, stop. */
+export const CLIP_SCALE_CONTROL_MAX = 2;
 
 export type ClipKeyframe = {
   readonly timelineTimeMs: number;
@@ -264,6 +269,15 @@ export type TimelineDocument = {
    */
   readonly titles?: readonly TimelineTitle[];
   readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
+  /**
+   * The frame this cut is made for, in pixels. Absent means the leading clip's
+   * own frame, which is what every project written before this key meant.
+   *
+   * Pixels rather than a shape name, because clips are scaled against it: a
+   * frame that followed whichever clip came first would undo every fit when the
+   * clips were reordered.
+   */
+  readonly output?: import('./outputFrame').OutputFrame;
 };
 
 export type ProjectEditVersion = {

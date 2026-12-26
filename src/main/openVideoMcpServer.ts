@@ -32,6 +32,7 @@ import { applyEditorOperations, editingCapabilities } from '../shared/editorOper
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
+import { outputFrameFor } from '../shared/outputFrame';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
@@ -227,8 +228,15 @@ export class OpenVideoMcpServer {
             displayName: asset.displayName,
             kind: asset.kind,
             mimeType: asset.mimeType,
-            durationMs: asset.metadata?.durationMs
+            durationMs: asset.metadata?.durationMs,
+            width: asset.metadata?.width,
+            height: asset.metadata?.height
           })),
+          // The frame an export renders into, and whether output.set chose it.
+          output: {
+            ...outputFrameFor({ timeline: project.timeline, assets: project.assets }),
+            setBy: project.timeline.output === undefined ? 'leading-clip' : 'project'
+          },
           timeline: {
             tracks: project.timeline.tracks.map((track) => ({
               id: track.id,

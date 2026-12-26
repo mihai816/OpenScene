@@ -15,6 +15,8 @@ import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelin
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_CLIP_EFFECTS, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type TimelineDocument } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
+import { CLIP_FIT_MODES, fitClipToFrame, type ClipFitMode } from './clipFraming';
+import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
 import { CANVAS_LAYOUT_MODES, layoutCanvas, type CanvasLayoutMode } from './canvasLayout';
 
@@ -26,6 +28,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.apply': ['id'], 'canvas.refreshSources': [],
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
+  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode'],
   'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
@@ -149,6 +152,30 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
                 : updateClipKeyframe(next, { clipId, property: op.property as ClipEffectProperty, timelineTimeMs: number(op.atMs), keyframe: keyframe as unknown as ClipKeyframe });
             } break;
           }
+          case 'output.set': {
+            const { output: _output, ...rest } = next;
+            if (op.shape !== undefined) {
+              if (op.width !== undefined || op.height !== undefined) throw new Error('Give either a shape or width and height, not both.');
+              if (op.shape === 'source') { changed = rest; break; }
+              if (typeof op.shape !== 'string' || !Object.hasOwn(OUTPUT_SHAPES, op.shape)) throw new Error(`Choose a shape: ${Object.keys(OUTPUT_SHAPES).join(', ')} or source.`);
+              changed = { ...rest, output: OUTPUT_SHAPES[op.shape as keyof typeof OUTPUT_SHAPES] }; break;
+            }
+            const output = parseOutputFrame({ width: op.width, height: op.height });
+            if (!output) throw new Error('Give a shape, or an even width and height from 16 to 7680 pixels.');
+            changed = { ...rest, output }; break;
+          }
+          case 'clip.fit': {
+            if (!CLIP_FIT_MODES.includes(op.mode as ClipFitMode)) throw new Error('Choose contain (whole picture) or cover (fill the frame).');
+            const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips : []) : [findClip().clip];
+            if (!clips.length) throw new Error('Add a video clip before fitting.');
+            const frame = outputFrameFor({ timeline: next, assets });
+            changed = next;
+            for (const clip of clips) {
+              const fit = fitClipToFrame(assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode);
+              if (!fit.success) throw new Error(`Clip ${clip.id}: ${fit.error}`);
+              changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: fit.effects });
+            } break;
+          }
           case 'clip.look': changed = updateClipEffects(next, { clipId: id(op.clipId), effects: visualEffectValues(op.preset as VisualEffectPresetId, number(op.amount, 1)) }); break;
           case 'clip.duplicate': {
             const { clip, track } = findClip(), destination = next.tracks.find(candidate => candidate.id === (op.trackId ?? track.id));
@@ -214,6 +241,7 @@ export function editingCapabilities() {
     conventions: { ids: 'Opaque identifiers from the project; new IDs must be unique. Omit layout ids, or use an empty list, to arrange all nodes.',
       inputs: 'Zero-based port numbers. Template sourceIds preserves selection order. Apply a final block to update the timeline.',
       trim: 'clip.trim atMs is an absolute timeline edge. Canvas trim startMs/endMs is relative to its input; endMs=0 means input end.',
+      framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, follow it with clip.effects positionX/positionY in output pixels, up to ±(source size × scale − output size) / 2. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear or hold. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
@@ -222,6 +250,6 @@ export function editingCapabilities() {
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
-    examples: [{ action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
+    examples: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }, { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };
 }
