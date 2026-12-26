@@ -13,6 +13,14 @@ export class LocalThinkingLimitError extends Error {
   constructor() { super('The local model reached the thinking limit without answering.'); this.name = 'LocalThinkingLimitError'; }
 }
 
+/** The model wrote a tool call that Ollama itself could not read, so no reply arrived at all. */
+export class LocalToolCallSyntaxError extends Error {
+  constructor(detail: string) { super(`The local model wrote a tool call that could not be read. ${detail}`); this.name = 'LocalToolCallSyntaxError'; }
+}
+export function isToolCallSyntaxError(error: unknown): error is Error {
+  return error instanceof Error && /XML syntax error|error parsing tool call/iu.test(error.message);
+}
+
 export function isLocalOllamaEditModel(modelId: unknown, baseUrl: unknown, authMode: unknown): boolean {
   const model = typeof modelId === 'string' ? ollamaNativeModelId(modelId) : null;
   if (!model || /(?:^|[-:/])cloud(?:$|[-:/])/iu.test(model) || authMode === 'chatgpt') return false;

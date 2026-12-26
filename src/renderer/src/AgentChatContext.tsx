@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatEditDraft, AgentChatToolActivity } from '../../shared/agentChat';
+import type { AgentEditFocus } from '../../shared/agentEditFocus';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
 import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, resolveAgentChatInteractionMode, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
@@ -33,6 +34,8 @@ type TurnScope = { readonly projectId: string | null; readonly conversationId: s
 
 interface AgentChatController {
   readonly approvalMode: AgentChatApprovalMode;
+  readonly editFocus: AgentEditFocus;
+  readonly setEditFocus: (focus: AgentEditFocus) => void;
   readonly activity: AgentChatToolActivity | null;
   readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
   readonly interactionMode: AgentChatInteractionMode;
@@ -160,6 +163,9 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null);
     try { window.localStorage.setItem(FULL_ACCESS_STORAGE_KEY, String(mode === 'full-access')); } catch { /* The choice still holds for this session. */ }
   };
+  // Kept with its conversation, so a new one never starts quietly restricted.
+  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentEditFocus } | null>(null);
+  const editFocus = focusChoice?.conversationId === activeConversationId ? focusChoice.focus : 'everything';
   // Transcript restored from history: sent along with the next message so the
   // main process can re-seed an empty (e.g. post-relaunch) conversation thread.
   const restoredSeedRef = useRef<readonly AgentChatDisplayMessage[] | null>(null);
@@ -356,6 +362,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         approvalMode,
         modelId: localModelId ?? selectedModel.id,
         interactionMode: mode,
+        editFocus,
         ...(applyEditDraftId === undefined ? {} : { applyEditDraftId }),
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
@@ -632,6 +639,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     approvalMode,
     activity,
     setApprovalMode,
+    editFocus,
+    setEditFocus: focus => setFocusChoice({ conversationId: activeConversationId, focus }),
     interactionMode,
     setInteractionMode,
     editDraft,

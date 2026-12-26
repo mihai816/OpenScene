@@ -15,6 +15,7 @@ import {
   googleFlowImageInput,
   googleFlowVideoInput
 } from './googleFlowVideo';
+import type { AgentEditFocus } from '../shared/agentEditFocus';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
 import type { AgentChatInteractionMode } from '../shared/agentChat';
@@ -131,7 +132,8 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   const createEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
     const rejected = config?.configurable?.onProjectEditPreWriteRejection;
-    const result = await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent }));
+    const result = await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent }),
+      undefined, config?.configurable?.editFocus as AgentEditFocus | undefined);
     if (!result.success && 'validation' in result && result.validation.phase === 'pre-write' && typeof rejected === 'function') rejected();
     return JSON.stringify(result);
   }, { name: 'createProjectEdit',

@@ -5013,6 +5013,10 @@ button {
 
 .settings-extension-form > .os-ui-input { flex: 1 1 180px; min-inline-size: 0; }
 .settings-extension-form > button { flex: 0 0 auto; }
+.settings-skill-form { flex-direction: column; align-items: stretch; }
+.settings-skill-form > .os-ui-textarea { resize: vertical; }
+.settings-skill-form > .settings-list__note { text-align: start; }
+.settings-skill-form > .settings-control-row { justify-content: flex-start; }
 
 .settings-preset-grid,
 .settings-credential-grid {
@@ -6177,6 +6181,9 @@ button {
   min-inline-size: 0;
   color: var(--os-ui-fg-muted);
 }
+
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger:has(+ .agent-chat-focus-trigger) { margin-inline-end: 0; }
+.agent-chat-prompt-card__toolbar .agent-chat-focus-trigger[data-scoped] { color: var(--os-ui-fg); }
 
 .agent-chat-permission-trigger > svg {
   inline-size: var(--os-ui-icon-size);

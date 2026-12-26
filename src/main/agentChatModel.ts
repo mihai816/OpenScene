@@ -1,11 +1,12 @@
 import { providerRequestUsage } from './providerUsage';
 import { ollamaNativeModelId } from '../shared/ollamaModels';
-import { isLocalOllamaEditModel, LocalThinkingLimitError } from './ollamaDiscovery';
+import { isLocalOllamaEditModel, isToolCallSyntaxError, LocalThinkingLimitError, LocalToolCallSyntaxError } from './ollamaDiscovery';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
 import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, type LocalChatRuntime } from '../shared/agentChat';
 import { toolsForAgentInteractionMode } from './agentChatTools';
+import { toolsForAgentEditFocus } from '../shared/agentEditFocus';
 import { invokeLocalChat } from './localCliChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { DynamicStructuredTool } from '@langchain/core/tools';
@@ -273,7 +274,8 @@ export function createAgentChatModel(
   credentialStore: CredentialStore | null = null,
   chatGptOAuthService: ChatGptOAuthCredentialsService | null = null
 ): AgentChatModelFactory {
-  return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools' }) => {
+  return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools', editFocus = 'everything' }) => {
+    const permittedTools = toolsForAgentEditFocus(toolsForAgentInteractionMode(tools, interactionMode), editFocus);
     const [baseModelId, ...modelNameParts] = modelId.split('/');
     const runtime = (Object.keys(LOCAL_CHAT_MODEL_IDS) as LocalChatRuntime[]).find(id => LOCAL_CHAT_MODEL_IDS[id] === baseModelId);
     if (runtime) {
@@ -281,10 +283,8 @@ export function createAgentChatModel(
       if (modelNameParts.length && (modelNameParts.length !== (runtime === 'opencode' ? 2 : 1) || modelNameParts.some(part => !LOCAL_CHAT_MODEL_NAME.test(part)))) {
         throw new AgentChatModelConfigurationError('Invalid local CLI model selection.');
       }
-      const editorTools = toolsForAgentInteractionMode(tools, interactionMode);
-      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort, editorTools) };
+      return { invoke: (messages, options) => invokeLocalChat(runtime, messages, options, modelNameParts.join('/') || undefined, reasoningEffort, permittedTools) };
     }
-    const permittedTools = toolsForAgentInteractionMode(tools, interactionMode);
     const spec = resolveAgentChatModelSpec(modelId, openAiAuthMode);
     const usesResponsesApi = spec.kind === 'chatgpt-codex' || (spec.kind === 'cloud' && spec.useResponsesApi === true);
     const usageEpoch = providerRequestUsage.epoch();
@@ -324,10 +324,11 @@ export function createAgentChatModel(
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);
-        if (!limit) return invokeAndRecord(model, [...messages], options);
+        const readable = (error: unknown): unknown => isToolCallSyntaxError(error) ? new LocalToolCallSyntaxError(error.message.slice(0, 300)) : error;
+        if (!limit) return invokeAndRecord(model, [...messages], options).catch((error: unknown) => { throw readable(error); });
         return invokeAndRecord(model, [...messages], { ...options, signal: invocationSignal! }, limit).catch((error: unknown) => {
           // The user's own Stop wins over the limit.
-          throw limit.controller.signal.aborted && !options?.signal?.aborted ? new LocalThinkingLimitError() : error;
+          throw limit.controller.signal.aborted && !options?.signal?.aborted ? new LocalThinkingLimitError() : readable(error);
         });
       } };
     }

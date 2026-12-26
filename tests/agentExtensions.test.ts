@@ -81,6 +81,25 @@ it('imports a skill and connects to a registered editing MCP server', async () =
     expect(importedSkill?.kind).toBe('skill');
     expect(await readSkill.invoke({ skillId: importedSkill!.id })).toContain('Keep titles concise.');
 
+    const created = await handle(event, { kind: 'save-skill', name: ' Fast pacing ', instructions: 'Keep clips under 3 seconds.' });
+    if (!created.ok) throw new Error(created.error.message);
+    const pacing = created.value.find(entry => entry.name === 'Fast pacing')!;
+    expect(pacing).not.toHaveProperty('instructions');
+    expect(await readSkill.invoke({ skillId: pacing.id })).toBe('Keep clips under 3 seconds.');
+    const opened = await handle(event, { kind: 'read-skill', id: pacing.id });
+    expect(opened).toMatchObject({ ok: true });
+    if (opened.ok) expect(opened.value.filter(entry => 'instructions' in entry)).toEqual([{ ...pacing, instructions: 'Keep clips under 3 seconds.' }]);
+    expect(await handle(event, { kind: 'save-skill', id: pacing.id, name: 'Slow pacing', instructions: 'Hold every shot.' })).toMatchObject({ ok: true });
+    expect(await readSkill.invoke({ skillId: pacing.id })).toBe('Hold every shot.');
+    for (const refused of [
+      { kind: 'save-skill', name: 'TITLE-STYLE', instructions: 'Duplicate of an imported skill.' },
+      { kind: 'save-skill', name: 'autoclip', instructions: 'Duplicate of a built-in skill.' },
+      { kind: 'save-skill', name: 'Two\nlines', instructions: 'Broken name.' },
+      { kind: 'save-skill', name: 'Empty', instructions: '  ' },
+      { kind: 'save-skill', id: '00000000-0000-4000-8000-000000000000', name: 'Missing', instructions: 'Gone.' },
+      { kind: 'read-skill', id: '00000000-0000-4000-8000-000000000000' }
+    ]) expect(await handle(event, refused)).toMatchObject({ ok: false });
+
     const endpoint = `http://127.0.0.1:${address.port}/mcp`;
     const added = await handle(event, { kind: 'add-mcp', name: 'Title editor', url: endpoint });
     if (!added.ok) throw new Error(added.error.message);

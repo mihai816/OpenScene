@@ -19,6 +19,8 @@ With fewer videos than panels, a video is used again with different moments. The
 - "Move the middle panel slightly left" moves the framing of that row only. A picture with nothing hidden on that side is enlarged just enough to move.
 - "Replace only the bottom panel with a closer shot" picks new moments for that row and keeps everything else.
 
+Planning needs Focus on **Everything**; **Framing** is enough to move or zoom a row.
+
 By hand, select a clip, open **Video** in its properties and use **Panel**: layout, row, framing and zoom.
 
 ## How moments are found
@@ -33,4 +35,6 @@ Notes are kept in the app's data folder, separately for each project, and are re
 
 - 3 to 60 seconds, 2 to 4 rows, up to 5 moments in a row, and 64 changes in one edit.
 - Framing is fixed within each moment. It is centred on where the subject usually is, and does not follow it.
+- A crossfade between two moments of one row previews as a cut. The exported video dissolves it.
+- With **Auto-approve edits** or **Full access**, a planned reel can be saved without the approval card. The project you started from still stays unchanged.
 - Older versions of OpenScene cannot open a project that uses rows.

@@ -9,7 +9,8 @@ import {
 } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
-import { reelNextStep } from '../src/main/reelAgentTools';
+import { isToolCallSyntaxError, LocalToolCallSyntaxError } from '../src/main/ollamaDiscovery';
+import { createReelTools, reelNextStep } from '../src/main/reelAgentTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 
@@ -173,6 +174,40 @@ describe('agent chat graph', () => {
     expect(saved).toHaveBeenCalledOnce();
     expect(reelNextStep('planReel', '{"success":false,"error":"x"}')).toBeNull();
     expect(reelNextStep('createReel', '{"success":true,"projectId":"p","planId":"q"}')).toBeNull();
+  });
+
+  it('tells the model which version is open when it plans a reel on another one', async () => {
+    const planned = vi.fn(async () => ({ success: true, projectId: 'edit-3', planId: 'plan-1' }));
+    const tools = createReelTools({ plan: planned, create: vi.fn(), moments: vi.fn() } as never, () => ({}) as never);
+    const call = (id: string, projectId: string) => new AIMessage({ content: '', tool_calls: [{ id, name: 'planReel', args: { projectId, request: 'Closer', onlyPanel: 3 } }] });
+    const replies = [call('old', 'edit-2'), call('open', 'edit-3')];
+    const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => replies.shift() ?? new AIMessage(''));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: new Set(['createReel']), nextStep: reelNextStep, createModel: () => ({ invoke }) }));
+    const waiting = await session.sendMessage({ conversationId: 'closer', text: 'Replace only the bottom panel with a closer shot.', modelId: 'openai/gpt-5.6-terra',
+      activeProject: { projectId: 'edit-3', name: 'Edit 3', assetCount: 3, trackCount: 3 } });
+    expect(String(invoke.mock.calls[1]![0].at(-1)!.content)).toContain('The open one is projectId edit-3');
+    expect(planned).toHaveBeenCalledOnce();
+    expect(waiting.pendingApproval).toMatchObject({ toolName: 'createReel', args: { projectId: 'edit-3', planId: 'plan-1' } });
+  });
+
+  it('asks a local model to write a broken tool call again, a limited number of times', async () => {
+    const look = tool(async () => JSON.stringify({ success: true }), { name: 'getProjectTimeline', description: 'Look', schema: z.object({}) });
+    const start = (failures: number) => {
+      const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => {
+        if (failures-- > 0) throw new LocalToolCallSyntaxError('XML syntax error on line 4');
+        return new AIMessage('Done.');
+      });
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [look], mutatingToolNames: new Set(), createModel: () => ({ invoke }) }));
+      return { invoke, send: () => session.sendMessage({ conversationId: 'broken', text: 'Go', modelId: 'local_ollama/qwen3.5:9b' }) };
+    };
+    const once = start(1);
+    expect((await once.send()).messages.at(-1)?.text).toBe('Done.');
+    expect(String(once.invoke.mock.calls[1]![0][0]!.content)).toContain('broken syntax');
+    const always = start(99);
+    expect(await always.send()).toMatchObject({ status: 'error', error: expect.stringContaining('could not be read') });
+    expect(always.invoke).toHaveBeenCalledTimes(5);
+    expect(isToolCallSyntaxError(new Error('XML syntax error on line 4: element <function> closed by </parameter>'))).toBe(true);
+    expect(isToolCallSyntaxError(new Error('fetch failed'))).toBe(false);
   });
 
   it('fills in the open project, asks again after an empty reply, and never offers the edit it just saved', async () => {

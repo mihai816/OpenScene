@@ -11,6 +11,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Menus and layout](editor-menu-layout.md): desktop controls.
 - [Precise clip manipulation](timeline-snapping.md): snapping, trims and manual checks.
 - [Framing mixed sources](clip-framing.md): output shape, Fit frame and Fill frame.
+- [Agent focus and skills](agent-focus-and-skills.md): limiting the agent to one aspect, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.

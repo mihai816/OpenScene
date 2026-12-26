@@ -29,6 +29,7 @@ import {
   type TimelineTrack
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
+import { agentFocusResultViolation, type AgentEditFocus } from '../shared/agentEditFocus';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { malformedProjectEdit, rejectedProjectEdit, type ProjectEditRejection } from '../shared/projectEditHelp';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
@@ -89,7 +90,8 @@ class ProjectEditValidationError extends Error {
 function applyProjectEditTimeline(
   source: LocalProjectSnapshot,
   edit: z.infer<typeof projectEditInput>,
-  operations: readonly Record<string, unknown>[]
+  operations: readonly Record<string, unknown>[],
+  editFocus: AgentEditFocus
 ) {
   const reject = (error: string, detail: Pick<Parameters<typeof rejectedProjectEdit>[0], 'operationIndex' | 'issue'> = {}): never => {
     throw new ProjectEditValidationError(rejectedProjectEdit({ error, timeline: source.timeline, operations: edit.operations, ranges: edit.ranges, ...detail }));
@@ -105,7 +107,9 @@ function applyProjectEditTimeline(
     return reject('An import alias conflicts with an existing asset.');
   }
   const result = applyEditorOperations(source.timeline, operations, source.assets);
-  return result.success ? result.timeline : reject(result.error, { operationIndex: result.operationIndex, issue: result.issue });
+  if (!result.success) return reject(result.error, { operationIndex: result.operationIndex, issue: result.issue });
+  const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
+  return violation ? reject(violation) : result.timeline;
 }
 
 /** Injectable frame extractor so tests never need a real FFmpeg runtime. */
@@ -1121,23 +1125,23 @@ export class OpenVideoMcpServer {
   }
 
   /** Apply an edit to an in-memory copy of its saved source. Throws when it does not fit; never writes. */
-  private async dryRunProjectEdit(store: ProjectStore, source: LocalProjectSnapshot, edit: z.infer<typeof projectEditInput>, signal?: AbortSignal): Promise<void> {
+  private async dryRunProjectEdit(store: ProjectStore, source: LocalProjectSnapshot, edit: z.infer<typeof projectEditInput>, signal: AbortSignal | undefined, editFocus: AgentEditFocus): Promise<void> {
     const imported = await prepareProjectAssetImports(store, edit.projectId, edit.imports ?? [], signal);
     const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
-    applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations);
+    applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations, editFocus);
   }
 
   /**
    * Explain why an agent's edit would be refused, before anyone is asked to approve it.
    * Null means it fits, or that only running it can tell.
    */
-  async checkProjectEdit(projectId: string, params: unknown, signal?: AbortSignal): Promise<ProjectEditRejection | null> {
+  async checkProjectEdit(projectId: string, params: unknown, signal?: AbortSignal, editFocus: AgentEditFocus = 'everything'): Promise<ProjectEditRejection | null> {
     const input = projectEditInput.safeParse(params);
     if (!input.success) return malformedProjectEdit(projectId, input.error.issues);
     const source = await this.projectStore?.open(input.data.projectId);
     if (!source || !this.projectStore) return null;
     try {
-      await this.dryRunProjectEdit(this.projectStore, source, input.data, signal);
+      await this.dryRunProjectEdit(this.projectStore, source, input.data, signal, editFocus);
       return null;
     } catch (error) {
       signal?.throwIfAborted();
@@ -1148,12 +1152,12 @@ export class OpenVideoMcpServer {
     }
   }
 
-  async validateProjectEditDraft(edit: z.infer<typeof projectEditInput>, expectedRevision: string, signal?: AbortSignal): Promise<boolean> {
+  async validateProjectEditDraft(edit: z.infer<typeof projectEditInput>, expectedRevision: string, signal?: AbortSignal, editFocus: AgentEditFocus = 'everything'): Promise<boolean> {
     try {
       const source = await this.projectStore?.open(edit.projectId);
       if (!source || !this.projectStore) return false;
       assertProjectEditRevision(source, expectedRevision);
-      await this.dryRunProjectEdit(this.projectStore, source, edit, signal);
+      await this.dryRunProjectEdit(this.projectStore, source, edit, signal, editFocus);
       return true;
     } catch {
       signal?.throwIfAborted();
@@ -1164,7 +1168,8 @@ export class OpenVideoMcpServer {
   @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain; for a fixed length around one moment send {aroundMs,lengthMs} and the exact times are worked out. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
   async createProjectEdit(
-    params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string
+    params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string,
+    editFocus: AgentEditFocus = 'everything'
   ) {
     if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
     const input = projectEditInput.safeParse(params);
@@ -1174,7 +1179,7 @@ export class OpenVideoMcpServer {
       const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
       const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
       const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(),
-        source => applyProjectEditTimeline(source, edit, operations), {
+        source => applyProjectEditTimeline(source, edit, operations, editFocus), {
           ...(signal ? { signal } : {}),
           ...(onProgress ? { onProgress } : {}),
           ...(expectedRevision === undefined ? {} : { beforeEdit: (source: LocalProjectSnapshot) => assertProjectEditRevision(source, expectedRevision) }),

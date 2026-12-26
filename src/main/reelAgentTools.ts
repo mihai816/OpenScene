@@ -31,10 +31,19 @@ export function reelNextStep(toolName: string, result: string): { name: string; 
   } catch { return null; }
 }
 
+/** These tools work on what the user has open. A model often names the version it saved a moment earlier, so say which one is open. */
+function notOpen(projectId: string, config: Config): string | null {
+  const open = activeProject(config);
+  if (open === projectId) return null;
+  return open ? `That projectId is not the version the user has open. The open one is projectId ${open}. Use it, unless the user asked for a different project; then ask them to open that one.`
+    : 'Open the project to use and make the request from its chat.';
+}
+
 export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'moments'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string): readonly DynamicStructuredTool[] {
   // Frames of private footage only ever go to a model on this computer.
   const permitted = (projectId: string, config: Config): FootageModel | string => {
-    if (activeProject(config) !== projectId) return 'Open the project to use and make the request from its chat.';
+    const wrong = notOpen(projectId, config);
+    if (wrong) return wrong;
     const { modelId, ollamaBaseUrl, openAiAuthMode } = config?.configurable ?? {};
     return typeof modelId === 'string' ? resolveModel({ modelId, openAiAuthMode, ...(typeof ollamaBaseUrl === 'string' ? { ollamaBaseUrl } : {}) }) : 'Select a model first.';
   };
@@ -70,7 +79,8 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
     }).strict()
   });
   const create = tool(async (args, config: Config) => {
-    if (activeProject(config) !== args.projectId) return refused('Open the project to use and make the request from its chat.');
+    const wrong = notOpen(args.projectId, config);
+    if (wrong) return refused(wrong);
     const report = toolProgressReporter(config);
     return JSON.stringify(await reels.create(args, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
   }, {
