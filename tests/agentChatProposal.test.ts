@@ -206,6 +206,17 @@ it.each(['auto-edit', 'full-access'] as const)('corrects several mistakes, looks
   });
 });
 
+it('offers a range that fits when a cut runs past the end of the timeline', async () => {
+  await withProposalProject(async (_projects, server, source) => {
+    const check = (...ranges: { startMs: number; endMs: number }[]) => server.checkProjectEdit(source.id, { projectId: source.id, ranges });
+    expect((await check({ startMs: 20_000, endMs: 35_000 }))?.help).toMatchObject({
+      fix: expect.stringContaining('only 30000 ms long'), example: { ranges: [{ startMs: 15_000, endMs: 30_000 }] } });
+    expect((await check({ startMs: 0, endMs: 90_000 }))?.help.example).toEqual({ ranges: [{ startMs: 0, endMs: 30_000 }] });
+    expect((await check({ startMs: 9000, endMs: 12_000 }, { startMs: 1000, endMs: 5000 }))?.help.fix).toContain('earliest to latest');
+    expect(await check({ startMs: 15_000, endMs: 30_000 })).toBeNull();
+  });
+});
+
 it('gives up after five refused edits and explains the last one', async () => {
   await withProposalProject(async (projects, server, source) => {
     const wrong = [0, 1, 2, 3, 4].map(index => editReply(editCall(`wrong-${index}`, source.id, { ...correctedTrim, clipId: `clip-${index}` })));

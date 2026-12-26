@@ -67,10 +67,26 @@ function fixFor(error: string, issue: EditorOperationIssue | undefined, operatio
   }
 }
 
+type Range = { readonly startMs: number; readonly endMs: number };
+
+/** Name the range that does not fit, and offer one of the same length that does. */
+function fixForRanges(error: string, ranges: readonly Range[], durationMs: number): { readonly fix: string; readonly example: { readonly ranges: readonly Range[] } } {
+  const late = ranges.find(range => range.endMs > durationMs);
+  if (!late) return { fix: `${error} List ranges from earliest to latest, each starting at or after the end of the one before.`, example: { ranges: [{ startMs: 5000, endMs: 20000 }] } };
+  const lengthMs = Math.min(late.endMs - late.startMs, durationMs);
+  const fitting = { startMs: durationMs - lengthMs, endMs: durationMs };
+  return {
+    fix: `The range ${late.startMs} to ${late.endMs} ends after the timeline, which is only ${durationMs} ms long. ` +
+      `The latest range of that length that fits is ${fitting.startMs} to ${fitting.endMs}.`,
+    example: { ranges: [fitting] }
+  };
+}
+
 export function rejectedProjectEdit(input: {
   readonly error: string;
   readonly timeline: TimelineDocument;
   readonly operations?: readonly Readonly<Record<string, unknown>>[] | undefined;
+  readonly ranges?: readonly Range[] | undefined;
   readonly operationIndex?: number | undefined;
   readonly issue?: EditorOperationIssue | undefined;
 }): ProjectEditRejection {
@@ -80,8 +96,8 @@ export function rejectedProjectEdit(input: {
     success: false, error,
     validation: { phase: 'pre-write', ...(issue ? { issue } : {}) },
     help: {
-      fix: fixFor(error, issue, operation),
-      example: operations ? operationExample(operationName(operation)) : { ranges: [{ startMs: 5000, endMs: 20000 }] },
+      ...(input.ranges ? fixForRanges(error, input.ranges, timelineDurationMs(input.timeline))
+        : { fix: fixFor(error, issue, operation), example: operationExample(operationName(operation)) }),
       timeline: timelineOutline(input.timeline)
     }
   };

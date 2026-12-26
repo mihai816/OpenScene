@@ -80,7 +80,7 @@ function applyProjectEditTimeline(
   operations: readonly Record<string, unknown>[]
 ) {
   const reject = (error: string, detail: Pick<Parameters<typeof rejectedProjectEdit>[0], 'operationIndex' | 'issue'> = {}): never => {
-    throw new ProjectEditValidationError(rejectedProjectEdit({ error, timeline: source.timeline, operations: edit.operations, ...detail }));
+    throw new ProjectEditValidationError(rejectedProjectEdit({ error, timeline: source.timeline, operations: edit.operations, ranges: edit.ranges, ...detail }));
   };
   if (edit.ranges) {
     try {
