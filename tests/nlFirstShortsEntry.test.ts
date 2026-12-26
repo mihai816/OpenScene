@@ -9,6 +9,8 @@ const { LANGUAGE_STORAGE_KEY, setLanguage, translate } = await import(i18nPath) 
   setLanguage: (language: 'ko' | 'en') => void;
   translate: (message: string, language: 'ko' | 'en') => string;
 };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
 import type { AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStoredConversation } from '../src/shared/agentChat';
 import { AI_DOMAIN_MODEL_STORAGE_KEY, getDomainModels } from '../src/shared/aiDomainModels';
 import { getLlmProvider } from '../src/shared/llmProviders';

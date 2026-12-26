@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 import { DEFAULT_CLIP_EFFECTS } from '../src/shared/timelineTypes';
 const i18nPath = '../src/renderer/src/i18n';
-const { translate } = await import(i18nPath) as { translate: (text: string, language: 'ko' | 'en') => string };
+const { setLanguage, translate } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void; translate: (text: string, language: 'ko' | 'en') => string };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
 import type { ShortsJob } from '../src/shared/shortsTypes';
 
 let App: import('react').ComponentType;

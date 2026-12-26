@@ -91,12 +91,12 @@ export function NodeWorkflowImpactPanel({
                   data-testid={`node-impact-item-${item.id}`}
                 >
                   <div className="os-ws-impact-item__top">
-                    <span className="os-ui-keep-all">{t(item.targetLabel, item.values)}</span>
+                    <span className="os-ui-keep-all">{item.targetLabel}</span>
                     <span className="os-ws-impact-item__tag">
-                      {t(item.category === 'overwrite' ? '덮어씀' : '유지 가능')}
+                      {item.category === 'overwrite' ? t('덮어씀') : t('유지 가능')}
                     </span>
                   </div>
-                  <span className="os-ws-impact-item__detail">{t(item.detail)}</span>
+                  <span className="os-ws-impact-item__detail">{item.detail}</span>
                 </li>
               ))}
             </ul>
@@ -113,8 +113,8 @@ export function NodeWorkflowImpactPanel({
 
             <div className="os-ui-banner os-ui-banner--info" data-testid="node-undo-guarantee">
               <span>
-                {t(impactSummary.undoGuaranteeLabel ??
-                  '적용 후에도 단일 실행 취소(Undo) 한 번으로 직전 타임라인으로 되돌릴 수 있습니다.')}
+                {impactSummary.undoGuaranteeLabel ??
+                  t('적용 후에도 단일 실행 취소(Undo) 한 번으로 직전 타임라인으로 되돌릴 수 있습니다.')}
               </span>
             </div>
 

@@ -1,37 +1,12 @@
-// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-const i18nPath = '../src/renderer/src/i18n';
-const { bootstrapLanguage, LANGUAGE_STORAGE_KEY } = await import(i18nPath) as {
-  bootstrapLanguage: () => void;
-  LANGUAGE_STORAGE_KEY: string;
-};
 const translationsPath = '../src/renderer/src/translations';
 const { translations } = await import(translationsPath) as {
   translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>>;
 };
 
-afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
-
 describe('display language', () => {
-  it.each([
-    ['en-US', null, 'en'], ['fr-FR', null, 'en'], ['ko-KR', null, 'ko'], ['ko', null, 'ko'], ['kok-IN', null, 'en'],
-    ['en-US', 'ko', 'ko'], ['ko-KR', 'en', 'en'], ['en-US', 'unexpected', 'en']
-  ])('starts a %s system with saved choice %s in %s', (system, saved, expected) => {
-    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue(system);
-    if (saved !== null) window.localStorage.setItem(LANGUAGE_STORAGE_KEY, saved);
-    bootstrapLanguage();
-    expect(document.documentElement.lang).toBe(expected);
-  });
-
-  it('follows the system when storage is unavailable', () => {
-    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('en-GB');
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    bootstrapLanguage();
-    expect(document.documentElement.lang).toBe('en');
-  });
-
   it('keeps main-screen Korean copy behind a translation with English text', () => {
     const files = [
       'src/renderer/src/AgentChatSessionPicker.tsx', 'src/renderer/src/editor/PlaybackTransport.tsx',

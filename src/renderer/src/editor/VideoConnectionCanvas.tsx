@@ -271,7 +271,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
   };
 
   return <NodeWorkflowImpactPanel workflowTitle={t('프로젝트 워크플로')}
-    impactSummary={pendingIsCurrent ? describeCanvasApplyImpact(pendingApply.before, pendingApply.after, sourceName(pendingApply.blockId)) : null}
+    impactSummary={pendingIsCurrent ? describeCanvasApplyImpact(pendingApply.before, pendingApply.after, sourceName(pendingApply.blockId), t) : null}
     onCancelApply={() => setPendingApply(null)}
     {...(pendingIsCurrent && !locked ? { onConfirmApply: () => {
       if (pendingApply.before !== editor.project?.timeline) return;

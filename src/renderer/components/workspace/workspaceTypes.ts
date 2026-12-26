@@ -107,8 +107,6 @@ export type NodeImpactCategory = 'overwrite' | 'preservable';
 export interface NodeImpactItem {
   readonly id: string;
   readonly targetLabel: string;
-  /** Values for placeholders in the translated target label. */
-  readonly values?: Readonly<Record<string, string | number>>;
   readonly category: NodeImpactCategory;
   readonly detail: string;
 }

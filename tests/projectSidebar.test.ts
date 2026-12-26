@@ -12,6 +12,10 @@ vi.mock('../src/renderer/src/AgentChatContext', () => ({
 }));
 const sidebarPath = '../src/renderer/src/ProjectSidebar';
 const { ProjectSidebar } = await import(sidebarPath);
+const i18nPath = '../src/renderer/src/i18n';
+const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
 it('nests edited versions under the version they were created from', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');

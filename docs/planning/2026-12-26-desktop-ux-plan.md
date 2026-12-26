@@ -10,7 +10,7 @@ One branch, no layout redesign.
 
 | # | Change | Done when |
 |---|---|---|
-| 1.1 | Follow the system language on first run | A non-Korean system starts in English; a saved choice always wins |
+| 1.1 | Default to English | The app starts in English on every system; a language chosen in Settings always wins |
 | 1.2 | Translate leftover Korean on the main screens | Transport, source preview, model prompt, chat sessions, nodes and project dialogs follow the display language |
 | 1.3 | Show Undo and Redo in the title bar | Both work from Chat, Edit and Nodes |
 | 1.4 | Show Save, and whether work is saved | The button reads Save when there are changes and Saved when there are none |
@@ -31,7 +31,7 @@ One branch, no layout redesign.
 | 2.6 | Translate leftover English in Korean mode, and the shorts review screens in English mode | Both languages are complete on every reachable screen |
 | 2.7 | Closing the last edit tab keeps the project open | Closing a project is a separate, named action |
 
-2.3 changes where new projects are stored, so confirm the default location before building it.
+2.3 decided on 2026-12-26: import saves new projects in the app's own storage; New project still offers a custom folder.
 
 ## Phase 3: Navigation structure
 
