@@ -24,6 +24,8 @@ export const IPC_CHANNELS = {
   projectsCreateEditVersion: 'projects:create-edit-version',
   projectsOpenFolder: 'projects:open-folder',
   projectsDelete: 'projects:delete',
+  projectsDeleteEdits: 'projects:delete-edits',
+  projectsGroupEdits: 'projects:group-edits',
   projectsRename: 'projects:rename',
   projectAssetsImport: 'project-assets:import',
   projectAssetsImportDropped: 'project-assets:import-dropped',

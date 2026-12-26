@@ -8,10 +8,20 @@ export type VideoChatTab = {
   readonly children?: readonly VideoChatTreeNode[];
 };
 
-export type VideoChatTreeNode = VideoChatTab | {
+/** A folder of edits: one AutoClip run, or a group the user named. */
+export type VideoChatFolder = {
   readonly runId: string;
+  readonly group?: string;
   readonly children: readonly VideoChatTreeNode[];
 };
+
+export type VideoChatTreeNode = VideoChatTab | VideoChatFolder;
+
+export function videoChatFolderProjectIds(folder: VideoChatFolder): readonly string[] {
+  const collect = (nodes: readonly VideoChatTreeNode[]): readonly string[] =>
+    nodes.flatMap(node => [...('runId' in node ? [] : [node.projectId]), ...collect(node.children ?? [])]);
+  return collect(folder.children);
+}
 
 export function localizedVideoTabLabel(name: string, translate: (message: string) => string): string {
   // Earlier versions saved generated names in Korean; current ones save English.

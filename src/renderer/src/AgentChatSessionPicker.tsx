@@ -1,10 +1,13 @@
-import type { ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 
-import { Button } from '../components/ui';
+import {
+  Button, Dialog, DialogContent, DialogDescription, DialogTitle,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
+} from '../components/ui';
 import { SidebarIcon } from './SidebarIcon';
 import { useAgentChat } from './AgentChatContext';
 import { formatAgentChatTime } from './agentChatHistoryView';
-import { localizedVideoTabLabel, type VideoChatTab, type VideoChatTreeNode } from './agentChatSessions';
+import { localizedVideoTabLabel, type AgentChatSessionRow, type VideoChatFolder, type VideoChatTab, type VideoChatTreeNode } from './agentChatSessions';
 import { useI18n } from './i18n';
 
 type Props = {
@@ -13,11 +16,17 @@ type Props = {
   readonly videoChatTabs?: readonly VideoChatTab[];
   readonly onOpenVideoChat?: (tab: VideoChatTab) => void;
   readonly renderVideoActions?: (projectId: string) => ReactElement | null;
+  readonly renderFolderActions?: (folder: VideoChatFolder) => ReactElement | null;
 };
 
-export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpenVideoChat, renderVideoActions }: Props): ReactElement {
+export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpenVideoChat, renderVideoActions, renderFolderActions }: Props): ReactElement {
   const { t } = useI18n();
-  const { sessions, activeProject, startNewSession, switchSession, isBusy, pendingApproval } = useAgentChat();
+  const { sessions, activeProject, startNewSession, switchSession, deleteSession, isBusy, pendingApproval } = useAgentChat();
+  const [doomed, setDoomed] = useState<AgentChatSessionRow | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const newSessionButton = useRef<HTMLButtonElement>(null);
+  const menuOpensDialog = useRef(false);
   const disabled = busy || isBusy || pendingApproval !== null;
 
   if (videoChatTabs && onOpenVideoChat) {
@@ -25,11 +34,12 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
       <ul className="desktop-project-sessions__list">
           {tabs.map(tab => {
             if ('runId' in tab) {
-              return <li key={tab.runId}>
+              return <li key={tab.runId} className="desktop-project-folder">
                 <details className="desktop-project-autoclip" open>
-                  <summary className="desktop-project-sessions__session"><SidebarIcon name="folder" /><span>AutoClip</span></summary>
+                  <summary className="desktop-project-sessions__session"><SidebarIcon name="folder" /><span className="desktop-project-sessions__title" title={tab.group ?? 'AutoClip'}>{tab.group ?? 'AutoClip'}</span></summary>
                   {renderBranches(tab.children)}
                 </details>
+                {renderFolderActions?.(tab)}
               </li>;
             }
             const current = activeProject?.projectId === tab.projectId && activeProject.chatTab === tab.chatTab;
@@ -57,6 +67,7 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
       <div className="desktop-project-sessions__heading">
         <span>{t('채팅 세션')}</span>
         <Button
+          ref={newSessionButton}
           type="button"
           variant="ghost" size="icon" className="desktop-icon-button"
           disabled={disabled}
@@ -69,7 +80,7 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
       </div>
       <ul className="desktop-project-sessions__list">
         {sessions.map(session => (
-          <li key={session.conversationId}>
+          <li key={session.conversationId} className="desktop-project-video-row">
             <Button
               type="button"
               variant="navigation" size="sm" className="desktop-project-sessions__session"
@@ -82,9 +93,40 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
               <span className="desktop-project-sessions__title">{session.title}</span>
               {session.updatedAt && <time className="desktop-project-sessions__time" dateTime={session.updatedAt}>{formatAgentChatTime(session.updatedAt)}</time>}
             </Button>
+            {session.messageCount > 0 && <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" className="desktop-icon-button" disabled={disabled}
+                  title={t('Chat menu')} aria-label={t('Chat menu for {title}', { title: session.title })}>⋯</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" onCloseAutoFocus={event => {
+                if (menuOpensDialog.current) event.preventDefault();
+                menuOpensDialog.current = false;
+              }}>
+                <DropdownMenuItem variant="destructive" disabled={disabled} onSelect={() => {
+                  menuOpensDialog.current = true;
+                  setDeleteFailed(false); setDoomed(session); setConfirming(true);
+                }}>{t('Delete chat')}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>}
           </li>
         ))}
       </ul>
+      <Dialog open={confirming} onOpenChange={open => { if (!open && !isBusy) setConfirming(false); }}>
+        <DialogContent closeLabel={t('Close')} onCloseAutoFocus={event => { event.preventDefault(); newSessionButton.current?.focus(); }}>
+          <DialogTitle>{t('Delete chat')}</DialogTitle>
+          <DialogDescription>{t('This permanently deletes the messages. Your videos and edits stay as they are.')}</DialogDescription>
+          <form className="desktop-projects__form" onSubmit={event => {
+            event.preventDefault();
+            if (doomed === null || disabled) return;
+            setDeleteFailed(false);
+            void deleteSession(doomed.conversationId).then(deleted => { if (deleted) setConfirming(false); else setDeleteFailed(true); });
+          }}>
+            <strong>{doomed?.title}</strong>
+            {deleteFailed && <p role="alert">{t('The chat could not be deleted. Try again.')}</p>}
+            <Button variant="primary" type="submit" disabled={disabled}>{t('영구 삭제')}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
