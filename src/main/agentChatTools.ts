@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ShortsStartInput } from '../shared/shortsTypes';
 import { runShortsJobTool } from './shortsAgentTools';
+import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from './publishAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
 import {
   GOOGLE_FLOW_IMAGE_TOOL,
@@ -59,7 +60,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'listShortsJobs',
   'getCanvasWorkflow',
   GOOGLE_FLOW_STATUS_TOOL,
-  'getSpeechGenerationOptions'
+  'getSpeechGenerationOptions',
+  LIST_PUBLISH_ACCOUNTS_TOOL
 ]);
 
 export function toolsForAgentInteractionMode<T extends { readonly name: string }>(
@@ -70,7 +72,7 @@ export function toolsForAgentInteractionMode<T extends { readonly name: string }
 
 export function isAgentProposalTool(name: string): boolean {
   // These read-only tools query external provider account data.
-  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions';
+  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions' && name !== LIST_PUBLISH_ACCOUNTS_TOOL;
 }
 
 /**
@@ -188,7 +190,8 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
+    ...createPublishAgentTools(() => instance.publishing)];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

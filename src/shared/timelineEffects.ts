@@ -1,3 +1,4 @@
+import { DEFAULT_CHROMA_KEY_STRENGTH, isChromaKey } from './chromaKey';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
 import type { ClipEffects } from './timelineTypes';
@@ -19,7 +20,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'easing' || key === 'motionIn' || key === 'motionInMs' || key === 'motionOut' || key === 'motionOutMs' || key === 'motionPreset' ||
       key === 'brightness' ||
       key === 'contrast' ||
-      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'denoise'
+      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'denoise' || key === 'chromaKey' || key === 'chromaKeyStrength'
   );
 }
 
@@ -51,6 +52,8 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     (effects.hue === undefined || isBounded(effects.hue, CLIP_EFFECT_RANGES.hue.min, CLIP_EFFECT_RANGES.hue.max)) &&
     (effects.blur === undefined || isBounded(effects.blur, CLIP_EFFECT_RANGES.blur.min, CLIP_EFFECT_RANGES.blur.max)) &&
     (effects.denoise === undefined || isBounded(effects.denoise, CLIP_EFFECT_RANGES.denoise.min, CLIP_EFFECT_RANGES.denoise.max)) &&
+    (effects.chromaKey === undefined || isChromaKey(effects.chromaKey)) &&
+    (effects.chromaKeyStrength === undefined || isBounded(effects.chromaKeyStrength, CLIP_EFFECT_RANGES.chromaKeyStrength.min, CLIP_EFFECT_RANGES.chromaKeyStrength.max)) &&
     (effects.saturation === undefined ||
       isBounded(effects.saturation, CLIP_EFFECT_RANGES.saturation.min, CLIP_EFFECT_RANGES.saturation.max))
   );
@@ -86,6 +89,8 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.hue ?? 0) === (right.hue ?? 0) &&
     (left.blur ?? 0) === (right.blur ?? 0) &&
     (left.denoise ?? 0) === (right.denoise ?? 0) &&
+    (left.chromaKey ?? 'none') === (right.chromaKey ?? 'none') &&
+    (left.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) === (right.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) &&
     (left.saturation ?? 1) === (right.saturation ?? 1)
   );
 }

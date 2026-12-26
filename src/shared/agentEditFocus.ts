@@ -76,8 +76,8 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'title.add', id: 'new-title-id', atMs: 0, text: 'Opening title' }]
   },
   colour: {
-    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur'],
-    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral.`,
+    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'chromaKey', 'chromaKeyStrength'],
+    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral. chromaKey is none, green or blue and makes a studio screen transparent.`,
     example: [{ action: 'clip.look', clipId: 'existing-clip-id', preset: 'vivid', amount: 0.6 }]
   }
 };

@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 
 import { fitClipToFrame, type ClipFitMode } from '../../../shared/clipFraming';
 import { AUDIO_TRACK_MIX_RANGES, CLIP_EFFECT_RANGES, CLIP_SCALE_CONTROL_MAX, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
+import { DEFAULT_CHROMA_KEY_STRENGTH, type ChromaKey } from '../../../shared/chromaKey';
 import type { TransitionType } from '../../../shared/timelineTypes';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
@@ -201,7 +202,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           </div>
           <div hidden={section !== 'video'}>
 
-          <PropertyGroup title="Colour" onReset={() => editor.updateSelectedClipEffects({ brightness: 0, contrast: 1, saturation: 1 })}>
+          <PropertyGroup title="Colour" onReset={() => editor.updateSelectedClipEffects({ brightness: 0, contrast: 1, saturation: 1, ...((effects.chromaKey ?? 'none') === 'none' ? {} : { chromaKey: 'none' as const }) })}>
             <PropertyRow label="Brightness">
               <input
                 className="property-slider"
@@ -241,6 +242,22 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
               />
               <span className="property-value-chip">{(effects.saturation ?? 1).toFixed(2)}</span>
             </PropertyRow>
+            <PropertyRow label="Screen">
+              <select className="property-text-input" aria-label="Remove a studio screen" value={effects.chromaKey ?? 'none'}
+                onChange={(event) => editor.updateSelectedClipEffects({ chromaKey: event.currentTarget.value as ChromaKey })}>
+                <option value="none">Keep</option>
+                <option value="green">Remove green</option>
+                <option value="blue">Remove blue</option>
+              </select>
+            </PropertyRow>
+            {(effects.chromaKey ?? 'none') !== 'none' && (
+              <PropertyRow label="Strength">
+                <input className="property-slider" type="range" aria-label="Screen removal strength" min={0} max={100}
+                  value={Math.round((effects.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) * 100)}
+                  onChange={(event) => editor.updateSelectedClipEffects({ chromaKeyStrength: Number(event.currentTarget.value) / 100 })} />
+                <span className="property-value-chip">{Math.round((effects.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) * 100)}%</span>
+              </PropertyRow>
+            )}
           </PropertyGroup>
 
           <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>

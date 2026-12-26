@@ -32,4 +32,19 @@ export type PublishVideo = {
   readonly madeForKids: boolean;
 };
 
+export type PublishStats = {
+  readonly platform: PublishPlatform;
+  readonly id: string;
+  readonly visibility?: string;
+  readonly publishedAt?: string;
+  readonly views?: number;
+  readonly likes?: number;
+  readonly comments?: number;
+  readonly reach?: number;
+  readonly saves?: number;
+  readonly shares?: number;
+  readonly averageWatchMs?: number;
+  readonly note?: string;
+};
+
 export type PublishReceipt = { readonly id: string; readonly kind: 'uploaded' | 'draft' | 'published' };

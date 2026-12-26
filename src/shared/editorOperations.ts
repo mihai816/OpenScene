@@ -17,6 +17,7 @@ import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
 import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument, type TransitionType } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
 import { rampClip } from './clipRetime';
+import { DEFAULT_PROGRESS_BAR, parseProgressBar, PROGRESS_BAR_HEIGHT } from './progressBar';
 import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, SHAKE_RANGES, shakeClip, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
@@ -30,7 +31,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.apply': ['id'], 'canvas.refreshSources': [],
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
-  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
+  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'timeline.progressBar': ['color', 'heightPx', 'edge'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
@@ -290,6 +291,13 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
               { atMs, endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), zoom, rampMs: number(op.rampMs, 0, 'rampMs'), point: picturePoint(op) })); break;
           }
+          case 'timeline.progressBar': {
+            const { progressBar: _bar, ...rest } = next;
+            if (op.color === null) { changed = rest; break; }
+            const progressBar = parseProgressBar({ color: op.color ?? DEFAULT_PROGRESS_BAR.color, heightPx: op.heightPx ?? DEFAULT_PROGRESS_BAR.heightPx, edge: op.edge ?? DEFAULT_PROGRESS_BAR.edge });
+            if (!progressBar) throw new Error(`Give color as #rrggbb, heightPx as a whole number from ${PROGRESS_BAR_HEIGHT.min} to ${PROGRESS_BAR_HEIGHT.max}, and edge top or bottom. color null removes the bar.`);
+            changed = { ...rest, progressBar }; break;
+          }
           case 'clip.ramp': {
             const { clip, track } = findClip();
             if (assets.find(asset => asset.id === clip.assetId)?.kind === 'image') throw new Error('A still has no speed to change.');
@@ -396,6 +404,7 @@ export function editingCapabilities() {
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
       speed: 'clip.effects speed retimes a whole clip. clip.ramp changes part of one: from atMs to endMs it plays at speed times its present rate, easing over rampMs (default 200, 0 for a hard change) at each side. 0.4-0.6 dwells on a moment, 2-3 skips dull footage. The clip becomes several clips named from id, and later clips on its track move to stay in place; other tracks and titles keep their times, so ramp before adding captions or cues. Its own sound is retimed too, so avoid speech or set volume 0. freezeProjectFrame holds one frame.',
+      overlays: 'A clip on a higher video track lies over the ones below it; the first video track is on top. Pictures with transparency (PNG, WebP) work as stickers: size and place them with clip.effects scale, positionX, positionY. clip.effects chromaKey (green, blue or none) makes a studio screen transparent, with chromaKeyStrength 0-1 (default 0.5): raise it if the screen still shows, lower it if the subject thins out. Bright yellow or cyan clothing suffers. timeline.progressBar draws a line that fills as the video plays: color #rrggbb, heightPx 2-80, edge top or bottom; color null removes it.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
@@ -403,7 +412,7 @@ export function editingCapabilities() {
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off. Ducking, denoise and loudness are heard in the exported video, not in the editor preview.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
-    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
+    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,
     clipEffectRanges: Object.fromEntries(Object.entries(CLIP_EFFECT_RANGES).filter(([name]) => name !== 'volumeDb')),
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, captionAnimations: CAPTION_ANIMATIONS, defaultShadow: DEFAULT_TITLE_SHADOW,

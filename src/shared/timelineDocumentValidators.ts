@@ -1,3 +1,4 @@
+import { parseProgressBar } from './progressBar';
 import { parseOutputFrame } from './outputFrame';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { parseVideoCanvasGraph } from './videoCanvasGraph';
@@ -92,7 +93,7 @@ function parseDocument(
 ): TimelineDocument | null {
   const allowedKeys =
     schemaVersion === TIMELINE_SCHEMA_VERSION
-      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output', 'loudnessLufs']
+      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output', 'loudnessLufs', 'progressBar']
       : ['schemaVersion', 'tracks'];
   if (!isPlainRecord(value) || !hasAllowedKeys(value, allowedKeys) || value.schemaVersion !== schemaVersion) return null;
   const rawTracks = value.tracks;
@@ -124,6 +125,8 @@ function parseDocument(
   if (canvas?.blocks.some(block => clipIds.has(block.id))) return null;
   const output = value.output === undefined ? undefined : parseOutputFrame(value.output);
   if (output === null) return null;
+  const progressBar = value.progressBar === undefined ? undefined : parseProgressBar(value.progressBar);
+  if (progressBar === null) return null;
   const { loudnessLufs } = value;
   if (loudnessLufs !== undefined && (typeof loudnessLufs !== 'number' || !(loudnessLufs >= LOUDNESS_RANGE.min && loudnessLufs <= LOUDNESS_RANGE.max))) return null;
   // The key is left off when there is nothing in it, so a document that had no
@@ -135,7 +138,8 @@ function parseDocument(
     ...(titles.length === 0 ? {} : { titles }),
     ...(canvas === undefined ? {} : { canvas }),
     ...(output === undefined ? {} : { output }),
-    ...(loudnessLufs === undefined ? {} : { loudnessLufs })
+    ...(loudnessLufs === undefined ? {} : { loudnessLufs }),
+    ...(progressBar === undefined ? {} : { progressBar })
   };
 }
 

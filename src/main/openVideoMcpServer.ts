@@ -53,6 +53,8 @@ import { levelsDb, readSoundEnergy } from './audioAnalysis';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
+import type { AgentPublishing } from './publishAgentTools';
+import { CHROMA_KEYS, isChromaKey } from '../shared/chromaKey';
 import { captureFrame, type FrozenFrame } from './freezeFrame';
 import { freezeClip } from '../shared/clipRetime';
 import { EditPerception, perceptionFailure } from './editPerception';
@@ -303,6 +305,9 @@ export class OpenVideoMcpServer {
     this.watchFrameExtractor = watchFrameExtractor ?? defaultWatchFrameExtractor;
   }
 
+  /** Used by the in-app chat tools only; see `publishAgentTools`. */
+  public publishing: AgentPublishing | undefined;
+
   public setTranscriptionService(service: TranscriptionService): void {
     this.transcriptionService = service;
   }
@@ -359,6 +364,7 @@ export class OpenVideoMcpServer {
           // Output pixels, from the top left, that social apps leave uncovered. Vertical frames only.
           ...(safeArea === null ? {} : { safeArea }),
           ...(project.timeline.loudnessLufs === undefined ? {} : { loudnessLufs: project.timeline.loudnessLufs }),
+          ...(project.timeline.progressBar === undefined ? {} : { progressBar: project.timeline.progressBar }),
           timeline: {
             tracks: project.timeline.tracks.map((track) => ({
               id: track.id,
@@ -757,6 +763,10 @@ export class OpenVideoMcpServer {
       }
       if (property === 'motionPreset') {
         if (!isClipContinuousMotion(value)) return { success: false, error: `motionPreset must be one of ${CLIP_CONTINUOUS_MOTIONS.join(', ')}.` };
+        continue;
+      }
+      if (property === 'chromaKey') {
+        if (!isChromaKey(value)) return { success: false, error: `chromaKey must be one of ${CHROMA_KEYS.join(', ')}.` };
         continue;
       }
       const range = CLIP_EFFECT_RANGES[property];

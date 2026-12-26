@@ -1,5 +1,6 @@
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
+import { chromaKeyFfmpegFilters } from './chromaKey';
 import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
@@ -271,6 +272,7 @@ function videoFilter(
     ]),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
     'format=rgba',
+    ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
     `rotate=${rotation}:fillcolor=black@0`,
@@ -767,6 +769,21 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       });
       currentVideoLabel = next;
     });
+  }
+
+  const { progressBar } = input.timeline;
+  if (progressBar !== undefined && input.soundOnly === undefined) {
+    const y = progressBar.edge === 'top' ? 0 : input.height - progressBar.heightPx, color = progressBar.color.replace('#', '0x');
+    if (frameAtMs !== undefined) {
+      const filled = Math.round(input.width * frameAtMs / durationMs);
+      if (filled > 0) filters.push(`[${currentVideoLabel}]drawbox=x=0:y=${y}:w=${filled}:h=${progressBar.heightPx}:color=${color}:t=fill[progress]`);
+      if (filled > 0) currentVideoLabel = 'progress';
+    } else {
+      // A bar as wide as the frame that slides in, since a box cannot grow over time.
+      filters.push(`color=c=${color}:s=${input.width}x${progressBar.heightPx}:r=${input.frameRate}:d=${seconds(durationMs)}[progress-bar]`,
+        `[${currentVideoLabel}][progress-bar]overlay=x='-W+W*t/${seconds(durationMs)}':y=${y}:eof_action=pass[progress]`);
+      currentVideoLabel = 'progress';
+    }
   }
 
   if (frameAtMs !== undefined) {
