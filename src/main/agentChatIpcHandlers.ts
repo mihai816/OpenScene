@@ -5,6 +5,7 @@ import { IPC_CHANNELS } from '../shared/ipc';
 import { fail, ok } from './ipcResponses';
 import type { AgentChatHistoryStore } from './agentChatHistoryStore';
 import type { AgentChatSessionManager } from './agentChatSession';
+import type { AgentTaskPlanner } from './agentTaskPlanner';
 
 export function registerAgentChatIpcHandlers(
   ipcMain: IpcMain,
@@ -12,6 +13,7 @@ export function registerAgentChatIpcHandlers(
   history: AgentChatHistoryStore | null = null,
   options: {
     readonly cancelChannel?: string;
+    readonly planner?: Pick<AgentTaskPlanner, 'plan' | 'cancel'>;
     readonly isTrustedSender?: (event: IpcMainInvokeEvent) => boolean;
   } = {}
 ): void {
@@ -45,6 +47,23 @@ export function registerAgentChatIpcHandlers(
       return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to send agent chat message');
     }
   });
+
+  if (options.planner) {
+    const { planner } = options;
+    ipcMain.handle(IPC_CHANNELS.agentChatPlan, async (event, request) => {
+      if (!options.isTrustedSender?.(event)) return fail('INVALID_INPUT', 'Untrusted planning sender');
+      try {
+        return ok(await planner.plan(request));
+      } catch (error) {
+        return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'The steps could not be planned.');
+      }
+    });
+    ipcMain.handle(IPC_CHANNELS.agentChatPlanCancel, async (event, request) => {
+      if (!options.isTrustedSender?.(event)) return fail('INVALID_INPUT', 'Untrusted planning sender');
+      planner.cancel(String(request?.conversationId ?? ''));
+      return ok(true);
+    });
+  }
 
   ipcMain.handle(IPC_CHANNELS.agentChatApprove, async (_event, request) => {
     if (options.isTrustedSender && !options.isTrustedSender(_event)) return fail('INVALID_INPUT', 'Untrusted approval sender');

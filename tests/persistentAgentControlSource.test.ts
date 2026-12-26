@@ -56,7 +56,7 @@ describe('persistent agent control surface', () => {
     expect(panel).not.toContain('agent-chat-panel__header');
     expect(panel).not.toContain('resetConversation');
     expect(panel).not.toContain('Active selection');
-    expect(context).toContain('activeProject: activeProject ?? undefined');
+    expect(context).toContain('activeProject: activeProject === null ? undefined : planTurn ? { ...activeProject, projectId: planTurn.projectId } : activeProject,');
   });
 
   it('locks only the non-chat workspace while an agent turn is in flight', async () => {

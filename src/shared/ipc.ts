@@ -72,6 +72,8 @@ export const IPC_CHANNELS = {
   agentExtensions: 'agent:extensions',
   agentChatProgress: 'agent-chat:progress',
   agentChatSend: 'agent-chat:send',
+  agentChatPlan: 'agent-chat:plan',
+  agentChatPlanCancel: 'agent-chat:plan-cancel',
   localChatRuntime: 'agent-chat:local-cli',
   localChatModels: 'agent-chat:local-cli-models',
   agentChatCancel: 'agent-chat:cancel',

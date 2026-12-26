@@ -12,7 +12,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Precise clip manipulation](timeline-snapping.md): snapping, trims and manual checks.
 - [Framing mixed sources](clip-framing.md): output shape, Fit frame and Fill frame.
 - [In-app guide](in-app-guide.md): the overlay that teaches the editor, and the advice it gives.
-- [Agent focus and skills](agent-focus-and-skills.md): limiting the agent to one aspect, and writing skills.
+- [Agent focus and skills](agent-focus-and-skills.md): limiting the agent to one aspect, working step by step, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.

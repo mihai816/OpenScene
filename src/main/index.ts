@@ -77,6 +77,7 @@ import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
 import { registerLocalChatRuntimeSetup } from './localChatRuntimeSetup';
 import { createAgentChatModel } from './agentChatModel';
 import { AgentChatSessionManager } from './agentChatSession';
+import { AgentTaskPlanner } from './agentTaskPlanner';
 import { localProcesses } from './localProcesses';
 import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from './agentChatTools';
 import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
@@ -770,6 +771,7 @@ async function installIpcHandlers(): Promise<void> {
     && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame);
   registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore), {
     cancelChannel: IPC_CHANNELS.agentChatCancel,
+    planner: new AgentTaskPlanner(projectStore, createAgentChatModel([], credentialStore, chatGptOAuthService)),
     isTrustedSender: event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
       && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame
   });
