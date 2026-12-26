@@ -2,7 +2,7 @@ import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
-import { effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle } from './clipEffectControls';
+import { clipMaskPreview, effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle } from './clipEffectControls';
 import { buildTimelineView } from './editorTimelineView';
 import {
   programMonitorPreviewLoadState,
@@ -133,13 +133,16 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
   const mediaVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
-  const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => ({
+  const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => {
+    const geometry = titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width };
+    return {
     opacity: effects.opacity,
-    ...(effects.panel ? panelPictureStyle(effects.panel) : { transform: effectCssTransform(effects, titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width }) }),
+    ...(effects.panel ? panelPictureStyle(effects.panel) : { transform: effectCssTransform(effects, geometry), clipPath: clipMaskPreview(effects, geometry)?.clipPath }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
     filter: effectCssFilter(effects)
-  });
+    };
+  };
   const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
   const dissolve = previewState?.dissolve ?? null;
   const shownLayers = [primaryVisualLayer, dissolve?.from, dissolve?.to, ...(previewState?.otherVisualLayers ?? [])];

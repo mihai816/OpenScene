@@ -52,6 +52,20 @@ With tracking on, choose **Follow subject**, then click a person or thing in the
 - A clip that already has the shape of the frame has no room to move. With On, the button then moves in to 1.3×; the agent sets `zoom`.
 - One shot at a time, up to 5 minutes. A cut inside the clip usually loses the subject.
 
+### Cutting a clip to a shape
+
+Under **Video → Shape**, a clip can be cut to a circle or a rounded square, for example a round face camera. **Across** and **Down** choose what is inside, **Size** how much of the picture's short side it takes, and four buttons place it in a corner at 32% of the frame's width. On vertical video the corners stay clear of the buttons social apps draw. Put the clip on a video track above the footage it should cover.
+
+```json
+{ "action": "clip.mask", "clipId": "face", "shape": "circle", "focusX": 0.6, "focusY": 0.2, "size": 0.4, "corner": "bottomRight", "width": 0.32 }
+```
+
+- The shape is measured in the source picture and does not move with a person. Position, scale and rotation then belong to the middle of the shape.
+- `shape: "none"` brings back the whole picture where it was. A clip in a stacked row cannot be cut, and `clip.fit`, `clip.punch` and subject tracking refuse a cut clip.
+- There is no border or shadow around the shape.
+- The cut is made for every frame of the export. A small face camera adds little; a circle as tall as a 1080p picture adds about 1.5 seconds per second of video.
+- OpenScene versions before this one cannot open a project that contains a shape.
+
 ### Punching in
 
 `clip.punch` moves closer to a point from `atMs` to `endMs`, then returns to the framing it left. `zoom` is 1.02 to 4. `rampMs` 0 jumps like a cut to a closer shot; 150 to 400 pushes in. Without a point it zooms on what is already in the middle. It writes ordinary scale and position keyframes, so it can be edited by hand.

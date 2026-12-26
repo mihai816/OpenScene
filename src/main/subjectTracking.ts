@@ -39,6 +39,7 @@ const AUTO_LIMITS = {
 export function checkSubjectRequest(clip: PersistedTimelineClip, asset: MediaAsset | undefined, frame: OutputFrame, { atMs, point, size = SUBJECT_SIZE.default, zoom = 1 }: SubjectRequest): { readonly x: boolean; readonly y: boolean } {
     if (asset?.kind !== 'video') throw new SubjectTrackingError('Choose a video clip. A still picture has nothing to follow.');
   if (clip.effects.panel) throw new SubjectTrackingError('This clip fills a panel row, which crops it already. Use clip.panel to reframe it.');
+  if (clip.effects.mask) throw new SubjectTrackingError('This clip is cut to a shape. Follow the subject before cutting it, or bring back the whole picture first.');
   if (fitScale(asset.metadata, frame, 'cover') === null) throw new SubjectTrackingError('The source size is unknown. Open the project in the editor to read it.');
   if (atMs < clip.timelineStartMs || atMs >= clipTimelineEndMs(clip)) throw new SubjectTrackingError(`Choose a moment inside the clip, ${Math.round(clip.timelineStartMs)} to ${Math.round(clipTimelineEndMs(clip))} ms.`);
   if (![point.x, point.y].every((value) => value >= 0 && value <= 1)) throw new SubjectTrackingError('pointX and pointY run from 0 (left, top) to 1 (right, bottom) of the picture.');
@@ -128,7 +129,7 @@ export async function followSubjectInProject(project: LocalProjectSnapshot, proj
   // Refuse a bad request before decoding anything.
   const auto = mode === 'auto', still = (reason: StillReason) => ({ clip, asset, followed: { path: [], still: { reason, point: request.point }, lost: [] } });
   const room = hasRoomToFollow(asset.metadata, frame, request.zoom);
-  if (auto && !room.x && !room.y && fitScale(asset.metadata, frame, 'cover') !== null && !clip.effects.panel) return still('no-room');
+  if (auto && !room.x && !room.y && fitScale(asset.metadata, frame, 'cover') !== null && !clip.effects.panel && !clip.effects.mask) return still('no-room');
   checkSubjectRequest(clip, asset, frame, request);
   const shown = cropShare(asset, frame, request.zoom), short = Math.min(asset.metadata!.width!, asset.metadata!.height!) * (request.size ?? 0);
   if (auto && ((room.x && short > AUTO_LIMITS.fill * shown.x * asset.metadata!.width!) || (room.y && short > AUTO_LIMITS.fill * shown.y * asset.metadata!.height!))) return still('too-close');

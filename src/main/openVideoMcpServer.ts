@@ -800,6 +800,7 @@ export class OpenVideoMcpServer {
         if (!isChromaKey(value)) return { success: false, error: `chromaKey must be one of ${CHROMA_KEYS.join(', ')}.` };
         continue;
       }
+      if (property === 'mask') return { success: false, error: 'Use createProjectEdit with a clip.mask operation to cut a clip to a shape.' };
       if (property === 'panel') return { success: false, error: 'Use createProjectEdit with a clip.panel operation to change a panel row.' };
       const range = CLIP_EFFECT_RANGES[property];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {

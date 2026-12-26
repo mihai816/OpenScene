@@ -22,6 +22,7 @@ import {
   effectUnitToPercent,
   effectVolumeToDb
 } from './clipEffectControls';
+import { ClipMaskControls } from './ClipMaskControls';
 import { SubjectTrackingControls } from './SubjectTrackingControls';
 import { useExportFrame } from './exportFramePreference';
 import type { InspectorTabId } from './TimelineEditor';
@@ -115,7 +116,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
   const scalePercent = effectUnitToPercent(effects.scale);
   const volumeDb = effectVolumeToDb(effects.volume);
   const frame = useExportFrame(editor.project);
-  const fitTo = (mode: ClipFitMode) => clip === null || frame === null ? null : fitClipToFrame(clip.asset ?? undefined, frame, mode);
+  const fitTo = (mode: ClipFitMode) => clip === null || frame === null || effects.mask ? null : fitClipToFrame(clip.asset ?? undefined, frame, mode);
   const fits = { contain: fitTo('contain'), cover: fitTo('cover') };
   const canCut = clip !== null && editor.playheadMs > clip.clip.timelineStartMs && editor.playheadMs < clipTimelineEndMs(clip.clip);
   const projectTimelineDurationMs = editor.project === null ? 0 : timelineDurationMs(editor.project.timeline);
@@ -263,6 +264,8 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           </PropertyGroup>
 
           <ClipPanelControls panel={effects.panel} onChange={panel => editor.updateSelectedClipEffects({ panel })} />
+
+          {effects.panel === undefined && <ClipMaskControls effects={effects} source={clip?.asset?.metadata ?? undefined} frame={frame} onChange={editor.updateSelectedClipEffects} />}
 
           {effects.panel === undefined && <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
             <div className="inspector-action-grid" role="toolbar" aria-label="Fit clip to the output frame">

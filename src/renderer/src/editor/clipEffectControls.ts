@@ -1,4 +1,5 @@
 import { chromaKeySvg } from '../../../shared/chromaKey';
+import { clipMaskCss, clipMaskOffset, clipMaskRect } from '../../../shared/clipMask';
 import { CLIP_EFFECT_RANGES } from '../../../shared/timelineTypes';
 import { fitScale, type SourceSize } from '../../../shared/clipFraming';
 import type { OutputFrame } from '../../../shared/outputFrame';
@@ -54,7 +55,19 @@ export function effectCssTransform(effects: ClipEffects, geometry?: PreviewGeome
   const contained = geometry === undefined ? null : fitScale(geometry.source, geometry.output, 'contain');
   const scale = contained === null ? effects.scale : effects.scale / contained;
   const pixel = geometry !== undefined && geometry.paneWidth > 0 ? geometry.paneWidth / geometry.output.width : 1;
-  return `translate(${effects.positionX * pixel}px, ${effects.positionY * pixel}px) scale(${scale}) rotate(${effects.rotation}deg)`;
+  const middle = clipMaskPreview(effects, geometry)?.offset;
+  return `translate(${effects.positionX * pixel}px, ${effects.positionY * pixel}px) scale(${scale}) rotate(${effects.rotation}deg)${middle ? ` translate(${-middle.x}px, ${-middle.y}px)` : ''}`;
+}
+
+/** A clip's shape in the pane, where the picture sits contained and centred before it is transformed. */
+export function clipMaskPreview(effects: ClipEffects, geometry?: PreviewGeometry): { readonly clipPath: string; readonly offset: { readonly x: number; readonly y: number } } | null {
+  const width = geometry?.source?.width, height = geometry?.source?.height;
+  const contained = geometry === undefined ? null : fitScale(geometry.source, geometry.output, 'contain');
+  if (effects.mask === undefined || effects.panel || geometry === undefined || contained === null || !width || !height || geometry.paneWidth <= 0) return null;
+  const pixel = contained * geometry.paneWidth / geometry.output.width, source = { width, height };
+  const pane = { width: geometry.paneWidth, height: geometry.paneWidth * geometry.output.height / geometry.output.width };
+  const middle = clipMaskOffset(effects.mask, source), offset = { x: middle.x * pixel, y: middle.y * pixel };
+  return { offset, clipPath: clipMaskCss(effects.mask.shape, clipMaskRect(effects.mask, source).side * pixel, { x: pane.width / 2 + offset.x, y: pane.height / 2 + offset.y }, pane) };
 }
 
 /** The row's place in the frame. Percentages of the export frame, so the pane can be any size; the half pixel closes the seam a fractional edge leaves. */

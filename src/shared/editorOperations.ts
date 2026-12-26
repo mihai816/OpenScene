@@ -1,3 +1,4 @@
+import { CLIP_MASK_SIZE, clipMaskOffset, DEFAULT_CLIP_MASK, MASK_CORNERS, MASK_WIDTH, maskInCorner, parseClipMask, type MaskCorner } from './clipMask';
 import { RESTYLE_CAPTION_FIELDS, restyleCaptions, type RestyleCaptionsInput } from './captionWords';
 import { insertTimelineGap } from './timelineInsertGap';
 import { parseTimelineDocument } from './timelineDocumentValidators';
@@ -34,7 +35,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
   'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'timeline.progressBar': ['color', 'heightPx', 'edge'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
-  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.look': ['clipId', 'preset', 'amount'],
+  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.mask': ['clipId', 'shape', 'focusX', 'focusY', 'size', 'corner', 'width'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
@@ -52,6 +53,7 @@ export const EDITOR_OPERATION_EXAMPLES: Partial<Record<keyof typeof EDITOR_OPERA
   'output.set': { action: 'output.set', shape: 'portrait' },
   'clip.panel': { action: 'clip.panel', clipId: 'existing-clip-id', row: 2, rows: 3, focusX: 0.4 },
   'panel.reframe': { action: 'panel.reframe', row: 2, moveX: -0.1 },
+  'clip.mask': { action: 'clip.mask', clipId: 'existing-clip-id', shape: 'circle', focusX: 0.5, focusY: 0.3, corner: 'bottomRight' },
   'clip.reorder': { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id', 'second-clip-id'] },
   'clip.split': { action: 'clip.split', clipId: 'existing-clip-id', id: 'new-right-clip-id', atMs: 5000 },
   'clip.delete': { action: 'clip.delete', clipId: 'existing-clip-id' },
@@ -96,6 +98,7 @@ function number(value: unknown, fallback?: number, field?: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return badField('A finite numeric value is required.', field, 'finite number');
   return value;
 }
+const MASK_STAYS = 'This clip is cut to a shape. Use clip.mask with corner, width, focusX, focusY or size to place it.';
 const PANEL_STAYS = 'This clip fills a panel row, and moving it would cover the rows next to it. Use clip.panel with focusX, focusY or zoom to reframe it.';
 /** A place in the source picture, or null when neither side was given. */
 function picturePoint(value: Record<string, unknown>): PicturePoint | null {
@@ -258,6 +261,27 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');
             changed = updateClipEffects(next, { clipId: clip.id, effects: { panel } }); break;
           }
+          case 'clip.mask': {
+            const { clip, track } = findClip(), source = assets.find(asset => asset.id === clip.assetId)?.metadata;
+            if (track.kind !== 'video') badField('Only a picture clip can be cut to a shape.', 'clipId', 'clip on a video track');
+            if (clip.effects.panel) badField(PANEL_STAYS, 'clipId', 'clip that is not in a panel');
+            if (!source?.width || !source.height) throw new Error('The source size is unknown, so it cannot be cut to a shape. Open the project in the editor to read it.');
+            const size = { width: source.width, height: source.height };
+            const mask = op.shape === 'none' ? undefined : parseClipMask({ ...DEFAULT_CLIP_MASK, ...clip.effects.mask, ...Object.fromEntries(['shape', 'focusX', 'focusY', 'size'].filter(key => op[key] !== undefined).map(key => [key, op[key]])) });
+            if (mask === null) badField(`Use shape circle, rounded or none, focusX and focusY from 0 to 1, and size from ${CLIP_MASK_SIZE.min} to ${CLIP_MASK_SIZE.max}.`, 'shape', 'circle, rounded or none');
+            if (mask && (op.corner !== undefined || op.width !== undefined)) {
+              const width = number(op.width, MASK_WIDTH.default, 'width'), corner = op.corner ?? 'bottomRight';
+              if (!(MASK_CORNERS as readonly unknown[]).includes(corner)) badField(`Use corner ${MASK_CORNERS.join(', ')}.`, 'corner', 'corner of the frame');
+              if (width < MASK_WIDTH.min || width > MASK_WIDTH.max) badField(`width runs from ${MASK_WIDTH.min} to ${MASK_WIDTH.max} of the frame.`, 'width', 'number from 0.1 to 1');
+              const placed = maskInCorner(mask, size, outputFrameFor({ timeline: next, assets }), corner as MaskCorner, width);
+              if (placed.scale > CLIP_EFFECT_RANGES.scale.max) throw new Error('That part of the picture is too small to show so large. Use a larger size or a smaller width.');
+              changed = replaceClip(next, withoutFramingKeyframes(clip));
+              changed = updateClipEffects(changed, { clipId: clip.id, effects: { mask, ...placed } }); break;
+            }
+            // The shape brings its own middle, so the picture is moved to stay where it was.
+            const before = clipMaskOffset(clip.effects.mask, size), after = clipMaskOffset(mask, size);
+            changed = updateClipEffects(next, { clipId: clip.id, effects: { mask, positionX: Math.round(clip.effects.positionX + (after.x - before.x) * clip.effects.scale), positionY: Math.round(clip.effects.positionY + (after.y - before.y) * clip.effects.scale) } }); break;
+          }
           case 'panel.reframe': {
             const row = number(op.row, undefined, 'row'), moveX = number(op.moveX, 0, 'moveX'), moveY = number(op.moveY, 0, 'moveY');
             const clips = next.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips).filter(clip => clip.effects.panel?.row === row);
@@ -311,7 +335,8 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           case 'clip.fit': {
             if (!CLIP_FIT_MODES.includes(op.mode as ClipFitMode)) throw new Error('Choose contain (whole picture) or cover (fill the frame).');
             if (op.clipId !== undefined && findClip().clip.effects.panel) badField('This clip fills a panel row, which already crops it to fit. Use clip.panel with focusX, focusY or zoom to reframe it.', 'clipId', 'clip that is not in a panel');
-            const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips.filter(clip => !clip.effects.panel) : []) : [findClip().clip];
+            const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips.filter(clip => !clip.effects.panel && !clip.effects.mask) : []) : [findClip().clip];
+            if (op.clipId !== undefined && clips[0]?.effects.mask) badField(MASK_STAYS, 'clipId', 'clip that is not cut to a shape');
             if (!clips.length) throw new Error('Add a video clip before fitting.');
             const frame = outputFrameFor({ timeline: next, assets }), point = picturePoint(op);
             if (op.path !== undefined) {
@@ -331,6 +356,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             const { clip, track } = findClip();
             if (track.kind !== 'video') throw new Error('Choose a video clip to punch in on.');
             if (clip.effects.panel) badField(PANEL_STAYS, 'clipId', 'clip that is not in a panel');
+            if (clip.effects.mask) badField(MASK_STAYS, 'clipId', 'clip that is not cut to a shape');
             const atMs = number(op.atMs, undefined, 'atMs'), zoom = number(op.zoom, 1.2, 'zoom');
             if (zoom < PUNCH_ZOOM.min || zoom > PUNCH_ZOOM.max) return badField(`zoom runs from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}.`, 'zoom', `number from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}`);
             changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
@@ -460,6 +486,7 @@ export function editingCapabilities() {
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement, fontFamily. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off.',
+      masks: 'clip.mask cuts a clip to a circle or rounded square around focusX, focusY of its own picture, such as a face; size (0.1-1) is how much of the short side it takes. corner (topLeft, topRight, bottomLeft, bottomRight) and width (share of the frame, default 0.32) then place it, clear of app buttons. For a face camera, put that clip on a video track above the footage it covers. shape none brings back the whole picture.',
       panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,

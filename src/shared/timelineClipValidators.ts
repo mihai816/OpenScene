@@ -1,3 +1,4 @@
+import { parseClipMask, type ClipMask } from './clipMask';
 import { isChromaKey, type ChromaKey } from './chromaKey';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
@@ -19,7 +20,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel', 'mask'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -54,6 +55,7 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     motionOut?: ClipMotionPreset;
     motionPreset?: ClipContinuousMotion;
     panel?: ClipPanel;
+    mask?: ClipMask;
   } = {};
   for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
@@ -86,6 +88,11 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     const panel = parseClipPanel(value.panel);
     if (panel === null) return null;
     optionalEffects.panel = panel;
+  }
+  if (value.mask !== undefined) {
+    const mask = parseClipMask(value.mask);
+    if (mask === null) return null;
+    optionalEffects.mask = mask;
   }
   if (opacity === null || scale === null || positionX === null || positionY === null || rotation === null || volume === null) {
     return null;

@@ -1,3 +1,4 @@
+import { clipMaskAlphaFilter, clipMaskCropFilter } from './clipMask';
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
 import { chromaKeyFfmpegFilters } from './chromaKey';
@@ -251,7 +252,7 @@ function videoFilter(
   const rotation = animatedRotation === null
     ? Number((clip.effects.rotation * Math.PI / 180).toFixed(8))
     : `'(${animatedRotation})*PI/180'`;
-  const panel = clip.effects.panel;
+  const panel = clip.effects.panel, mask = panel ? undefined : clip.effects.mask;
   const staticScaleFilter = motion.scaleExpr || panel
     ? null
     : `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`;
@@ -273,11 +274,15 @@ function videoFilter(
       `tpad=start_mode=clone:start_duration=${seconds(reach.leadMs - reach.leadFootageMs)}:stop_mode=clone:stop_duration=${seconds(reach.tailMs - reach.tailFootageMs + 250)}`,
       `setpts=PTS+${offset}/TB`
     ]),
+    // Cut before scaling, so only the pixels that show are worked on.
+    ...(mask ? [clipMaskCropFilter(mask)] : []),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
     ...(panel ? clipPanelFilters(panel, frame) : ['format=rgba']),
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
+    // After any blur, which would otherwise soften the edge of the shape.
+    ...(mask ? [clipMaskAlphaFilter(mask)] : []),
     ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity

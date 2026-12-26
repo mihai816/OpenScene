@@ -105,6 +105,8 @@ export type ClipEffects = {
   readonly blur?: number;
   /** Fills one row of a stacked layout. Absent is the ordinary full-frame picture. */
   readonly panel?: import('./clipPanel').ClipPanel | undefined;
+  /** Cuts the picture to a shape. Absent is the whole picture; a panel ignores it. */
+  readonly mask?: import('./clipMask').ClipMask | undefined;
   /** How hard to clean steady background noise out of the clip's sound. */
   readonly denoise?: number;
   /** Makes a green or blue screen transparent; absent/'none' is neutral. Strength is how much of it goes. */
