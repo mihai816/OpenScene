@@ -34,6 +34,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [OpenScene-owned editor surface](adr/0002-openscene-owned-editor-surface.md) and [OpenCut retirement note](opencut-integration.md): workbench ownership and superseded [ADR 0001](adr/0001-opencut-presentation-boundary.md).
 - [FFmpeg integration](ffmpeg-skill-integration.md): coding-agent skill versus in-app tools.
 - [Legacy metadata](architecture/ai-project-domain.md): compatibility with earlier projects.
+- [Stable builds](stable-builds.md): a personal installer beside the development app, and where each keeps its data.
 - [Contributing](../CONTRIBUTING.md) and [agent guide](../AGENTS.md): development requirements.
 
 ## Verification and delivery
