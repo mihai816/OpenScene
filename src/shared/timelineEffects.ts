@@ -20,7 +20,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'easing' || key === 'motionIn' || key === 'motionInMs' || key === 'motionOut' || key === 'motionOutMs' || key === 'motionPreset' ||
       key === 'brightness' ||
       key === 'contrast' ||
-      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'panel'
+      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'denoise' || key === 'panel'
   );
 }
 
@@ -52,6 +52,7 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     (effects.hue === undefined || isBounded(effects.hue, CLIP_EFFECT_RANGES.hue.min, CLIP_EFFECT_RANGES.hue.max)) &&
     (effects.panel === undefined || parseClipPanel(effects.panel) !== null) &&
     (effects.blur === undefined || isBounded(effects.blur, CLIP_EFFECT_RANGES.blur.min, CLIP_EFFECT_RANGES.blur.max)) &&
+    (effects.denoise === undefined || isBounded(effects.denoise, CLIP_EFFECT_RANGES.denoise.min, CLIP_EFFECT_RANGES.denoise.max)) &&
     (effects.saturation === undefined ||
       isBounded(effects.saturation, CLIP_EFFECT_RANGES.saturation.min, CLIP_EFFECT_RANGES.saturation.max))
   );
@@ -87,6 +88,7 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.hue ?? 0) === (right.hue ?? 0) &&
     (left.blur ?? 0) === (right.blur ?? 0) &&
     clipPanelsEqual(left.panel, right.panel) &&
+    (left.denoise ?? 0) === (right.denoise ?? 0) &&
     (left.saturation ?? 1) === (right.saturation ?? 1)
   );
 }

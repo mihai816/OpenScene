@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { movePanelFraming, panelFocusForPoint } from '../src/shared/clipPanel';
 import { applyEditorOperations } from '../src/shared/editorOperations';
+import { outputFrameFor } from '../src/shared/outputFrame';
+import { rejectedProjectEdit } from '../src/shared/projectEditHelp';
 import { chooseMoments, placeMoment, splitDuration } from '../src/shared/reelMoments';
 import { clipsInPanelRow, compileReelPlan, describeReelPlan, validateReelPlan, type FootageEvidence, type ReelPlan, type ReelSegment } from '../src/shared/reelPlan';
 import { createInitialTimeline, timelineDurationMs } from '../src/shared/timelineLogic';
@@ -34,6 +36,19 @@ describe('reel plans', () => {
     expect(new Set([1, 2, 3].map(row => clipsInPanelRow(reused.timeline, row)[0]!.clip.sourceStartMs)).size).toBe(3);
     const again = compiled(plan(['tall', 'wide', 'square'], { id: 'ffff0000-0000-4000-8000-000000000000' }), compiled(plan()).timeline);
     expect(again.timeline.tracks.flatMap(track => track.clips).every(clip => clip.id.startsWith('reel-ffff0000'))).toBe(true);
+  });
+
+  it('is upright even when the project was set to another shape', () => {
+    const square = applyEditorOperations(base(), [{ action: 'output.set', shape: 'square' }], assets);
+    if (!square.success) throw new Error(square.error);
+    expect(outputFrameFor({ timeline: compiled(plan(), square.timeline).timeline, assets })).toEqual({ width: 1080, height: 1920 });
+    expect(compiled(plan()).operations.some(operation => operation.action === 'output.set')).toBe(false);
+  });
+
+  it('explains a moment that does not fit in the words the model used', () => {
+    const { timeline } = compiled(plan());
+    expect(rejectedProjectEdit({ error: 'Too late.', timeline, ranges: [{ aroundMs: 40_000, lengthMs: 20_000 }] }).help)
+      .toMatchObject({ fix: expect.stringContaining('15000 ms long'), example: { ranges: [{ aroundMs: 14_999, lengthMs: 15_000 }] } });
   });
 
   const good = plan();

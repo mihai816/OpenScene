@@ -25,6 +25,7 @@ import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
+import { normalizeThinkingLimitSeconds } from '../shared/ollamaModels';
 import { projectEditInput, repairProjectId, resolveEditRanges } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, REPLACES_REPLY_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
@@ -37,6 +38,7 @@ interface ConversationConfig {
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly ollamaBaseUrl: string | undefined;
+  readonly thinkingLimitSeconds: number;
   readonly contextAssets: readonly EditAgentContextAsset[];
   readonly activeProject: EditAgentProjectContext | null;
 }
@@ -167,12 +169,13 @@ export class AgentChatSessionManager {
     this.editDrafts.delete(input.conversationId);
     this.conversationConfigs.set(input.conversationId, {
       familyRootId,
-      approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
+      approvalMode: input.approvalMode === 'auto-edit' || input.approvalMode === 'full-access' ? input.approvalMode : 'ask',
       interactionMode: mode,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
       ollamaBaseUrl: input.ollamaBaseUrl,
+      thinkingLimitSeconds: normalizeThinkingLimitSeconds(input.thinkingLimitSeconds),
       contextAssets: input.contextAssets ?? [],
       activeProject: input.activeProject ? { ...input.activeProject, ...(familyRootId ? { rootProjectId: familyRootId } : {}) } : null
     });
@@ -190,7 +193,7 @@ export class AgentChatSessionManager {
       const config = durationMs === null ? base : { ...base, configurable: { ...base.configurable, savedTimelineDurationMs: durationMs } };
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
-        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
+        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, rejectedCalls: 0, retryPending: null, toolFailure: null },
         config
       );
       let turn = await this.toTurnState(input.conversationId, result);
@@ -201,7 +204,7 @@ export class AgentChatSessionManager {
         const correction = overrunCorrection(payload ?? null, durationMs);
         if (correction) {
           turn = await this.toTurnState(input.conversationId, await this.graph.invoke(
-            { messages: [new HumanMessage({ content: correction, additional_kwargs: { [EDITOR_CHECK_METADATA_KEY]: true } })], consecutiveCommentary: 0, childEditRecovery: null }, config));
+            { messages: [new HumanMessage({ content: correction, additional_kwargs: { [EDITOR_CHECK_METADATA_KEY]: true } })], consecutiveCommentary: 0, rejectedCalls: 0, retryPending: null, toolFailure: null }, config));
           reply = turn.messages.at(-1);
           if (turn.status !== 'idle' || reply?.role !== 'assistant') return turn;
           payload = readEditDraftPayload(reply.text) ?? null;
@@ -474,11 +477,11 @@ export class AgentChatSessionManager {
     finally { this.activeTurns.delete(conversationId); settle(); }
   }
 
-  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
+  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
     const stored = this.conversationConfigs.get(conversationId);
     const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
-      recursionLimit: 48,
+      recursionLimit: 64,
       ...(signal ? { signal } : {}),
       configurable: {
         thread_id: conversationId,
@@ -494,6 +497,7 @@ export class AgentChatSessionManager {
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
         ollamaBaseUrl: stored?.ollamaBaseUrl,
+        thinkingLimitSeconds: stored?.thinkingLimitSeconds,
         editAssetContext: JSON.stringify(stored?.contextAssets ?? []),
         editProjectContext: JSON.stringify(stored?.activeProject ?? null)
       }

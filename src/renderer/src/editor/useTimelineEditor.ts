@@ -1,3 +1,5 @@
+import { restyleCaptions, type RestyleCaptionsInput } from '../../../shared/captionWords';
+import { updateAudioTrackMix } from '../../../shared/timelineMetadataLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AiProjectDocument } from '../../../shared/aiProjectDomain';
@@ -445,6 +447,25 @@ export function useTimelineEditor() {
     },
     [replaceTimeline]
   );
+
+  const restyleSpeechCaptions = useCallback(
+    (changes: RestyleCaptionsInput) => {
+      replaceTimeline(
+        (timeline) => { try { return restyleCaptions(timeline, changes); } catch { return null; } },
+        'Restyled the speech captions.',
+        'There are no speech captions to restyle.'
+      );
+    },
+    [replaceTimeline]
+  );
+
+  const setTrackDucking = useCallback((trackId: string, duckDb: number) => {
+    replaceTimeline((timeline) => updateAudioTrackMix(timeline, { trackId, mix: { duckDb } }), 'Updated how far the track drops under speech.');
+  }, [replaceTimeline]);
+
+  const setExportLoudness = useCallback((lufs: number | null) => {
+    replaceTimeline(({ loudnessLufs: _loudness, ...timeline }) => lufs === null ? timeline : { ...timeline, loudnessLufs: lufs }, 'Updated the export loudness.');
+  }, [replaceTimeline]);
 
   const applyNarrationSubtitles = useCallback((plan: NarrationPlan): boolean => {
     if (project === null) return false;
@@ -1023,7 +1044,7 @@ export function useTimelineEditor() {
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
-    addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
+    addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
     openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
     clearSelection, goToTimelineEnd, goToTimelineStart, selectAllClips, selectedAsset, selectedAssetId, selectedClip, selectedClipId, selectedClipIds,
     closeProject, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,

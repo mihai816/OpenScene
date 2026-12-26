@@ -1,5 +1,6 @@
 import { hasClipPanels, PANEL_OUTPUT_FRAME } from './clipPanel';
 import { EXPORT_DEFAULTS } from './exportTypes';
+import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import type { MediaAsset, TimelineDocument } from './timelineTypes';
 
 /**
@@ -21,14 +22,29 @@ export type FramePreference = 'source' | 'landscape' | 'portrait' | 'square';
 
 export type OutputFrame = { readonly width: number; readonly height: number };
 
-/** H.264 will not take odd dimensions, and a phone will not take a wall-sized one. */
-const MAX_EDGE = 3_840;
+/** The sizes a project can be set to by name. Anything else is given in pixels. */
+export const OUTPUT_SHAPES = {
+  landscape: { width: 1_920, height: 1_080 },
+  portrait: { width: 1_080, height: 1_920 },
+  square: { width: 1_080, height: 1_080 }
+} as const satisfies Readonly<Record<string, OutputFrame>>;
+
+/** H.264 will not take odd dimensions; 7680 is the largest frame the export accepts. */
+const MAX_EDGE = 7_680;
 const MIN_EDGE = 16;
 
 function usable(value: number | undefined): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const even = Math.floor(value / 2) * 2;
   return even >= MIN_EDGE && even <= MAX_EDGE ? even : null;
+}
+
+/** A saved project frame: exact even pixels, never silently rounded. */
+export function parseOutputFrame(value: unknown): OutputFrame | null {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['width', 'height'])) return null;
+  const { width, height } = value;
+  if (typeof width !== 'number' || typeof height !== 'number' || usable(width) !== width || usable(height) !== height) return null;
+  return { width, height };
 }
 
 /**
@@ -78,6 +94,7 @@ export function outputFrameFor(input: {
 }
 
 function sourceFrame(timeline: TimelineDocument, assets: readonly MediaAsset[]): OutputFrame {
+  if (timeline.output !== undefined) return timeline.output;
   // Rows cut from landscape footage are not themselves landscape.
   if (hasClipPanels(timeline)) return PANEL_OUTPUT_FRAME;
   const asset = leadingVideoAsset(timeline, assets);

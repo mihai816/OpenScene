@@ -84,6 +84,7 @@ export const LLM_STORAGE_CONFIG_KEY = 'openvideo-llm-provider-config';
 export interface LlmProviderApiConfig {
   ollamaBaseUrl?: string;
   ollamaEnabled?: boolean;
+  ollamaThinkingLimitSeconds?: number;
   openaiApiKey?: string;
   anthropicApiKey?: string;
   geminiApiKey?: string;

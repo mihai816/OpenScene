@@ -1,5 +1,5 @@
 import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
 import { effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle } from './clipEffectControls';
@@ -15,14 +15,17 @@ import {
   type TimelineMediaEffectsElement
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
+import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
+import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
+import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
-import { outputFrameFor } from '../../../shared/outputFrame';
-import { DEFAULT_EXPORT_FRAME, EXPORT_FRAME_CHANGE_EVENT, readExportFramePreference } from './exportFramePreference';
+import { socialSafeArea } from '../../../shared/socialSafeArea';
+import { useExportFrame } from './exportFramePreference';
 import { useI18n } from '../i18n';
 
 type ProgramMonitorProps = {
@@ -54,6 +57,21 @@ function firstPreviewLayerAsset(
   return visualLayer?.asset ?? audioLayer?.asset ?? null;
 }
 
+/** A caption with the word being said in its own colour. */
+function LitCaption({ text, words, active, color }: { readonly text: string; readonly words: ReturnType<typeof captionWords>; readonly active: number; readonly color: string }): ReactElement {
+  const lines = text.split('\n');
+  const runs = captionLineRuns(lines, words);
+  return <>{lines.map((line, lineIndex) => {
+    let shown = 0;
+    const parts = runs[lineIndex]!.map((run) => {
+      const gap = line.slice(shown, run.start);
+      shown = run.start + run.text.length;
+      return <span key={run.start}>{gap}<span style={run.word === active ? { color } : undefined}>{run.text}</span></span>;
+    });
+    return <span key={lineIndex}>{lineIndex > 0 && '\n'}{parts}</span>;
+  })}</>;
+}
+
 export function ProgramMonitor({ editor, exportControl, reviewMode = false }: ProgramMonitorProps): ReactElement {
   const { t } = useI18n();
   const [previewLoadState, setPreviewLoadState] = useState<ProgramMonitorPreviewLoadState>(
@@ -66,6 +84,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const [resolution, setResolution] = useState('Full');
   const [showSafeMargins, setShowSafeMargins] = useState(false);
   const [readyAssetId, setReadyAssetId] = useState<string | null>(null);
+  const [paintedAttemptId, setPaintedAttemptId] = useState(0);
   /*
     The preview pane's size in CSS pixels, watched rather than assumed.
 
@@ -82,10 +101,14 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const nextPreviewAttemptIdRef = useRef(0);
   const playbackRequestRevisionRef = useRef(0);
   const project = editor.project;
+  const titleReferenceFrame = useExportFrame(project);
+  const safeArea = titleReferenceFrame === null ? null : socialSafeArea(titleReferenceFrame);
+  // Evaluated in output pixels, like every saved position; the pane's own size
+  // comes in once, when the result is drawn.
   const previewState = project === null ? null : buildProgramMonitorPreview({
     assets: project.assets,
-    frameHeight: frameSize.height > 0 ? frameSize.height : undefined,
-    frameWidth: frameSize.width > 0 ? frameSize.width : undefined,
+    frameHeight: titleReferenceFrame?.height,
+    frameWidth: titleReferenceFrame?.width,
     playheadMs: editor.playheadMs,
     timeline: project.timeline
   });
@@ -103,13 +126,15 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
   const mediaVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
-  const activeVideoStyle: CSSProperties | undefined = activeClipEffects === null ? undefined : {
-    opacity: activeClipEffects.opacity,
-    ...(activeClipEffects.panel ? panelPictureStyle(activeClipEffects.panel) : { transform: effectCssTransform(activeClipEffects) }),
+  const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => ({
+    opacity: effects.opacity,
+    ...(effects.panel ? panelPictureStyle(effects.panel) : { transform: effectCssTransform(effects, titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width }) }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
-    filter: effectCssFilter(activeClipEffects)
-  };
+    filter: effectCssFilter(effects)
+  });
+  const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
+  const dissolve = previewState?.dissolve ?? null;
   const blackOverlayStyle: CSSProperties | undefined = previewState === null || previewState.blackOpacity === 0 ? undefined : {
     background: '#000',
     inset: 0,
@@ -245,26 +270,6 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
 
   const visibleTitles = titlesAt(editor.project?.timeline.titles, editor.playheadMs);
   const titleFonts = useTitleFontFaces(visibleTitles);
-  const [framePreference, setFramePreference] = useState(DEFAULT_EXPORT_FRAME);
-  const frameDefault = editor.project?.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME;
-  useEffect(() => {
-    const projectId = editor.project?.id;
-    setFramePreference(projectId === undefined ? DEFAULT_EXPORT_FRAME : readExportFramePreference(projectId, frameDefault));
-    const onFrameChange = (event: Event): void => {
-      const detail = (event as CustomEvent<{ readonly projectId: string }>).detail;
-      if (projectId !== undefined && detail?.projectId === projectId) {
-        setFramePreference(readExportFramePreference(projectId, frameDefault));
-      }
-    };
-    window.addEventListener(EXPORT_FRAME_CHANGE_EVENT, onFrameChange);
-    return () => window.removeEventListener(EXPORT_FRAME_CHANGE_EVENT, onFrameChange);
-  }, [editor.project?.id, frameDefault]);
-  const titleReferenceFrame = useMemo(
-    () => editor.project === null
-      ? null
-      : outputFrameFor({ timeline: editor.project.timeline, assets: editor.project.assets, preference: framePreference }),
-    [editor.project, framePreference]
-  );
 
   let preview: ReactElement;
   if (asset === null || project === null) {
@@ -294,9 +299,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
         };
         const mediaLabel = `${asset.kind === 'video' ? 'Video' : asset.kind === 'image' ? 'Image' : 'Audio'} preview: ${asset.displayName}`;
         if (asset.kind === 'video') {
-          preview = <video muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
+          preview = <video muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onLoadedData={() => setPaintedAttemptId(readyAttemptId)} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
         } else if (asset.kind === 'image') {
-          preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onError={() => reportMediaFailure(readyAttemptId)} />;
+          preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onLoad={() => setPaintedAttemptId(readyAttemptId)} onError={() => reportMediaFailure(readyAttemptId)} />;
         } else {
           preview = (
             <div className="preview-frame__empty">
@@ -338,6 +343,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={previewMuted} />
             ))}
             {preview}
+            {projectId !== null && dissolve !== null && (
+              <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} playing={editor.isPlaying}
+                covering={!readyPreviewIsActivePlaybackClip || paintedAttemptId !== readyAttemptId} styleFor={layer => pictureStyle(layer.effects, layer.asset)} />
+            )}
             {blackOverlayStyle === undefined ? null : <div aria-hidden="true" style={blackOverlayStyle} />}
             {/*
               Titles, over the picture and under the safe margins — the margins
@@ -349,6 +358,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 {visibleTitles.map((title) => {
                   const layout = titlePreviewLayout(title, frameSize, titleReferenceFrame ?? undefined, titleFonts.fonts);
                   const titleStyle = resolvedTitleStyle(title);
+                  const elapsedMs = editor.playheadMs - title.timelineStartMs;
+                  const pose = captionPose(titleStyle.animation, elapsedMs);
+                  const words = titleStyle.highlightColor === undefined ? null : captionWords(title);
                   const background = titleStyle.backgroundOpacity <= 0
                     ? 'transparent'
                     : `${titleStyle.backgroundColor}${Math.round(titleStyle.backgroundOpacity * 255).toString(16).padStart(2, '0')}`;
@@ -372,10 +384,11 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                         padding: `${layout.paddingPx}px`,
                         WebkitTextStroke: layout.outlineWidthPx > 0 ? `${layout.outlineWidthPx}px ${titleStyle.outlineColor}` : undefined,
                         paintOrder: 'stroke fill',
-                        transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx}px)`
+                        opacity: pose.opacity,
+                        transform: `translate(${layout.offsetXPx}px, ${layout.offsetYPx + pose.offsetY * layout.fontSizePx}px) scale(${pose.scale})`
                       }}
                     >
-                      {layout.text}
+                      {words === null ? layout.text : <LitCaption text={layout.text} words={words} active={activeCaptionWord(words, elapsedMs)} color={titleStyle.highlightColor!} />}
                     </span>
                   );
                 })}
@@ -387,6 +400,11 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 <div style={{ position: 'absolute', inset: '5%', border: '1px dashed rgba(6, 182, 212, 0.4)' }} />
                 {/* Title Safe (80%) */}
                 <div style={{ position: 'absolute', inset: '10%', border: '1px dashed rgba(99, 102, 241, 0.4)' }} />
+                {/* What social apps leave uncovered on a vertical video */}
+                {safeArea !== null && titleReferenceFrame !== null && (
+                  <div data-social-safe-area style={{ position: 'absolute', left: `${safeArea.left / titleReferenceFrame.width * 100}%`, top: `${safeArea.top / titleReferenceFrame.height * 100}%`,
+                    right: `${(1 - safeArea.right / titleReferenceFrame.width) * 100}%`, bottom: `${(1 - safeArea.bottom / titleReferenceFrame.height) * 100}%`, border: '1px solid var(--color-primary)' }} />
+                )}
                 {/* Center Crosshair */}
                 <div style={{ position: 'absolute', top: '50%', left: '25%', right: '25%', height: '1px', background: 'var(--color-line-strong)', transform: 'translateY(-50%)' }} />
                 <div style={{ position: 'absolute', left: '50%', top: '25%', bottom: '25%', width: '1px', background: 'var(--color-line-strong)', transform: 'translateX(-50%)' }} />

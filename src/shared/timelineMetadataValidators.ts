@@ -1,4 +1,6 @@
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
+import { isKeyframeInterpolation } from './clipKeyframes';
+import { parseCaptionWords } from './captionWords';
 import { parseTimelineTitleStyle } from './captionStyle';
 import {
   AUDIO_TRACK_MIX_RANGES,
@@ -41,7 +43,7 @@ export function parseClipKeyframes(value: unknown, clip: PersistedTimelineClip):
     if (!isPlainRecord(item) || !hasAllowedKeys(item, ['timelineTimeMs', 'property', 'value', 'interpolation'])) return null;
     const timelineTimeMs = getBoundedNumber(item.timelineTimeMs, clip.timelineStartMs, clipTimelineEndMs(clip));
     const property = getClipEffectProperty(item.property);
-    const interpolation = item.interpolation === 'linear' ? item.interpolation : null;
+    const interpolation = isKeyframeInterpolation(item.interpolation) ? item.interpolation : null;
     if (timelineTimeMs === null || property === null || interpolation === null) return null;
     const range = CLIP_EFFECT_RANGES[property];
     const keyframeValue = getBoundedNumber(item.value, range.min, range.max);
@@ -54,7 +56,7 @@ export function parseClipKeyframes(value: unknown, clip: PersistedTimelineClip):
 }
 
 export function isValidClipKeyframe(keyframe: ClipKeyframe, clip: PersistedTimelineClip): boolean {
-  if (!CLIP_EFFECT_PROPERTIES.some((property) => property === keyframe.property) || keyframe.interpolation !== 'linear') return false;
+  if (!CLIP_EFFECT_PROPERTIES.some((property) => property === keyframe.property) || !isKeyframeInterpolation(keyframe.interpolation)) return false;
   const range = CLIP_EFFECT_RANGES[keyframe.property];
   return (
     getBoundedNumber(keyframe.timelineTimeMs, clip.timelineStartMs, clipTimelineEndMs(clip)) !== null &&
@@ -67,16 +69,18 @@ export function sortClipKeyframes(keyframes: readonly ClipKeyframe[]): readonly 
 }
 
 export function parseAudioTrackMix(value: unknown): AudioTrackMix | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['gainDb', 'pan', 'muted'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['gainDb', 'pan', 'muted', 'duckDb'])) return null;
   const gainDb = getBoundedNumber(value.gainDb, AUDIO_TRACK_MIX_RANGES.gainDb.min, AUDIO_TRACK_MIX_RANGES.gainDb.max);
   const pan = getBoundedNumber(value.pan, AUDIO_TRACK_MIX_RANGES.pan.min, AUDIO_TRACK_MIX_RANGES.pan.max);
-  return gainDb === null || pan === null || typeof value.muted !== 'boolean' ? null : { gainDb, pan, muted: value.muted };
+  const duckDb = value.duckDb === undefined ? undefined : getBoundedNumber(value.duckDb, AUDIO_TRACK_MIX_RANGES.duckDb.min, AUDIO_TRACK_MIX_RANGES.duckDb.max);
+  return gainDb === null || pan === null || duckDb === null || typeof value.muted !== 'boolean' ? null : { gainDb, pan, muted: value.muted, ...(duckDb === undefined ? {} : { duckDb }) };
 }
 
 export function isValidAudioTrackMix(mix: AudioTrackMix): boolean {
   return (
     getBoundedNumber(mix.gainDb, AUDIO_TRACK_MIX_RANGES.gainDb.min, AUDIO_TRACK_MIX_RANGES.gainDb.max) !== null &&
     getBoundedNumber(mix.pan, AUDIO_TRACK_MIX_RANGES.pan.min, AUDIO_TRACK_MIX_RANGES.pan.max) !== null &&
+    (mix.duckDb === undefined || getBoundedNumber(mix.duckDb, AUDIO_TRACK_MIX_RANGES.duckDb.min, AUDIO_TRACK_MIX_RANGES.duckDb.max) !== null) &&
     typeof mix.muted === 'boolean'
   );
 }
@@ -168,6 +172,8 @@ export function parseTitles(value: unknown): readonly TimelineTitle[] | null {
     if (!isHexColor(title.color)) return null;
     const style = title.style === undefined ? undefined : parseTimelineTitleStyle(title.style);
     if (style === null) return null;
+    const words = title.words === undefined ? undefined : parseCaptionWords(title.words, title.text, Number(title.timelineEndMs) - Number(title.timelineStartMs));
+    if (words === null) return null;
     titles.push({
       id: title.id,
       text: title.text,
@@ -177,6 +183,7 @@ export function parseTitles(value: unknown): readonly TimelineTitle[] | null {
       color: title.color,
       positionX: Number(title.positionX),
       positionY: Number(title.positionY),
+      ...(words === undefined ? {} : { words }),
       ...(style === undefined ? {} : { style })
     });
   }

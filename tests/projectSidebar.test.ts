@@ -72,8 +72,15 @@ it('offers one create/open action and confirms external removal without claiming
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="새 채팅 세션"]')!.click());
     expect(sessions.startNewSession).toHaveBeenCalledOnce();
     expect(openChat).toHaveBeenCalledTimes(2);
-    act(() => { host.querySelector<HTMLDetailsElement>('details')!.open = true; });
-    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === '삭제')!.click());
+    const menuTrigger = host.querySelector<HTMLButtonElement>('.desktop-project-row [aria-haspopup="menu"]')!;
+    const openMenu = async (): Promise<void> => { await act(async () => { menuTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); }); };
+    await openMenu();
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    expect(host.querySelector('[role="menu"]')).toBeNull(); // Portaled: opening it cannot move the project list.
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await openMenu();
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '삭제')!.click());
     expect(document.body.textContent).toContain('폴더와 파일은 보존');
     expect(remove).not.toHaveBeenCalled();
     await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === '목록에서 제거')!.click());
@@ -84,13 +91,13 @@ it('offers one create/open action and confirms external removal without claiming
     // within the existing test deadline, instead of racing a fixed 10 ms sleep.
     let focused!: (event: FocusEvent) => void;
     const restored = new Promise<void>(resolve => {
-      focused = event => { if (event.target === host.querySelector('summary')) resolve(); };
+      focused = event => { if (event.target === menuTrigger) resolve(); };
       document.addEventListener('focusin', focused);
     });
     try {
       await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="프로젝트 작업 닫기"]')!.click());
       await restored;
-      expect(document.activeElement).toBe(host.querySelector('summary'));
+      expect(document.activeElement).toBe(menuTrigger);
     } finally { document.removeEventListener('focusin', focused); }
   } finally { act(() => root.unmount()); host.remove(); }
 });

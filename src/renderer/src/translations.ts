@@ -158,6 +158,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Export SRT subtitles": { ko: "SRT 자막 저장", en: "Export SRT subtitles" },
   "Agent permissions": { ko: "에이전트 권한", en: "Agent permissions" },
   "Ask for approval": { ko: "승인 요청", en: "Ask for approval" },
+  "Full access": { ko: "전체 액세스", en: "Full access" },
+  "Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask.": { ko: "모든 채팅에서 편집·전사·내보내기를 묻지 않고 실행합니다. 유료·외부 도구는 계속 승인을 요청합니다.", en: "Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask." },
   "Auto-approve edits": { ko: "편집 자동 승인", en: "Auto-approve edits" },
   "Automatically allow timeline and canvas edits in this project.": { ko: "현재 프로젝트의 타임라인과 노드 편집을 자동으로 승인합니다.", en: "Automatically allow timeline and canvas edits in this project." },
   "Approval required": { ko: "승인 필요", en: "Approval required" },
@@ -764,6 +766,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "OpenScene agent chat": { ko: "OpenScene 에이전트 채팅", en: "OpenScene agent chat" },
   "Edit Agent prompt": { ko: "편집 에이전트 입력", en: "Edit Agent prompt" },
   "Send Edit Agent prompt": { ko: "편집 요청 보내기", en: "Send Edit Agent prompt" },
+  "생각 시간 제한(분)": { ko: "생각 시간 제한(분)", en: "Thinking limit (minutes)" },
+  "모델이 답변이나 편집 없이 이 시간보다 오래 생각하면 멈추고 생각 없이 다시 시도합니다. 0이면 제한하지 않습니다. 다음 메시지부터 적용됩니다.": { ko: "모델이 답변이나 편집 없이 이 시간보다 오래 생각하면 멈추고 생각 없이 다시 시도합니다. 0이면 제한하지 않습니다. 다음 메시지부터 적용됩니다.", en: "If the model thinks longer than this without answering or editing, the app stops it and tries again without thinking. 0 means no limit. Applies from your next message." },
   "Ollama 제공자 연결": { ko: "Ollama 제공자 연결", en: "Connect Ollama" },
   "실행 중인 Ollama 서버에 연결합니다. OpenScene은 LLM을 설치하거나 직접 실행하지 않습니다.": { ko: "실행 중인 Ollama 서버에 연결합니다. OpenScene은 LLM을 설치하거나 직접 실행하지 않습니다.", en: "Connect to an Ollama server that is already running." },
   "서버 주소": { ko: "서버 주소", en: "Server address" },
@@ -1190,5 +1194,13 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "차분한 흑연색 표면과 선명한 텍스트 위계": { ko: "차분한 흑연색 표면과 선명한 텍스트 위계", en: "Calm graphite surfaces with a clear text hierarchy" },
   "Orca의 중립 표면을 정리한 미니멀 작업 공간": { ko: "Orca의 중립 표면을 정리한 미니멀 작업 공간", en: "A minimal workspace built on Orca’s neutral surfaces" },
   "따뜻한 종이색과 부드러운 갈색 포인트": { ko: "따뜻한 종이색과 부드러운 갈색 포인트", en: "Warm paper tones with soft brown accents" },
-  "은은한 블루그레이와 차분한 편집 도구": { ko: "은은한 블루그레이와 차분한 편집 도구", en: "Subtle blue-gray with understated editing tools" }
+  "은은한 블루그레이와 차분한 편집 도구": { ko: "은은한 블루그레이와 차분한 편집 도구", en: "Subtle blue-gray with understated editing tools" },
+  "{project} 영상 메뉴": { ko: "{project} 영상 메뉴", en: "Video menu for {project}" },
+  "영상 메뉴": { ko: "영상 메뉴", en: "Video menu" },
+  "Save": { ko: "저장", en: "Save" },
+  "Saved": { ko: "저장됨", en: "Saved" },
+  "Saving…": { ko: "저장 중…", en: "Saving…" },
+  "Save changes (Cmd/Ctrl+S)": { ko: "변경 사항 저장 (Cmd/Ctrl+S)", en: "Save changes (Cmd/Ctrl+S)" },
+  "All changes are saved": { ko: "모든 변경 사항이 저장됨", en: "All changes are saved" },
+  "Dismiss message": { ko: "메시지 닫기", en: "Dismiss message" }
 };

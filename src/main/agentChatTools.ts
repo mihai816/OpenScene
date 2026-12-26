@@ -1,7 +1,7 @@
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import type { InstanceResolver } from '@theorvane/type-mcp';
 import { createLangChainTools } from '@theorvane/type-mcp/langchain';
-import { OpenVideoMcpServer, projectEditInput } from './openVideoMcpServer';
+import { CAPTION_EDIT_DESCRIPTION, captionEditInput, OpenVideoMcpServer, projectEditInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput } from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
@@ -43,6 +43,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getProjectTimeline',
   'getProjectEditTree',
   'watchProjectVideo',
+  'watchProjectEdit',
+  'findProjectBeats',
   'getEditingCapabilities',
   'listAgentExtensions',
   'readEditingSkill',
@@ -128,15 +130,21 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   });
   const createEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
-    const revision = config?.configurable?.projectEditExpectedRevision;
     const rejected = config?.configurable?.onProjectEditPreWriteRejection;
-    const result = await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent }),
-      typeof revision === 'string' ? revision : undefined);
-    if (!result.success && result.validation?.phase === 'pre-write' && typeof rejected === 'function') rejected();
+    const result = await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent }));
+    if (!result.success && 'validation' in result && result.validation.phase === 'pre-write' && typeof rejected === 'function') rejected();
     return JSON.stringify(result);
   }, { name: 'createProjectEdit',
     description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. For a fixed length around something seen, use ranges=[{aroundMs,lengthMs}] and do not calculate times. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });
+  const captionEdit = tool(async (args, config) => {
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await instance.captionProjectEdit(args, config?.signal, percent => report?.({ stage: 'transcribing', percent })));
+  }, { name: 'captionProjectEdit', description: CAPTION_EDIT_DESCRIPTION, schema: captionEditInput });
+  const removePauses = tool(async (args, config) => {
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await instance.removeProjectPauses(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
+  }, { name: 'removeProjectPauses', description: REMOVE_PAUSES_DESCRIPTION, schema: removePausesInput });
   const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
     name: 'saveProjectBrandStyle',
     description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
@@ -160,10 +168,10 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
-    'createProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
+    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, saveBrandStyle, flowStatus, flowVideo, flowImage];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, saveBrandStyle, flowStatus, flowVideo, flowImage];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

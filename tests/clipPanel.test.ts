@@ -110,6 +110,16 @@ describe('panel rows', () => {
     expect(args).not.toContain('crop=');
   });
 
+  it('fits only clips outside a row, and an output shape chosen by the user wins', () => {
+    const before = stacked();
+    const refused = applyEditorOperations(before, [{ action: 'clip.fit', clipId: 'clip-2', mode: 'cover' }], assets);
+    expect(!refused.success && refused.error).toContain('Use clip.panel with focusX');
+    const mixed = edit(before, [{ action: 'clip.panel', clipId: 'clip-3', remove: true }, { action: 'clip.fit', mode: 'cover' }]);
+    expect(mixed.tracks[2]!.clips[0]!.effects.scale).toBeGreaterThan(1);
+    expect(mixed.tracks.slice(0, 2)).toEqual(before.tracks.slice(0, 2));
+    expect(outputFrameFor({ timeline: edit(before, [{ action: 'output.set', shape: 'square' }]), assets })).toEqual({ width: 1080, height: 1080 });
+  });
+
   it('saves and reopens with the same rows', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'openscene-panel-store-'));
     try {
@@ -161,6 +171,24 @@ describe('exported rows', () => {
   }
   const pixel = (frame: Buffer, x: number, y: number) => [...frame.subarray((y * 270 + x) * 3, (y * 270 + x) * 3 + 3)];
   const near = (actual: readonly number[], expected: readonly number[]) => actual.forEach((value, index) => expect(Math.abs(value - expected[index]!)).toBeLessThan(28));
+
+  it('dissolves between two clips of one row without touching the others', async () => {
+    const plain = stacked();
+    const crossed = edit(plain, [
+      { action: 'clip.delete', clipId: 'clip-2' },
+      { action: 'clip.add', id: 'first', assetId: 'tall', trackId: 'row-2', startMs: 0, sourceStartMs: 500, sourceEndMs: 1000 },
+      { action: 'clip.add', id: 'second', assetId: 'square', trackId: 'row-2', startMs: 500, sourceStartMs: 500, sourceEndMs: 1000 },
+      { action: 'clip.panel', clipId: 'first', row: 2, rows: 3 }, { action: 'clip.panel', clipId: 'second', row: 2, rows: 3 },
+      { action: 'transition.set', atMs: 500, type: 'crossfade', durationMs: 400 }
+    ]);
+    const { frame } = await render(crossed, 'crossed.mp4');
+    near(pixel(frame, 135, 80), [192, 0, 0]);
+    near(pixel(frame, 135, 400), [0, 0, 192]);
+    const [red, green, blue] = pixel(frame, 135, 240);
+    expect(red).toBeLessThan(40);
+    expect(green).toBeGreaterThan(50);
+    expect(blue).toBeGreaterThan(50);
+  }, 30_000);
 
   it('fills each row, keeps the others still when one is reframed, and plays only the chosen sound', async () => {
     const before = await render(stacked(), 'before.mp4');

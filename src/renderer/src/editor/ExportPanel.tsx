@@ -10,6 +10,7 @@ import {
   DEFAULT_EXPORT_FRAME,
   EXPORT_FRAME_LABELS,
   EXPORT_FRAME_PREFERENCES,
+  exportFrameScope,
   readExportFramePreference,
   writeExportFramePreference
 } from './exportFramePreference';
@@ -56,7 +57,9 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
   const [unavailableReason, setUnavailableReason] = useState('');
   const [actionStatus, setActionStatus] = useState<StatusMessage | null>(null);
   const hasProject = project !== null;
-  const frameDefault = project?.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME;
+  const frameScope = project === null ? null : exportFrameScope(project);
+  const frameKey = frameScope?.key ?? null;
+  const frameDefault = frameScope?.fallback ?? DEFAULT_EXPORT_FRAME;
   const [framePreference, setFramePreference] = useState<FramePreference>(DEFAULT_EXPORT_FRAME);
   const [subtitleDelivery, setSubtitleDelivery] = useState<SubtitleDelivery>(DEFAULT_SUBTITLE_DELIVERY);
   const [metadataPrivacyMode, setMetadataPrivacyMode] = useState<MetadataPrivacyMode>(DEFAULT_METADATA_PRIVACY_MODE);
@@ -64,10 +67,12 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
   useEffect(() => {
     setUnavailableReason('');
     setActionStatus(null);
-    setFramePreference(project === null ? DEFAULT_EXPORT_FRAME : readExportFramePreference(project.id, frameDefault));
     setSubtitleDelivery(DEFAULT_SUBTITLE_DELIVERY);
     setMetadataPrivacyMode(DEFAULT_METADATA_PRIVACY_MODE);
-  }, [project?.id, frameDefault]);
+  }, [project?.id]);
+  useEffect(() => {
+    setFramePreference(frameKey === null ? DEFAULT_EXPORT_FRAME : readExportFramePreference(frameKey, frameDefault));
+  }, [frameKey, frameDefault]);
 
   const automaticCaptionCount = useMemo(
     () => project === null ? 0 : automaticCaptionTitles(project.timeline).length,
@@ -200,11 +205,11 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
         onChange={(event) => {
           const next = event.target.value as FramePreference;
           setFramePreference(next);
-          if (project !== null) writeExportFramePreference(project.id, next, frameDefault);
+          if (frameKey !== null) writeExportFramePreference(frameKey, next, frameDefault);
         }}
       >
         {EXPORT_FRAME_PREFERENCES.map((preference) => (
-          <option key={preference} value={preference}>{t(EXPORT_FRAME_LABELS[preference])}</option>
+          <option key={preference} value={preference}>{t(preference === 'source' && project?.timeline.output !== undefined ? 'Project' : EXPORT_FRAME_LABELS[preference])}</option>
         ))}
       </select>
       {/* Said in pixels, because "Portrait" is a choice and 1080 × 1920 is

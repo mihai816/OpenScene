@@ -1,4 +1,6 @@
 import { CLIP_EFFECT_RANGES } from '../../../shared/timelineTypes';
+import { fitScale, type SourceSize } from '../../../shared/clipFraming';
+import type { OutputFrame } from '../../../shared/outputFrame';
 import { clipColour, isGraded } from '../../../shared/clipColour';
 import type { ClipEffects } from '../../../shared/timelineTypes';
 import { clipPanelRect, type ClipPanel } from '../../../shared/clipPanel';
@@ -32,8 +34,26 @@ export function effectDbToVolume(db: number): ClipEffects['volume'] {
   return clamp((db - min) / (max - min), CLIP_EFFECT_RANGES.volume.min, CLIP_EFFECT_RANGES.volume.max);
 }
 
-export function effectCssTransform(effects: ClipEffects): string {
-  return `translate(${effects.positionX}px, ${effects.positionY}px) scale(${effects.scale}) rotate(${effects.rotation}deg)`;
+export type PreviewGeometry = {
+  readonly source: SourceSize | null | undefined;
+  readonly output: OutputFrame;
+  /** Width of the preview pane, in CSS pixels. Zero until it is measured. */
+  readonly paneWidth: number;
+};
+
+/**
+ * A clip's transform, drawn the way the export draws it.
+ *
+ * The pane shows media with `object-fit: contain`, so it arrives already scaled
+ * to fit the frame. The export starts from the source's own pixels instead, so
+ * that fit is divided back out here, and positions are brought from output
+ * pixels to pane pixels.
+ */
+export function effectCssTransform(effects: ClipEffects, geometry?: PreviewGeometry): string {
+  const contained = geometry === undefined ? null : fitScale(geometry.source, geometry.output, 'contain');
+  const scale = contained === null ? effects.scale : effects.scale / contained;
+  const pixel = geometry !== undefined && geometry.paneWidth > 0 ? geometry.paneWidth / geometry.output.width : 1;
+  return `translate(${effects.positionX * pixel}px, ${effects.positionY * pixel}px) scale(${scale}) rotate(${effects.rotation}deg)`;
 }
 
 /** The row's place in the frame. Percentages of the export frame, so the pane can be any size; the half pixel closes the seam a fractional edge leaves. */

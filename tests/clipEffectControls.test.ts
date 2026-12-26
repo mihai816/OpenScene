@@ -16,7 +16,8 @@ describe('clip effect control conversions', () => {
     expect(effectPercentToOpacity(45)).toBe(0.45);
     expect(effectPercentToOpacity(120)).toBe(1);
     expect(effectPercentToScale(125)).toBe(1.25);
-    expect(effectPercentToScale(250)).toBe(2);
+    expect(effectPercentToScale(250)).toBe(2.5);
+    expect(effectPercentToScale(900)).toBe(8);
   });
 
   it('maps unity media volume to zero decibels and back', () => {

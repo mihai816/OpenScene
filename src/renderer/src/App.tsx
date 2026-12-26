@@ -79,6 +79,9 @@ export function App(): ReactElement {
   const [treeExportId, setTreeExportId] = useState<string | null>(null);
   const [editTabPending, setEditTabPending] = useState(false);
   const [navigationError, setNavigationError] = useState('');
+  const [dismissedStatus, setDismissedStatus] = useState<typeof editor.statusMessage | null>(null);
+  const statusAlert = editor.statusMessage !== dismissedStatus && (editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning')
+    ? editor.statusMessage.text : '';
 
   useEffect(() => {
     try {
@@ -471,7 +474,13 @@ export function App(): ReactElement {
         onOpenVideoResult={openVideoWorkspace}
       >
       <div className="app-page-stack">
-          {(navigationError || editor.statusMessage?.tone === 'danger' || editor.statusMessage?.tone === 'warning') && <p role="alert" className="desktop-navigation-error">{t(navigationError || editor.statusMessage.text)}</p>}
+          {(navigationError || statusAlert) && <div className="desktop-navigation-error">
+            <p role="alert">{t(navigationError || statusAlert)}</p>
+            <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Dismiss message')} title={t('Dismiss message')}
+              onClick={() => { if (navigationError) setNavigationError(''); else setDismissedStatus(editor.statusMessage); }}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>
+            </Button>
+          </div>}
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
             {productionMode !== null && workspaceIsVisible && <ProductionStudio

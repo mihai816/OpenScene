@@ -19,6 +19,8 @@ import { useAiDomainModel } from './AiDomainModelContext';
 import { useLlmModel } from './LlmProviderContext';
 import { readProjectChatDraft, writeProjectChatDraft } from './workspaceRestore';
 
+const FULL_ACCESS_STORAGE_KEY = 'openvideo-agent-full-access-v1';
+
 function createConversationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -148,7 +150,16 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const [historyRevision, setHistoryRevision] = useState(0);
   const [activeConversationId, setActiveConversationId] = useState(conversationIdRef.current);
   const [automaticConversation, setAutomaticConversation] = useState<string | null>(null);
-  const approvalMode = automaticConversation === activeConversationId ? 'auto-edit' : 'ask';
+  // Full access is a standing choice, so it outlives the chat and the app session. Auto-edit covers one chat.
+  const [fullAccess, setFullAccess] = useState(() => {
+    try { return window.localStorage.getItem(FULL_ACCESS_STORAGE_KEY) === 'true'; } catch { return false; }
+  });
+  const approvalMode = fullAccess ? 'full-access' : automaticConversation === activeConversationId ? 'auto-edit' : 'ask';
+  const setApprovalMode = (mode: AgentChatApprovalMode): void => {
+    setFullAccess(mode === 'full-access');
+    setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null);
+    try { window.localStorage.setItem(FULL_ACCESS_STORAGE_KEY, String(mode === 'full-access')); } catch { /* The choice still holds for this session. */ }
+  };
   // Transcript restored from history: sent along with the next message so the
   // main process can re-seed an empty (e.g. post-relaunch) conversation thread.
   const restoredSeedRef = useRef<readonly AgentChatDisplayMessage[] | null>(null);
@@ -348,6 +359,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         ...(applyEditDraftId === undefined ? {} : { applyEditDraftId }),
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
+        thinkingLimitSeconds: providerConfig.ollamaThinkingLimitSeconds,
         activeProject: activeProject ?? undefined,
         openAiAuthMode: localModelId === null ? openAiAuthMode : undefined,
         reasoningEffort,
@@ -410,14 +422,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     let unsubscribe: (() => void) | undefined;
     try {
       assertApprovalScope();
-      if (proposal.editCorrection && decision !== 'deny' && hasUnsavedTimeline) {
-        await cancelConversation();
-        if (conversationIdRef.current === scope!.conversationId && activeChatProjectIdRef.current === scope!.projectId) {
-          setError('Save or discard your timeline changes manually, then request a fresh edit.');
-        }
-        return;
-      }
-      if (!proposal.editCorrection && activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, scope?.mode)) {
+      if (activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, scope?.mode)) {
         throw new Error('Save the open timeline before approving the agent edit.');
       }
       if (revision !== turnRevision.current) return;
@@ -626,7 +631,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const controller: AgentChatController = {
     approvalMode,
     activity,
-    setApprovalMode: mode => setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null),
+    setApprovalMode,
     interactionMode,
     setInteractionMode,
     editDraft,

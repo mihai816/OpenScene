@@ -80,7 +80,7 @@ describe('OpenScene TypeMCP Server and Tool declarations', () => {
       project: {
         id: project.id,
         name: 'Planning-safe timeline',
-        assets: [{ id: asset.id, displayName: asset.displayName, kind: 'video', durationMs: 8_000 }]
+        assets: [{ id: asset.id, displayName: asset.displayName, kind: 'video', durationMs: 8_000, width: 1920, height: 1080 }]
       }
     });
     expect(JSON.stringify(result)).not.toContain('projectRelativePath');
@@ -434,6 +434,18 @@ describe('OpenScene TypeMCP Server and Tool declarations', () => {
       endMs: 4_250,
       frames: [{ timeMs: 2_500 }, { timeMs: 3_500 }, { timeMs: 4_125 }]
     });
+
+    // A model asked for the whole 64 second video at one frame per second and was shown only its first 20 seconds.
+    await projectStore.updateAssetMetadata({ projectId: project.id, assetId: asset.id, durationMs: 64_000 });
+    for (const request of [{ startMs: 0, endMs: 64_000, maxFrames: 20 }, { maxFrames: 6 }, {}]) {
+      const whole = await server.watchProjectVideo({ projectId: project.id, assetId: asset.id, perSecond: true, ...request });
+      if (!whole.success) throw new Error(whole.error);
+      expect(whole.frames.at(-1)!.timeMs).toBeGreaterThan(54_000);
+      expect(whole.summary).toContain('spread evenly over 0–64000 ms');
+      expect(whole.summary).not.toContain('NOT inspected');
+    }
+    const part = await server.watchProjectVideo({ projectId: project.id, assetId: asset.id, startMs: 10_000, endMs: 30_000, perSecond: true });
+    expect(part).toMatchObject({ success: true, summary: expect.stringContaining('NOT inspected: 0–10000 ms and 30000–64000 ms.') });
   });
 
   it('saves an approved canvas connection and notifies the open editor', async () => {

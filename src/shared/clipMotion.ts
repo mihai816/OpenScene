@@ -1,3 +1,5 @@
+import { applyEasing, buildFfmpegEasingExpr } from './clipEasing';
+import { ffmpegKeyframeExpr } from './clipKeyframes';
 import { clipDurationMs } from './timelineClipGeometry';
 import {
   CLIP_CONTINUOUS_MOTIONS,
@@ -10,6 +12,8 @@ import {
   type EffectEasing,
   type PersistedTimelineClip
 } from './timelineTypes';
+
+export { applyEasing, buildFfmpegEasingExpr } from './clipEasing';
 
 export type ClipMotionInput = {
   readonly easing?: EffectEasing | undefined;
@@ -52,21 +56,6 @@ export function isClipMotionPreset(value: unknown): value is ClipMotionPreset {
 
 export function isClipContinuousMotion(value: unknown): value is ClipContinuousMotion {
   return typeof value === 'string' && (CLIP_CONTINUOUS_MOTIONS as readonly string[]).includes(value);
-}
-
-export function applyEasing(rawProgress: number, easing: EffectEasing = 'linear'): number {
-  const t = Math.max(0, Math.min(1, Number.isFinite(rawProgress) ? rawProgress : 0));
-  switch (easing) {
-    case 'easeIn':
-      return t * t;
-    case 'easeOut':
-      return 1 - (1 - t) * (1 - t);
-    case 'easeInOut':
-      return t * t * (3 - 2 * t);
-    case 'linear':
-    default:
-      return t;
-  }
 }
 
 export function motionDurations(
@@ -199,21 +188,6 @@ function fmt(value: number): string {
   return Number(value.toFixed(6)).toString();
 }
 
-export function buildFfmpegEasingExpr(progressExpr: string, easing: EffectEasing = 'linear'): string {
-  const clamped = `min(1,max(0,${progressExpr}))`;
-  switch (easing) {
-    case 'easeIn':
-      return `pow(${clamped},2)`;
-    case 'easeOut':
-      return `(1-pow(1-${clamped},2))`;
-    case 'easeInOut':
-      return `(pow(${clamped},2)*(3-2*${clamped}))`;
-    case 'linear':
-    default:
-      return clamped;
-  }
-}
-
 export function ffmpegFadeCurve(easing: EffectEasing = 'linear'): string | null {
   switch (easing) {
     case 'easeIn':
@@ -238,8 +212,10 @@ export function buildFfmpegClipMotionExprs(
   height: number
 ): FfmpegClipMotionExprs {
   const durationMs = clipDurationMs(clip);
+  // Keyframes set the resting size; motion multiplies it, as the preview does.
+  const keyframedScale = ffmpegKeyframeExpr(clip, 'scale');
   if (durationMs <= 0 || !hasActiveClipMotion(clip.effects)) {
-    return { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 };
+    return { scaleExpr: keyframedScale, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 };
   }
 
   const easing = clip.effects.easing ?? 'linear';
@@ -337,7 +313,7 @@ export function buildFfmpegClipMotionExprs(
   }
 
   return {
-    scaleExpr: scaleFactors.length > 0 ? `${fmt(clip.effects.scale)}*${scaleFactors.join('*')}` : null,
+    scaleExpr: scaleFactors.length > 0 ? `${keyframedScale ?? fmt(clip.effects.scale)}*${scaleFactors.join('*')}` : keyframedScale,
     offsetXExpr: xTerms.length > 0 ? xTerms.join('+') : null,
     offsetYExpr: yTerms.length > 0 ? yTerms.join('+') : null,
     popFadeInMs,

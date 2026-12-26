@@ -1,4 +1,4 @@
-import { CLIP_PANEL_RANGES, parseClipPanel, type ClipPanel } from './clipPanel';
+import { CLIP_PANEL_RANGES, PANEL_OUTPUT_FRAME, parseClipPanel, type ClipPanel } from './clipPanel';
 import { applyEditorOperations } from './editorOperations';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
@@ -136,6 +136,8 @@ export function compileReelPlan(plan: ReelPlan, timeline: TimelineDocument, asse
       operations.push({ action: 'track.add', id: `${prefix}-row-${row}`, kind: 'video', name: panelName(row, plan.brief.panels) });
       for (const segment of ordered) if (segment.row === row) place(segment, `${prefix}-row-${row}`, plan.brief.audioRow === row ? 1 : 0);
     }
+    // Rows default to an upright frame, but a shape the user chose before would still win.
+    if (timeline.output && (timeline.output.width !== PANEL_OUTPUT_FRAME.width || timeline.output.height !== PANEL_OUTPUT_FRAME.height)) operations.push({ action: 'output.set', shape: 'portrait' });
     // The reel is a fresh composition. The version it came from keeps everything removed here.
     for (const title of timeline.titles ?? []) operations.push({ action: 'title.remove', titleId: title.id });
     const audio = timeline.tracks.filter(track => track.kind === 'audio');
