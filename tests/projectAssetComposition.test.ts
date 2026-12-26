@@ -93,7 +93,7 @@ it('reports numbered argument errors before staging imports or writing a child',
  expect(await f.projects.open(f.source.id)).toEqual(f.source);
 }));
 
-it('leaves stale, aborted, semantic and post-write failures without the validation marker', async () => fixture(async f => {
+it('marks only refusals that wrote nothing as safe to correct', async () => fixture(async f => {
  const input = { projectId: f.source.id, operations: [{ action: 'clip.trim', clipId: 'picture-clip', edge: 'right', atMs: 200000 }] };
  const invalid = { ...input, operations: [{ action: 'unknown' }] };
  const stale = await f.server.createProjectEdit(invalid, undefined, undefined, 'stale-revision');
@@ -105,8 +105,7 @@ it('leaves stale, aborted, semantic and post-write failures without the validati
  expect(aborted).toMatchObject({ success: false });
  expect(aborted).not.toHaveProperty('validation');
  const semantic = await f.server.createProjectEdit({ ...input, operations: [{ ...input.operations[0], atMs: -1 }] });
- expect(semantic).toMatchObject({ success: false });
- expect(semantic).not.toHaveProperty('validation');
+ expect(semantic).toMatchObject({ success: false, validation: { phase: 'pre-write' }, help: { timeline: expect.any(Object) } });
  const before = (await f.projects.list()).length;
  f.server.setProjectTimelineChangeNotifier(() => { throw new Error('test response lost after save'); });
  const afterSave = await f.server.createProjectEdit(input);

@@ -5,13 +5,14 @@ import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { expect, it, vi } from 'vitest';
+import { agentFocusRefusal } from '../src/shared/agentEditFocus';
 import { buildAgentChatGraph, type AgentChatModelOptions } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
-import { discoverOllama } from '../src/main/ollamaDiscovery';
+import { discoverOllama, LocalThinkingLimitError } from '../src/main/ollamaDiscovery';
 import { INITIAL_VIDEO_TRACK_ID, placeClip, timelineDurationMs } from '../src/shared/timelineLogic';
 
 const request = 'Show me the proposed trim payload only. Do not apply it.';
@@ -130,7 +131,7 @@ async function correctionSession(server: OpenVideoMcpServer, ...responses: AIMes
     return response;
   });
   const session = new AgentChatSessionManager(buildAgentChatGraph({
-    tools, mutatingToolNames: agentChatMutatingToolNames(tools), childEditRecovery: server,
+    tools, mutatingToolNames: agentChatMutatingToolNames(tools), projectEditCheck: server,
     createModel: () => ({ invoke })
   }), server);
   return { session, invoke };
@@ -147,99 +148,201 @@ function correctionInput(source: Awaited<ReturnType<ProjectStore['saveTimeline']
     activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
 }
 
-it.each(['ask', 'auto-edit'] as const)('uses one exact new approval for a verified local correction in %s mode', async approvalMode => {
+const wrongEdits = {
+  'a missing action': [{ clip: { sourceRange: [0, 20000] } }, 'missing_action', 'needs an "action"'],
+  'an unknown action': [{ action: 'clip.shorten', clipId: 'picture' }, 'unknown_action', 'is not an action'],
+  'an extra field': [{ ...correctedTrim, endMs: 20000 }, 'unsupported_fields', 'Remove endMs'],
+  'a wrong type': [{ ...correctedTrim, atMs: '20000' }, 'invalid_field', 'finite number'],
+  'an unknown clip': [{ ...correctedTrim, clipId: 'clip-1' }, undefined, 'Use IDs and times from the timeline']
+} as const;
+
+it.each(Object.keys(wrongEdits) as (keyof typeof wrongEdits)[])('explains %s and saves the corrected edit without asking about the wrong one', async kind => {
+  const [operation, code, fix] = wrongEdits[kind];
   await withProposalProject(async (projects, server, source) => {
     const { session, invoke } = await correctionSession(server,
-      editReply(editCall('initial', source.id, { ...correctedTrim, endMs: 20000 })),
-      editReply(editCall('corrected', source.id)),
-      editReply(editCall('replay', source.id)));
+      editReply(editCall('wrong', source.id, operation)), editReply(editCall('corrected', source.id)), new AIMessage('Trimmed to 20 seconds.'));
     const input = correctionInput(source);
-    const approve = (toolCallId: string, decision: 'always' | 'approve') =>
-      session.respondToApproval({ conversationId: input.conversationId, toolCallId, decision });
-    const submitted = await session.sendMessage({ ...input, approvalMode });
-    const pending = approvalMode === 'ask' ? await approve('initial', 'always') : submitted;
-    expect(pending.status).toBe('awaiting-approval');
-    expect(pending.pendingApproval).toEqual({ toolCallId: 'corrected', toolName: 'createProjectEdit', editCorrection: true,
-      args: { projectId: source.id, operations: [correctedTrim] } });
-    expect(invoke.mock.calls[1]?.[1]).toMatchObject({ localOllamaOnly: true });
+    const pending = await session.sendMessage(input);
+    expect(pending).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolCallId: 'corrected', args: { operations: [correctedTrim] } } });
     expect(await projects.list()).toHaveLength(1);
-    expect((await approve('initial', 'approve')).pendingApproval).toEqual(pending.pendingApproval);
 
-    const completed = await approve('corrected', 'approve');
-    expect(completed).toMatchObject({ status: 'idle', pendingApproval: null });
-    expect(invoke).toHaveBeenCalledTimes(3);
+    const retry = invoke.mock.calls[1]![0] as readonly BaseMessage[];
+    expect(String(retry[0]!.content)).toContain('call the tool again now with corrected arguments');
+    const feedback = JSON.parse(String(retry.at(-1)!.content));
+    expect(feedback).toMatchObject({ success: false, attemptsLeft: 4, validation: { phase: 'pre-write', ...(code ? { issue: { code } } : {}) },
+      help: { fix: expect.stringContaining(fix), example: { action: 'clip.trim' },
+        timeline: { durationMs: 30000, tracks: expect.arrayContaining([expect.objectContaining({ clips: [expect.objectContaining({ clipId: 'picture', startMs: 0, endMs: 30000 })] })]) } } });
+
+    const done = await session.respondToApproval({ conversationId: input.conversationId, toolCallId: 'corrected', decision: 'approve' });
+    expect(done).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(done.messages.at(-1)?.text).toBe('Trimmed to 20 seconds.');
     const all = await projects.list();
     expect(all).toHaveLength(2);
     const child = await projects.open(all.find(project => project.id !== source.id)!.id);
-    expect(child?.editVersion?.parentProjectId).toBe(source.id);
     expect(child && timelineDurationMs(child.timeline)).toBe(20000);
     expect(await projects.open(source.id)).toEqual(source);
-    await approve('corrected', 'approve');
+  });
+});
+
+it.each(['auto-edit', 'full-access'] as const)('corrects several mistakes, looks up IDs and saves once without asking in %s mode', async approvalMode => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server,
+      editReply({ id: 'text-operations', name: 'createProjectEdit', args: { projectId: source.id, operations: 'trim to 20 seconds' } } as never),
+      editReply(editCall('wrong-project', 'invented-project')),
+      new AIMessage({ content: '', tool_calls: [{ id: 'look', name: 'getProjectTimeline', args: { projectId: source.id } }] }),
+      editReply(editCall('wrong-clip', source.id, { ...correctedTrim, clipId: 'clip-1' })),
+      editReply(editCall('right', source.id)),
+      editReply(editCall('replay', source.id)),
+      new AIMessage('Done.'));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode });
+    expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(result.messages.at(-1)?.text).toBe('Done.');
+    const messages = invoke.mock.calls.at(-1)![0] as readonly BaseMessage[];
+    const texts = messages.map(message => String(message.content));
+    expect(texts.some(text => text.includes('The edit has the wrong shape. operations:'))).toBe(true);
+    expect(texts.some(text => text.includes(`This chat can edit projectId ${source.id}`))).toBe(true);
+    expect(texts.some(text => text.includes('already saved for this request'))).toBe(true);
+    expect(await projects.list()).toHaveLength(2);
+    expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it('offers a range that fits when a cut runs past the end of the timeline', async () => {
+  await withProposalProject(async (_projects, server, source) => {
+    const check = (...ranges: { startMs: number; endMs: number }[]) => server.checkProjectEdit(source.id, { projectId: source.id, ranges });
+    expect((await check({ startMs: 20_000, endMs: 35_000 }))?.help).toMatchObject({
+      fix: expect.stringContaining('only 30000 ms long'), example: { ranges: [{ startMs: 15_000, endMs: 30_000 }] } });
+    expect((await check({ startMs: 0, endMs: 90_000 }))?.help.example).toEqual({ ranges: [{ startMs: 0, endMs: 30_000 }] });
+    expect((await check({ startMs: 9000, endMs: 12_000 }, { startMs: 1000, endMs: 5000 }))?.help.fix).toContain('earliest to latest');
+    expect(await check({ startMs: 15_000, endMs: 30_000 })).toBeNull();
+  });
+});
+
+it('asks for every operation again and names a field that was left out', async () => {
+  await withProposalProject(async (_projects, server, source) => {
+    const rejection = await server.checkProjectEdit(source.id, { projectId: source.id, operations: [correctedTrim, { action: 'title.add', atMs: 2000, text: 'Hello' }] });
+    expect(rejection?.help.fix).toContain('This operation has no id; the example shows it.');
+    expect(rejection?.help.fix).toContain('None of the 2 operations were saved. Send all of them again together');
+  });
+});
+
+it('checks what an edit would do to the focus before asking, and saves nothing outside it', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const reorder = { projectId: source.id, operations: [{ action: 'clip.move', clipId: 'picture', trackId: source.timeline.tracks.find(track => track.kind === 'video')!.id, startMs: 5000 }] };
+    const rejection = await server.checkProjectEdit(source.id, reorder, undefined, 'sound');
+    expect(agentFocusRefusal('sound', 'createProjectEdit', reorder)).toBeNull();
+    expect(rejection).toMatchObject({ error: expect.stringContaining('only the volume'), validation: { phase: 'pre-write' } });
+    expect(await server.checkProjectEdit(source.id, reorder)).toBeNull();
+    expect(await server.createProjectEdit(reorder, undefined, undefined, undefined, 'sound')).toMatchObject({ success: false });
+    expect(await projects.list()).toHaveLength(1);
+  });
+});
+
+it('gives up after five refused edits and explains the last one', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const wrong = [0, 1, 2, 3, 4].map(index => editReply(editCall(`wrong-${index}`, source.id, { ...correctedTrim, clipId: `clip-${index}` })));
+    const { session, invoke } = await correctionSession(server, ...wrong, new AIMessage('I could not find that clip.'));
+    const input = { ...correctionInput(source), approvalMode: 'full-access' as const };
+    const result = await session.sendMessage(input);
+    expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(result.messages.at(-1)?.text).toBe('I could not find that clip.');
+    expect(invoke).toHaveBeenCalledTimes(6);
+    expect(String((invoke.mock.calls[5]![0] as readonly BaseMessage[])[0]!.content)).toContain('Do not call any more tools.');
+    expect(await projects.list()).toHaveLength(1);
+  });
+});
+
+it('nudges a model that stops without a word, then reports it if it keeps happening', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const empty = () => new AIMessage({ content: '', additional_kwargs: { reasoning_content: 'I will trim it.' } });
+    const { session, invoke } = await correctionSession(server, empty(), editReply(editCall('right', source.id)), new AIMessage('Done.'),
+      empty(), empty(), empty(), empty(), empty());
+    const input = { ...correctionInput(source), approvalMode: 'full-access' as const };
+    expect((await session.sendMessage(input)).messages.at(-1)?.text).toBe('Done.');
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('Your last reply was empty');
+    expect(invoke.mock.calls.map(([, options]) => options?.localOllamaThink)).toEqual([undefined, false, undefined]);
+    expect(await projects.list()).toHaveLength(2);
+    expect((await session.sendMessage({ ...input, text: 'Again.' })).messages.at(-1)?.text).toContain('stopped several times');
+    expect(invoke).toHaveBeenCalledTimes(8);
     expect(await projects.list()).toHaveLength(2);
   });
 });
 
-it.each(['malformed', 'foreign-target', 'reused-id', 'multiple', 'remote', 'cloud-model'] as const)(
-  'ends the turn without writing on a %s correction', async kind => {
-    await withProposalProject(async (projects, server, source) => {
-      const call = editCall(kind === 'reused-id' ? 'initial' : 'corrected',
-        kind === 'foreign-target' ? 'wrong-project' : source.id,
-        kind === 'malformed' ? { ...correctedTrim, atMs: '20000' } : correctedTrim);
-      const { session, invoke } = await correctionSession(server,
-        editReply(editCall('initial', source.id, { ...correctedTrim, edge: 'end' })),
-        editReply(call, ...(kind === 'multiple' ? [editCall('second', source.id)] : [])));
-      const input = correctionInput(source);
-      const result = await session.sendMessage({ ...input, approvalMode: 'auto-edit',
-        ...(kind === 'remote' ? { ollamaBaseUrl: 'https://remote.example' } : {}),
-        ...(kind === 'cloud-model' ? { modelId: 'local_ollama/qwen:cloud' } : {}) });
-      expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
-      const secondRequest = invoke.mock.calls[1]?.[1];
-      if (kind === 'remote' || kind === 'cloud-model') expect(secondRequest?.localOllamaOnly).toBeUndefined();
-      else expect(secondRequest?.localOllamaOnly).toBe(true);
-      expect(invoke).toHaveBeenCalledTimes(2);
-      expect(await projects.list()).toHaveLength(1);
-      expect(await projects.open(source.id)).toEqual(source);
-    });
-  }
-);
-
-it.each(['deny', 'cancel', 'stale', 'lost-response'] as const)('never replays after %s at the correction boundary', async end => {
+it('reports a saved edit itself when the model finishes without a word, and never asks for another', async () => {
   await withProposalProject(async (projects, server, source) => {
-    const { session, invoke } = await correctionSession(server,
-      editReply(editCall('initial', source.id, { ...correctedTrim, edge: 'end' })),
-      editReply(editCall('corrected', source.id)),
-      editReply(editCall('replay', source.id)));
-    const input = correctionInput(source);
-    const pending = await session.sendMessage({ ...input, approvalMode: 'auto-edit' });
-    expect(pending.pendingApproval?.toolCallId).toBe('corrected');
-    expect(await projects.list()).toHaveLength(1);
-    if (end === 'cancel') await session.cancelConversation({ conversationId: input.conversationId });
-    if (end === 'stale') await projects.rename(source.id, 'Saved while approval was pending');
-    if (end === 'lost-response') server.setProjectTimelineChangeNotifier(() => { throw new Error('Lost result after save'); });
-    const approve = { conversationId: input.conversationId, toolCallId: 'corrected', decision: end === 'deny' ? 'deny' as const : 'approve' as const };
-    const ended = await session.respondToApproval(approve);
-    expect(ended).toMatchObject({ status: 'idle', pendingApproval: null });
-    await session.respondToApproval(approve);
-    expect(invoke).toHaveBeenCalledTimes(end === 'cancel' ? 2 : 3);
-    expect(await projects.list()).toHaveLength(end === 'lost-response' ? 2 : 1);
-    if (end !== 'stale') expect(await projects.open(source.id)).toEqual(source);
+    const { session, invoke } = await correctionSession(server, editReply(editCall('right', source.id)), new AIMessage(''), editReply(editCall('extra', source.id, { ...correctedTrim, atMs: 9000 })));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
+    expect(result.messages.at(-1)?.text).toMatch(/^Saved as ".+", 20\.0 seconds long\. The original is unchanged\. Changes made: clip trim\. The model gave no summary, so check that nothing you asked for is missing\.$/u);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(await projects.list()).toHaveLength(2);
   });
 });
 
-it.each(['deny', 'lost-response'] as const)('does not open a recovery window after an initial %s', async end => {
+it.each([[60, 60_000], [0, undefined], [undefined, 300_000]])('passes a thinking limit of %s seconds and retries without thinking when it is reached', async (thinkingLimitSeconds, limitMs) => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server, editReply(editCall('right', source.id)), new AIMessage('Trimmed.'));
+    invoke.mockImplementationOnce(async () => { throw new LocalThinkingLimitError(); });
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access', thinkingLimitSeconds });
+    expect(result).toMatchObject({ status: 'idle' });
+    expect(result.messages.at(-1)?.text).toBe('Trimmed.');
+    expect(invoke.mock.calls.map(([, options]) => [options?.localOllamaThink, options?.localOllamaThinkingLimitMs]))
+      .toEqual([[undefined, limitMs], [false, limitMs], [undefined, limitMs]]);
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('spent the whole thinking limit');
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it.each(['calls the tool', 'only shows it'] as const)('asks once for a real call when an edit arrives as text, and the model %s', async outcome => {
+  await withProposalProject(async (projects, server, source) => {
+    const shown = replyWithDraft({ projectId: source.id, operations: [correctedTrim] }, 'json');
+    const { session, invoke } = await correctionSession(server, shown,
+      ...(outcome === 'calls the tool' ? [editReply(editCall('right', source.id)), new AIMessage('Done.')] : [shown]));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
+    expect(result.status).toBe('idle');
+    expect(result.messages.at(-1)?.text).toBe(outcome === 'calls the tool' ? 'Done.' : shown.content);
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('described an edit in text without calling a tool');
+    expect(await projects.list()).toHaveLength(outcome === 'calls the tool' ? 2 : 1);
+  });
+});
+
+it('gives the next request a fresh set of attempts', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const wrong = (id: string) => editReply(editCall(id, source.id, { ...correctedTrim, clipId: id }));
+    const { session } = await correctionSession(server, wrong('a'), wrong('b'), wrong('c'), wrong('d'), new AIMessage('Which clip?'),
+      wrong('e'), editReply(editCall('right', source.id)), new AIMessage('Done.'));
+    const input = { ...correctionInput(source), approvalMode: 'full-access' as const };
+    await session.sendMessage(input);
+    expect((await session.sendMessage({ ...input, text: 'The picture clip.' })).messages.at(-1)?.text).toBe('Done.');
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it('asks again rather than reusing an earlier approval for a repeated call ID', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session } = await correctionSession(server, editReply(editCall('same', source.id)),
+      editReply(editCall('same', source.id, { ...correctedTrim, atMs: 10000 })), new AIMessage('Stopped.'));
+    const input = correctionInput(source);
+    await session.sendMessage(input);
+    const result = await session.respondToApproval({ conversationId: input.conversationId, toolCallId: 'same', decision: 'approve' });
+    expect(result.messages.at(-1)?.text).toBe('Stopped.');
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it.each(['deny', 'cancel', 'lost-response'] as const)('does not try again after %s', async end => {
   await withProposalProject(async (projects, server, source) => {
     const { session, invoke } = await correctionSession(server,
       editReply(editCall('initial', source.id)), editReply(editCall('attempted-replay', source.id)));
     if (end === 'lost-response') server.setProjectTimelineChangeNotifier(() => { throw new Error('Lost initial result after save'); });
     const input = correctionInput(source);
     expect((await session.sendMessage(input)).pendingApproval?.toolCallId).toBe('initial');
+    if (end === 'cancel') await session.cancelConversation({ conversationId: input.conversationId });
     const ended = await session.respondToApproval({ conversationId: input.conversationId, toolCallId: 'initial',
       decision: end === 'deny' ? 'deny' : 'approve' });
     expect(ended).toMatchObject({ status: 'idle', pendingApproval: null });
     expect(await projects.list()).toHaveLength(end === 'lost-response' ? 2 : 1);
     expect(await projects.open(source.id)).toEqual(source);
-    expect(invoke).toHaveBeenCalledTimes(2);
-    expect(invoke.mock.calls[1]?.[1]?.localOllamaOnly).toBeUndefined();
+    expect(invoke).toHaveBeenCalledTimes(end === 'cancel' ? 1 : 2);
   });
 });
 
@@ -254,14 +357,13 @@ it('cannot recover from a tool response that only claims a pre-write rejection i
     const invoke = vi.fn(async (_messages: readonly unknown[], _options?: AgentChatModelOptions) =>
       editReply(editCall('first-or-replay', source.id)));
     const session = new AgentChatSessionManager(buildAgentChatGraph({
-      tools, mutatingToolNames: agentChatMutatingToolNames(tools), childEditRecovery: server,
+      tools, mutatingToolNames: agentChatMutatingToolNames(tools), projectEditCheck: server,
       createModel: () => ({ invoke })
     }));
     const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'auto-edit' });
     expect(result).toMatchObject({ status: 'idle', pendingApproval: null });
     expect(createEdit).toHaveBeenCalledOnce();
     expect(invoke).toHaveBeenCalledTimes(2);
-    expect(invoke.mock.calls[1]?.[1]?.localOllamaOnly).toBeUndefined();
     expect(await projects.list()).toHaveLength(1);
   });
 });

@@ -30,7 +30,8 @@ import {
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
 import { agentFocusResultViolation, type AgentEditFocus } from '../shared/agentEditFocus';
-import { applyEditorOperations, editingCapabilities, type EditorOperationIssue } from '../shared/editorOperations';
+import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
+import { malformedProjectEdit, rejectedProjectEdit, type ProjectEditRejection } from '../shared/projectEditHelp';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
@@ -39,7 +40,7 @@ import { timelineDurationMs } from '../shared/timelineLogic';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
-import { resolveVideoInspectionRange, sampleVideoInspectionSeconds } from '../shared/videoInspectionRange';
+import { resolveVideoInspectionRange, sampleVideoInspectionSeconds, VIDEO_INSPECTION_WINDOW_MS } from '../shared/videoInspectionRange';
 import type { ExportIpcService } from './exportIpcService';
 import { CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, isAutomaticCaptionId } from '../shared/captionStyle';
 import { socialSafeArea } from '../shared/socialSafeArea';
@@ -86,7 +87,7 @@ function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevisio
 }
 
 class ProjectEditValidationError extends Error {
-  constructor(message: string, readonly issue: EditorOperationIssue) { super(message); }
+  constructor(readonly rejection: ProjectEditRejection) { super(rejection.error); }
 }
 
 function applyProjectEditTimeline(
@@ -95,18 +96,23 @@ function applyProjectEditTimeline(
   operations: readonly Record<string, unknown>[],
   editFocus: AgentEditFocus
 ) {
-  if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
+  const reject = (error: string, detail: Pick<Parameters<typeof rejectedProjectEdit>[0], 'operationIndex' | 'issue'> = {}): never => {
+    throw new ProjectEditValidationError(rejectedProjectEdit({ error, timeline: source.timeline, operations: edit.operations, ranges: edit.ranges, ...detail }));
+  };
+  if (edit.ranges) {
+    try {
+      return retainTimelineRanges(source.timeline, edit.ranges);
+    } catch (error) {
+      return reject(error instanceof Error ? error.message : 'The timeline ranges could not be applied.');
+    }
+  }
   if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) {
-    throw new Error('An import alias conflicts with an existing asset.');
+    return reject('An import alias conflicts with an existing asset.');
   }
   const result = applyEditorOperations(source.timeline, operations, source.assets);
-  if (!result.success) {
-    if (result.issue) throw new ProjectEditValidationError(result.error, result.issue);
-    throw new Error(result.error);
-  }
+  if (!result.success) return reject(result.error, { operationIndex: result.operationIndex, issue: result.issue });
   const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
-  if (violation) throw new Error(violation);
-  return result.timeline;
+  return violation ? reject(violation) : result.timeline;
 }
 
 /** Injectable frame extractor so tests never need a real FFmpeg runtime. */
@@ -405,9 +411,9 @@ export class OpenVideoMcpServer {
 
   @McpTool({
     description:
-      'Watch a project video asset: samples a small set of frames across the video (or a focused startMs–endMs section) ' +
-      'so the model can see what is on screen. Read-only. The frames are attached to the conversation as images with ' +
-      'timestamps. Set perSecond with startMs/endMs for one frame per second in a window of up to 20 seconds. ' +
+      'Watch a project video asset so the model can see what is on screen. Read-only. The frames are attached to the conversation as images with timestamps. ' +
+      'To find something, first send only projectId and assetId: the frames then cover the whole video. ' +
+      'After you have seen it in a frame, send perSecond=true with startMs/endMs no more than 20 seconds apart around that frame to get exact times. A longer window gets evenly spaced frames instead. ' +
       'Read visible text from the images when relevant. Use a vision-capable model.',
     input: z.object({
       projectId: z.string().min(1),
@@ -451,12 +457,18 @@ export class OpenVideoMcpServer {
       const endMs = params.maxFrames === undefined
         ? params.endMs
         : Math.min(params.endMs ?? durationMs, startMs + params.maxFrames * 1000);
-      const range = params.perSecond ? resolveVideoInspectionRange(durationMs, startMs, endMs) : null;
-      const timestampsMs = params.perSecond ? (range === null ? [] : sampleVideoInspectionSeconds(range)) : planFrameTimestamps({
+      // One frame per second cannot reach the end of a long window. Stopping early would hide the rest of the
+      // footage from a model that asked for all of it, so spread the same frames over the whole window.
+      const requestedEndMs = Math.min(params.endMs ?? durationMs, durationMs);
+      const spread = params.perSecond === true && (params.endMs !== undefined || params.startMs === undefined)
+        && requestedEndMs - startMs > Math.min(VIDEO_INSPECTION_WINDOW_MS, (params.maxFrames ?? WATCH_FRAME_HARD_CAP) * 1000);
+      const perSecond = params.perSecond === true && !spread;
+      const range = perSecond ? resolveVideoInspectionRange(durationMs, startMs, endMs) : null;
+      const timestampsMs = perSecond ? (range === null ? [] : sampleVideoInspectionSeconds(range)) : planFrameTimestamps({
         durationMs,
         startMs: params.startMs,
         endMs: params.endMs,
-        maxFrames: params.maxFrames
+        maxFrames: spread ? params.maxFrames ?? WATCH_FRAME_HARD_CAP : params.maxFrames
       });
       if (timestampsMs.length === 0) {
         return { success: false as const, error: 'The requested range contains nothing to sample.' };
@@ -480,6 +492,8 @@ export class OpenVideoMcpServer {
         return { success: false as const, error: 'FFmpeg produced no frames for the requested range.' };
       }
 
+      const [seenFrom, seenTo] = [range?.startMs ?? startMs, range?.endMs ?? requestedEndMs];
+      const unseen = [[0, seenFrom], [seenTo, durationMs]].filter(([from, to]) => to! - from! >= 1000);
       return {
         success: true as const,
         projectId: params.projectId,
@@ -492,7 +506,11 @@ export class OpenVideoMcpServer {
           `Sampled ${frames.length} frames from "${asset.displayName}" at ` +
           `${frames.map((frame) => formatFrameTimestamp(frame.timeMs)).join(', ')}. ` +
           'The frames are attached to the conversation as images in chronological order.' +
-          (range === null ? '' : ` Inspected ${range.startMs}–${range.endMs} ms of ${durationMs} ms.`),
+          (range === null ? '' : ` Inspected ${range.startMs}–${range.endMs} ms of ${durationMs} ms.`) +
+          (unseen.length === 0 ? '' : ` NOT inspected: ${unseen.map(([from, to]) => `${from}–${to} ms`).join(' and ')}. ` +
+            'If these frames do not clearly show what the user asked about, watch the rest before editing. Do not guess.') +
+          (spread ? ` That window is too long for one frame per second, so these are spread evenly over ${startMs}–${requestedEndMs} ms, about ${((requestedEndMs - startMs) / frames.length / 1000).toFixed(1)} seconds apart. ` +
+            'Anything between them was not seen. For exact times, call again with perSecond and a window of up to 20 seconds around the relevant frame.' : ''),
         frames: frames.map((frame) => ({
           timeMs: frame.timeMs,
           timestamp: formatFrameTimestamp(frame.timeMs),
@@ -1121,14 +1139,40 @@ export class OpenVideoMcpServer {
     return source ? projectEditRevision(source) : null;
   }
 
+  /** Apply an edit to an in-memory copy of its saved source. Throws when it does not fit; never writes. */
+  private async dryRunProjectEdit(store: ProjectStore, source: LocalProjectSnapshot, edit: z.infer<typeof projectEditInput>, signal: AbortSignal | undefined, editFocus: AgentEditFocus): Promise<void> {
+    const imported = await prepareProjectAssetImports(store, edit.projectId, edit.imports ?? [], signal);
+    const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
+    applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations, editFocus);
+  }
+
+  /**
+   * Explain why an agent's edit would be refused, before anyone is asked to approve it.
+   * Null means it fits, or that only running it can tell.
+   */
+  async checkProjectEdit(projectId: string, params: unknown, signal?: AbortSignal, editFocus: AgentEditFocus = 'everything'): Promise<ProjectEditRejection | null> {
+    const input = projectEditInput.safeParse(params);
+    if (!input.success) return malformedProjectEdit(projectId, input.error.issues);
+    const source = await this.projectStore?.open(input.data.projectId);
+    if (!source || !this.projectStore) return null;
+    try {
+      await this.dryRunProjectEdit(this.projectStore, source, input.data, signal, editFocus);
+      return null;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof ProjectEditValidationError) return error.rejection;
+      // Import lookups refuse with plain errors. Coded ones are file-system faults the model cannot correct.
+      return error instanceof Error && !('code' in error)
+        ? rejectedProjectEdit({ error: error.message, timeline: source.timeline, operations: input.data.operations }) : null;
+    }
+  }
+
   async validateProjectEditDraft(edit: z.infer<typeof projectEditInput>, expectedRevision: string, signal?: AbortSignal, editFocus: AgentEditFocus = 'everything'): Promise<boolean> {
     try {
       const source = await this.projectStore?.open(edit.projectId);
       if (!source || !this.projectStore) return false;
       assertProjectEditRevision(source, expectedRevision);
-      const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
-      const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
-      applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations, editFocus);
+      await this.dryRunProjectEdit(this.projectStore, source, edit, signal, editFocus);
       return true;
     } catch {
       signal?.throwIfAborted();
@@ -1162,7 +1206,7 @@ export class OpenVideoMcpServer {
     } catch (error) {
       if (!signal?.aborted && error instanceof ProjectEditValidationError) {
         // Only the timeline callback can produce this error. The store runs it before staging child assets.
-        return { success: false, error: error.message, validation: { phase: 'pre-write' as const, issue: error.issue } };
+        return error.rejection;
       }
       return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
     }

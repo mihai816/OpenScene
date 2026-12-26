@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { buildAgentChatGraph } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { AGENT_EDIT_FOCUSES, agentFocusPrompt, agentFocusRefusal, agentFocusResultViolation, toolsForAgentEditFocus, type AgentEditFocus } from '../src/shared/agentEditFocus';
+import type { AgentChatApprovalMode } from '../src/shared/agentChat';
 import { applyEditorOperations } from '../src/shared/editorOperations';
 import { projectEditInput } from '../src/shared/projectEditBatch';
 import { parseTimelineDocument } from '../src/shared/timelineDocumentValidators';
@@ -70,7 +71,7 @@ function chat(responses: AIMessage[]) {
     mutatingToolNames: new Set(['createProjectEdit']),
     createModel: config => { models.push(config.editFocus); return { invoke: async messages => { prompts.push(messages); return responses[index++] ?? new AIMessage('Done'); } }; }
   }));
-  const send = (editFocus?: AgentEditFocus) => session.sendMessage({ conversationId: 'c', text: 'Improve it', modelId: 'qwen2.5-coder',
+  const send = (editFocus?: AgentEditFocus, approvalMode?: AgentChatApprovalMode) => session.sendMessage({ ...(approvalMode ? { approvalMode } : {}), conversationId: 'c', text: 'Improve it', modelId: 'qwen2.5-coder',
     ...(editFocus ? { editFocus } : {}), activeProject: { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 } });
   return { runs, prompts, models, session, send };
 }
@@ -100,11 +101,14 @@ it('stops after repeated refusals and rejects an unknown focus', async () => {
   expect(runs).not.toHaveBeenCalled();
 });
 
-it('lets a focused edit be corrected after the editor rejects it, and leaves unfocused requests as they were', async () => {
+it('lets an edit be corrected after the editor rejects it, but never repeats one that may have been saved', async () => {
   const fit = (id: string) => edit(id, { action: 'clip.fit', mode: 'cover' });
-  for (const [focus, calls] of [['framing', 2], ['everything', 1]] as const) {
+  for (const [focus, beforeWriting, calls] of [['framing', true, 2], ['everything', true, 2], ['framing', false, 1], ['everything', false, 1]] as const) {
     const { runs, session, send } = chat([fit('1'), fit('2')]);
-    runs.mockResolvedValueOnce('{"success":false,"error":"Operation 1: Unknown operation."}');
+    runs.mockImplementationOnce(async (_args, config) => {
+      if (beforeWriting) (config.configurable?.onProjectEditPreWriteRejection as () => void)();
+      return '{"success":false,"error":"Operation 1: Unknown operation."}';
+    });
     let turn = await send(focus);
     while (turn.pendingApproval) turn = await session.respondToApproval({ conversationId: 'c', toolCallId: turn.pendingApproval.toolCallId, decision: 'approve' });
     expect(turn.status).toBe('idle');
@@ -112,7 +116,14 @@ it('lets a focused edit be corrected after the editor rejects it, and leaves unf
   }
 });
 
-it('asks once more when a focused model answers with nothing or only describes the edit', async () => {
+it('full access skips the question but not the focus', async () => {
+  const { runs, prompts, send } = chat([edit('bad', { action: 'clip.delete', clipId: 'a' }), edit('good', { action: 'clip.fit', mode: 'cover' })]);
+  expect(await send('framing', 'full-access')).toMatchObject({ status: 'idle', pendingApproval: null });
+  expect(String(prompts[1]!.at(-1)!.content)).toContain('outside the "Framing" focus');
+  expect(runs.mock.calls.map(([args]) => (args as { operations: { action: string }[] }).operations[0]!.action)).toEqual(['clip.fit']);
+});
+
+it('asks again when a focused model answers with nothing or only describes the edit', async () => {
   const empty = () => new AIMessage('');
   const recovered = chat([empty(), edit('1', { action: 'clip.fit', mode: 'cover' })]);
   expect((await recovered.send('framing')).pendingApproval?.toolCallId).toBe('1');
@@ -123,9 +134,9 @@ it('asks once more when a focused model answers with nothing or only describes t
   expect(described.prompts).toHaveLength(3);
   const asking = chat([new AIMessage('Fill or fit?'), new AIMessage('unused')]);
   expect((await asking.send('framing')).messages.at(-1)?.text).toBe('Fill or fit?');
-  const silent = chat([empty(), empty(), new AIMessage('unused')]);
+  const silent = chat([empty(), empty(), new AIMessage('Fill or fit?'), new AIMessage('unused')]);
   expect(await silent.send('framing')).toMatchObject({ status: 'idle' });
-  expect(silent.prompts).toHaveLength(2);
+  expect(silent.prompts).toHaveLength(3);
 });
 
 it('does not offer a proposal that leaves the focus, and applies an accepted one under that focus', async () => {

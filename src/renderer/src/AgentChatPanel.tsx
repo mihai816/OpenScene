@@ -478,11 +478,11 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 21s7-3.5 7-10V5l-7-2-7 2v6c0 6.5 7 10 7 10Z" /><path d="m9 12 2 2 4-4" />
                     </svg>
-                    <span>{t(approvalMode === 'auto-edit' ? 'Auto-approve edits' : 'Ask for approval')}</span>
+                    <span>{t(approvalMode === 'full-access' ? 'Full access' : approvalMode === 'auto-edit' ? 'Auto-approve edits' : 'Ask for approval')}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={6} className="agent-chat-permission-menu">
-                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode !== 'auto-edit'}
+                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode === 'ask'}
                     onSelect={() => setApprovalMode('ask')}>
                     <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
                     <span>{t('Ask for approval')}</span>
@@ -491,6 +491,11 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                     onSelect={() => setApprovalMode('auto-edit')}>
                     <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
                     <span>{t('Auto-approve edits')}<small>{t('Timeline and node edits in this project')}</small></span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode === 'full-access'}
+                    onSelect={() => setApprovalMode('full-access')}>
+                    <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
+                    <span>{t('Full access')}<small>{t('Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask.')}</small></span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>}

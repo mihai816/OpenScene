@@ -42,6 +42,26 @@ export const EDITOR_OPERATION_FIELDS = {
 export type EditorOperationName = keyof typeof EDITOR_OPERATION_FIELDS;
 export const EDITOR_OPERATION_NAMES = Object.keys(EDITOR_OPERATION_FIELDS) as EditorOperationName[];
 
+/** Correct operations for the edits people ask for most. IDs are placeholders. */
+export const EDITOR_OPERATION_EXAMPLES: Partial<Record<keyof typeof EDITOR_OPERATION_FIELDS, Readonly<Record<string, unknown>>>> = {
+  'clip.trim': { action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 },
+  'clip.move': { action: 'clip.move', clipId: 'existing-clip-id', trackId: 'existing-track-id', startMs: 2000 },
+  'clip.fit': { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' },
+  'output.set': { action: 'output.set', shape: 'portrait' },
+  'clip.reorder': { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id', 'second-clip-id'] },
+  'clip.split': { action: 'clip.split', clipId: 'existing-clip-id', id: 'new-right-clip-id', atMs: 5000 },
+  'clip.delete': { action: 'clip.delete', clipId: 'existing-clip-id' },
+  'clip.duplicate': { action: 'clip.duplicate', clipId: 'existing-clip-id', id: 'new-clip-id', startMs: 30000 },
+  'clip.add': { action: 'clip.add', id: 'new-clip-id', assetId: 'existing-asset-id', trackId: 'existing-track-id', startMs: 0, sourceStartMs: 0, sourceEndMs: 5000 },
+  'clip.effects': { action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.5, fadeInMs: 500 } },
+  'title.add': { action: 'title.add', id: 'new-title-id', atMs: 2000, text: 'Hello' },
+  'title.update': { action: 'title.update', titleId: 'existing-title-id', changes: { text: 'New text', timelineStartMs: 2000, timelineEndMs: 4000 } },
+  'title.remove': { action: 'title.remove', titleId: 'existing-title-id' },
+  'track.add': { action: 'track.add', id: 'new-track-id', kind: 'video', name: 'Overlay' },
+  'transition.set': { action: 'transition.set', atMs: 5000, type: 'crossfade', durationMs: 400 },
+  'timeline.insertGap': { action: 'timeline.insertGap', atMs: 0, durationMs: 4000, idPrefix: 'gap' }
+};
+
 export type EditorOperationIssue = {
   readonly code: 'missing_action' | 'unknown_action' | 'unsupported_fields' | 'invalid_field';
   readonly operationIndex: number;
@@ -114,7 +134,7 @@ function updateTitleChanges(timeline: TimelineDocument, titleId: string, raw: un
 /** One atomic, bounded command surface for the UI and both agents. Nothing is persisted here. */
 export function applyEditorOperations(timeline: TimelineDocument, operations: readonly unknown[], assets: readonly MediaAsset[] = []):
   { readonly success: true; readonly timeline: TimelineDocument; readonly outputIds: readonly string[] } |
-  { readonly success: false; readonly error: string; readonly issue?: EditorOperationIssue } {
+  { readonly success: false; readonly error: string; readonly operationIndex?: number; readonly issue?: EditorOperationIssue } {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 64) return { success: false, error: 'Use between 1 and 64 operations.' };
   let next = timeline;
   const outputIds: string[] = [];
@@ -353,9 +373,9 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
         next = parsed;
       } catch (error: unknown) {
         const message = `Operation ${index + 1}: ${error instanceof Error ? error.message : 'Invalid edit.'}`;
-        if (!(error instanceof OperationInputError)) return { success: false, error: message };
+        if (!(error instanceof OperationInputError)) return { success: false, error: message, operationIndex: index + 1 };
         const { field, ...issue } = error.issue;
-        return { success: false, error: message,
+        return { success: false, error: message, operationIndex: index + 1,
           issue: { ...issue, operationIndex: index + 1, path: `operations[${index}]${field ? `.${field}` : ''}` } };
       }
     }
@@ -387,6 +407,7 @@ export function editingCapabilities() {
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,
     clipEffectRanges: Object.fromEntries(Object.entries(CLIP_EFFECT_RANGES).filter(([name]) => name !== 'volumeDb')),
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, captionAnimations: CAPTION_ANIMATIONS, defaultShadow: DEFAULT_TITLE_SHADOW,
-    examples: [{ action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 }, { action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }, { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
+    examples: [...Object.values(EDITOR_OPERATION_EXAMPLES),
+      { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };
 }

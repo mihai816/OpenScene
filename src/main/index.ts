@@ -695,7 +695,7 @@ async function installIpcHandlers(): Promise<void> {
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
-    childEditRecovery: mcpServerInstance,
+    projectEditCheck: mcpServerInstance,
     perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
     createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService)
   });

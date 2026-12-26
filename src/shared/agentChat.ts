@@ -53,8 +53,6 @@ export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName:
 export interface AgentToolCallProposal {
   /** Main-process validated eligibility; omitted for exact-action/spend tools. */
   readonly approvalGroup?: AgentApprovalGroup;
-  /** This correction is tied to a saved timeline and cannot autosave the editor. */
-  readonly editCorrection?: true;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
@@ -62,7 +60,8 @@ export interface AgentToolCallProposal {
 
 export type AgentChatStatus = 'idle' | 'thinking' | 'awaiting-approval' | 'error';
 export type AgentChatInteractionMode = 'project-tools' | 'proposal-only';
-export type AgentChatApprovalMode = 'ask' | 'auto-edit';
+/** `auto-edit` covers timeline edits to the open project; `full-access` covers all local work on its saved family. */
+export type AgentChatApprovalMode = 'ask' | 'auto-edit' | 'full-access';
 
 export function resolveAgentChatInteractionMode(mode: AgentChatInteractionMode, text: string): AgentChatInteractionMode {
   const explicitNoApply = /(?:^|[.!?;]\s+)(?:please\s+)?(?:do\s+not|don['’]t)\s+(?:apply|execute|make)\s+(?:it|the (?:edit|changes?|proposal))(?:$|[.!?])/iu;
@@ -112,6 +111,8 @@ export interface AgentChatSendInput {
   readonly openAiAuthMode?: OpenAiAuthMode | undefined;
   readonly reasoningEffort?: ReasoningEffort | undefined;
   readonly ollamaBaseUrl?: string | undefined;
+  /** Local Ollama models only. 0 turns the limit off. */
+  readonly thinkingLimitSeconds?: number | undefined;
   readonly contextAssets?: readonly EditAgentContextAsset[] | undefined;
   readonly activeProject?: EditAgentProjectContext | undefined;
   /**

@@ -160,6 +160,23 @@ describe('agent chat graph', () => {
     expect(await run('export', MUTATING_TOOL_NAME, 'current')).toMatchObject({ status: 'awaiting-approval' });
   });
 
+  it('runs local work without asking in full access, and still asks for paid, external and unrelated work', async () => {
+    const names = ['createProjectEdit', 'exportProjectVideo', 'transcribeProjectVideoRange', 'saveProjectBrandStyle', 'createAutoClipShorts',
+      'generateProjectSpeech', 'callMcpServerTool', 'renderHyperframesTitle', 'toolAddedLater'];
+    const tools = names.map(name => tool(async () => 'Ran', { name, description: name, schema: z.object({ projectId: z.string() }) }));
+    const activeProject = { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 };
+    const run = async (name: string, projectId = 'current') => (await new AgentChatSessionManager(buildAgentChatGraph({
+      tools, mutatingToolNames: new Set(names), spendToolNames: new Set(['createAutoClipShorts', 'generateProjectSpeech']),
+      perCallApprovalToolNames: new Set(['generateProjectSpeech', 'callMcpServerTool', 'renderHyperframesTitle', 'saveProjectBrandStyle']),
+      canEditRelatedProject: async (_active, target) => target === 'saved-child',
+      createModel: scriptedModel([new AIMessage({ content: '', tool_calls: [{ id: 'call', name, args: { projectId } }] }), new AIMessage('Finished.')])
+    })).sendMessage({ conversationId: `${name}-${projectId}`, text: 'Do it', modelId: 'remote-model', approvalMode: 'full-access', activeProject })).status;
+    for (const name of names.slice(0, 4)) expect(await run(name), name).toBe('idle');
+    expect(await run('createProjectEdit', 'saved-child')).toBe('idle');
+    expect(await run('createProjectEdit', 'unrelated')).toBe('awaiting-approval');
+    for (const name of names.slice(4)) expect(await run(name), name).toBe('awaiting-approval');
+  });
+
   it('delivers partial text and tool results while the same turn is still running', async () => {
     let release!: () => void;
     let reportToolResult!: () => void;

@@ -1,6 +1,6 @@
 import { providerRequestUsage } from './providerUsage';
 import { ollamaNativeModelId } from '../shared/ollamaModels';
-import { isLocalOllamaEditModel } from './ollamaDiscovery';
+import { isLocalOllamaEditModel, LocalThinkingLimitError } from './ollamaDiscovery';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
@@ -238,25 +238,34 @@ function stripResponsesOnlyPhase(messages: readonly BaseMessage[]): BaseMessage[
 async function invokeEditorModel(
   model: Pick<BaseChatModel, 'invoke' | 'stream'>,
   messages: BaseMessage[],
-  options?: AgentChatModelOptions
+  options?: AgentChatModelOptions,
+  thinkingLimit?: { readonly ms: number; readonly controller: AbortController }
 ) {
   const config = options?.signal ? { signal: options.signal } : undefined;
-  if (!options?.onText) return model.invoke(messages, config);
+  if (!options?.onText && !thinkingLimit) return model.invoke(messages, config);
 
   let aggregate: AIMessageChunk | undefined;
   let lastText = '';
   let lastUpdate = 0;
-  for await (const chunk of await model.stream(messages, config)) {
-    aggregate = aggregate ? aggregate.concat(chunk) : chunk;
-    const now = Date.now();
-    if (aggregate.text !== lastText && now - lastUpdate >= 40) {
-      lastText = aggregate.text;
-      lastUpdate = now;
-      options.onText(lastText);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for await (const chunk of await model.stream(messages, config)) {
+      aggregate = aggregate ? aggregate.concat(chunk) : chunk;
+      // Counted from the first token, so loading the model and reading a long prompt are free.
+      if (thinkingLimit) {
+        if (aggregate.text.trim() || aggregate.tool_calls?.length || aggregate.tool_call_chunks?.length) clearTimeout(timer);
+        else timer ??= setTimeout(() => thinkingLimit.controller.abort(), thinkingLimit.ms);
+      }
+      const now = Date.now();
+      if (options?.onText && aggregate.text !== lastText && now - lastUpdate >= 40) {
+        lastText = aggregate.text;
+        lastUpdate = now;
+        options.onText(lastText);
+      }
     }
-  }
+  } finally { clearTimeout(timer); }
   if (!aggregate) throw new Error('The model returned an empty response stream.');
-  if (aggregate.text !== lastText) options.onText(aggregate.text);
+  if (aggregate.text !== lastText) options?.onText?.(aggregate.text);
   return aggregate;
 }
 
@@ -282,10 +291,11 @@ export function createAgentChatModel(
     const invokeAndRecord = async (
       model: Parameters<typeof invokeEditorModel>[0],
       messages: Parameters<typeof invokeEditorModel>[1],
-      options: Parameters<typeof invokeEditorModel>[2]
+      options: Parameters<typeof invokeEditorModel>[2],
+      thinkingLimit?: Parameters<typeof invokeEditorModel>[3]
     ): ReturnType<typeof invokeEditorModel> => {
       const prepared = usesResponsesApi ? messages : stripResponsesOnlyPhase(messages);
-      const result = await invokeEditorModel(model, prepared, options);
+      const result = await invokeEditorModel(model, prepared, options, thinkingLimit);
       providerRequestUsage.record(spec.kind === 'chatgpt-codex' ? 'codex' : spec.kind === 'ollama' ? 'local_ollama' : spec.providerId, result.usage_metadata, usageEpoch);
       return result;
     };
@@ -303,15 +313,22 @@ export function createAgentChatModel(
         // headers arrive. client.abort() therefore cannot cancel a server that
         // never sends headers. Bind the invocation signal to fetch itself,
         // including body consumption, and isolate clients between invocations.
-        const invocationSignal = options?.signal;
+        const thinks = !format && options?.localOllamaThink !== false;
+        const limitMs = thinks ? options?.localOllamaThinkingLimitMs : undefined;
+        const limit = limitMs ? { ms: limitMs, controller: new AbortController() } : undefined;
+        const invocationSignal = limit ? AbortSignal.any([limit.controller.signal, ...(options?.signal ? [options.signal] : [])]) : options?.signal;
         const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
-          ...(format ? { think: false, format } : {}), fetch: (url, init) => {
+          ...(format ? { think: false, format } : thinks ? {} : { think: false }), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
           return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);
-        return invokeAndRecord(model, [...messages], options);
+        if (!limit) return invokeAndRecord(model, [...messages], options);
+        return invokeAndRecord(model, [...messages], { ...options, signal: invocationSignal! }, limit).catch((error: unknown) => {
+          // The user's own Stop wins over the limit.
+          throw limit.controller.signal.aborted && !options?.signal?.aborted ? new LocalThinkingLimitError() : error;
+        });
       } };
     }
 
