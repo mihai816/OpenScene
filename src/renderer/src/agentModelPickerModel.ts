@@ -1,4 +1,4 @@
-import { getDomainModels, type AiDomain, type AiDomainModelConfig } from '../../shared/aiDomainModels';
+import { aiDomainModelSelectionKey, getDomainModels, type AiDomain, type AiDomainModelConfig } from '../../shared/aiDomainModels';
 import { isProviderConnected } from '../../shared/llmProviders';
 import { isOpenAiCodexModelKey } from '../../shared/openAiAuth';
 
@@ -45,18 +45,19 @@ export function isAgentModelLinked(input: {
 export function buildAgentModelGroups(input: AgentModelPickerInput): readonly AgentModelGroup[] {
   const models = (input.models ?? getDomainModels(input.domain ?? 'edit-agent')).filter((model) => {
     if (!model.available) return false;
-    if (
-      !isAgentModelLinked({
+    const linked = model.connection === undefined
+      ? isAgentModelLinked({
         providerId: model.providerId,
         modelId: model.id,
         credentialStatus: input.credentialStatus,
         chatGptConnected: input.chatGptConnected,
         ...(input.linkedModelIds === undefined ? {} : { linkedModelIds: input.linkedModelIds })
       })
-    ) {
-      return false;
-    }
-    return model.id === input.activeModelId || input.isModelVisible?.(model.providerId, model.id) !== false;
+      : model.connection.route === 'codex-device'
+        ? input.chatGptConnected
+        : isProviderConnected(model.providerId, input.credentialStatus);
+    return linked && (aiDomainModelSelectionKey(model) === input.activeModelId
+      || input.isModelVisible?.(model.providerId, model.id) !== false);
   });
 
   const groups: { providerId: string; providerLabel: string; models: AiDomainModelConfig[] }[] = [];

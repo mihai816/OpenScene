@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ApiResponse } from '../shared/models';
-import type { SubtitleCue } from '../shared/narrationPlan';
+import { parseSubtitleCues, type SubtitleCue } from '../shared/narrationPlan';
 import type { ShortsJob, ShortsItem, ShortsRecipe, ShortsStartInput } from '../shared/shortsTypes';
 import { isShortsId, parseShortsAction, parseShortsStart } from '../shared/shortsValidators';
 import { buildShortsTimeline } from '../shared/shortsRecipe';
@@ -238,17 +238,29 @@ export class ShortsService {
         transcriptionId = response.value.id;
         for (;;) {
           if (signal.aborted) this.deps.transcription.cancel(transcriptionId);
+          const transcriptionSettled = this.deps.transcription.isSettled(transcriptionId);
           const transcription = this.deps.transcription.get(transcriptionId);
           if (!transcription) throw new Error('Transcription missing.');
           await this.patch(id, { transcription: { jobId: transcriptionId, status: transcription.status, progressPercent: transcription.progressPercent } });
-          if (this.deps.transcription.isSettled(transcriptionId)) {
+          if (transcriptionSettled) {
             signal.throwIfAborted();
             if (transcription.errorCode === 'no_spoken_segments' || transcription.errorCode === 'no_audio_track') break;
             if (transcription.status !== 'completed' || !transcription.draft) {
               await this.patch(id, { stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed', error: transcription.error ?? 'Local transcription produced no speech.' });
               return;
             }
-            cues = transcription.draft.cues;
+            const freshCues = transcription.draft.cues;
+            const validated = freshCues.length ? parseSubtitleCues(freshCues) : [];
+            // Validate every cue before clipping so out-of-source cues cannot hide other malformed data.
+            if (!validated || validated.some((cue, index) => cue.id !== freshCues[index]?.id)) {
+              await this.patch(id, { stage: 'failed', failureKind: 'transcription', errorCode: 'transcription_failed',
+                error: 'Local transcription returned invalid subtitle cues.' });
+              return;
+            }
+            cues = freshCues.flatMap(cue => {
+              if (cue.startMs >= measured.durationMs) return [];
+              return [cue.endMs > measured.durationMs ? { ...cue, endMs: measured.durationMs } : cue];
+            });
             break;
           }
           await this.delay();

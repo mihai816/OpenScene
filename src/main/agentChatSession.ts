@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { restoredEditResult, readRestoredEditResult } from './agentChatRestoredEdits';
 import { Command, INTERRUPT, isInterrupted, type StateSnapshot } from '@langchain/langgraph';
 import type { AgentChatCompactInput } from '../shared/agentChat';
@@ -6,6 +7,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type {
   AgentChatApprovalInput,
   AgentChatApprovalMode,
+  AgentChatEditDraft,
   AgentChatInteractionMode,
   AgentChatProgress,
   AgentChatToolActivity,
@@ -22,7 +24,9 @@ import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
-import { isAgentChatMessagePhase } from '../shared/agentChat';
+import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
+import { projectEditInput } from '../shared/projectEditBatch';
+import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
@@ -37,16 +41,62 @@ interface ConversationConfig {
   readonly activeProject: EditAgentProjectContext | null;
 }
 
+type EditDraft = {
+  readonly reference: AgentChatEditDraft;
+  readonly payload: Parameters<OpenVideoMcpServer['createProjectEdit']>[0];
+  readonly revision: string;
+};
+
+function parseEditDraftBody(draft: string | undefined): EditDraft['payload'] | null {
+  if (!draft || draft.length > 64_000) return null;
+  try {
+    const parsed = projectEditInput.safeParse(JSON.parse(draft));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+// Undefined means an unrelated reply. Null means a malformed or ambiguous draft.
+function readEditDraftPayload(text: string): EditDraft['payload'] | null | undefined {
+  const drafts: (string | undefined)[] = [];
+  let canonical = text.includes('```openscene-edit-draft');
+  let openFence: { marker: string; start: number; isDraft: boolean } | undefined;
+  for (const match of text.matchAll(/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gmu)) {
+    const marker = match[1]!;
+    const label = match[2]!.trim().toLowerCase();
+    if (openFence) {
+      if (label || marker[0] !== openFence.marker[0] || marker.length < openFence.marker.length) continue;
+      if (openFence.isDraft) drafts.push(text.slice(openFence.start, match.index));
+      openFence = undefined;
+    } else {
+      canonical ||= label === 'openscene-edit-draft';
+      openFence = { marker, start: match.index + match[0].length, isDraft: label === 'openscene-edit-draft' || label === 'json' };
+    }
+  }
+  if (openFence?.isDraft) drafts.push(undefined);
+  if (!canonical && drafts.length === 0 && /^\s*\{/u.test(text)) {
+    return parseEditDraftBody(text) ?? undefined;
+  }
+  const parsed = drafts.map(parseEditDraftBody);
+  if (!canonical && !parsed.some(payload => payload !== null)) return undefined;
+  return parsed.length === 1 ? parsed[0] ?? null : null;
+}
+
 export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
   private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
   private readonly createModel: AgentChatGraphBundle['createModel'];
   private readonly resolveProjectFamily: AgentChatGraphBundle['resolveProjectFamily'];
   private readonly conversationConfigs = new Map<string, ConversationConfig>();
+  private readonly editDrafts = new Map<string, EditDraft>();
   private readonly activeTurns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
   private readonly cancellations = new Map<string, Promise<AgentChatTurnState>>();
   private shuttingDown = false;
-  constructor(bundle: AgentChatGraphBundle) {
+  constructor(
+    bundle: AgentChatGraphBundle,
+    private readonly editDraftService?: Pick<OpenVideoMcpServer, 'getProjectEditDraftRevision' | 'validateProjectEditDraft' | 'createProjectEdit'>
+  ) {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
     this.createModel = bundle.createModel;
@@ -58,8 +108,11 @@ export class AgentChatSessionManager {
   }
 
   private async sendMessageUnchecked(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
-    const mode = input.interactionMode ?? 'project-tools';
-    if (mode !== 'project-tools') return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Only project editing tools are supported.' };
+    const requestedMode = input.interactionMode ?? 'project-tools';
+    if (requestedMode !== 'project-tools' && requestedMode !== 'proposal-only') {
+      return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Unsupported agent interaction mode.' };
+    }
+    const mode = resolveAgentChatInteractionMode(requestedMode, input.text);
     let familyRootId: string | null = null;
     if (this.resolveProjectFamily) {
       try {
@@ -79,6 +132,10 @@ export class AgentChatSessionManager {
     if (pending) return { conversationId: input.conversationId,
       messages: toDisplayMessages((existing!.values as { messages?: BaseMessage[] }).messages ?? []),
       pendingApproval: pending, status: 'awaiting-approval', error: 'Respond to the current approval or cancel it before sending another request.' };
+    if (input.applyEditDraftId !== undefined) {
+      return this.applyEditDraft(input, mode);
+    }
+    this.editDrafts.delete(input.conversationId);
     this.conversationConfigs.set(input.conversationId, {
       familyRootId,
       approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
@@ -93,14 +150,70 @@ export class AgentChatSessionManager {
     const { HumanMessage } = await import('@langchain/core/messages');
 
     try {
+      const sourceProjectId = input.activeProject?.projectId;
+      const revision = mode === 'proposal-only' && sourceProjectId
+        ? await this.editDraftService?.getProjectEditDraftRevision(sourceProjectId)
+        : null;
+      const config = this.runnableConfig(input.conversationId, onProgress);
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
-        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0 },
-        this.runnableConfig(input.conversationId, onProgress)
+        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
+        config
       );
-      return await this.toTurnState(input.conversationId, result);
+      const turn = await this.toTurnState(input.conversationId, result);
+      const reply = turn.messages.at(-1);
+      if (mode === 'proposal-only' && turn.status === 'idle' && reply?.role === 'assistant') {
+        const payload = readEditDraftPayload(reply.text);
+        if (payload === undefined) return turn;
+        if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
+            await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal)) {
+          config.signal?.throwIfAborted();
+          const reference = { id: randomUUID(), projectId: sourceProjectId };
+          this.editDrafts.set(input.conversationId, { reference, payload, revision });
+          return { ...turn, editDraft: reference };
+        }
+        return { ...turn, error: 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.' };
+      }
+      return turn;
     } catch (err) {
       return this.errorState(input.conversationId, err);
+    }
+  }
+
+  private async applyEditDraft(input: AgentChatSendInput, mode: AgentChatInteractionMode): Promise<AgentChatTurnState> {
+    const { conversationId } = input;
+    const draft = this.editDrafts.get(conversationId);
+    if (!draft || draft.reference.id !== input.applyEditDraftId || draft.reference.projectId !== input.activeProject?.projectId ||
+        mode !== 'project-tools' || !this.editDraftService) {
+      return this.errorState(conversationId, new Error('This proposal is no longer available for the open project.'));
+    }
+    if (input.hasUnsavedTimeline !== false) {
+      const turn = await this.errorState(conversationId, new Error('Save or discard your unsaved changes before applying a proposal.'));
+      return { ...turn, editDraft: draft.reference };
+    }
+
+    // Consume this exact proposal before starting the write. A lost response or
+    // second click must never start another child transaction.
+    this.editDrafts.delete(conversationId);
+    const config = this.runnableConfig(conversationId);
+    try {
+      const result = await this.editDraftService.createProjectEdit(draft.payload, config.signal, undefined, draft.revision);
+      if (!result.success || !('name' in result)) {
+        return this.errorState(conversationId, new Error(result.error ?? 'The proposal could not be applied.'));
+      }
+      const { AIMessage, HumanMessage, ToolMessage } = await import('@langchain/core/messages');
+      const callId = draft.reference.id;
+      const messages = [
+        new HumanMessage(input.text),
+        new AIMessage({ content: '', tool_calls: [{ id: callId, name: 'createProjectEdit', args: draft.payload }] }),
+        new ToolMessage({ name: 'createProjectEdit', tool_call_id: callId, content: JSON.stringify(result) }),
+        new AIMessage(`Created editable child ${result.name}.`)
+      ];
+      await this.graph.updateState(config, { messages }, 'agent');
+      const snapshot = await this.graph.getState(config);
+      return this.toTurnState(conversationId, snapshot.values);
+    } catch (error) {
+      return this.errorState(conversationId, error);
     }
   }
 
@@ -158,6 +271,10 @@ export class AgentChatSessionManager {
           status: actualPending ? 'awaiting-approval' : 'idle',
           error: 'This approval no longer matches the agent\'s current pending action. Ignored.'
         };
+      }
+
+      if (this.conversationConfigs.get(input.conversationId)?.interactionMode !== 'project-tools') {
+        return this.errorState(input.conversationId, new Error('This turn cannot approve a project action.'));
       }
 
       if (input.feedback !== undefined && input.feedback.trim().length > 0) {
@@ -265,6 +382,7 @@ export class AgentChatSessionManager {
     const cancellation = Promise.resolve().then(async () => {
       await this.activeTurns.get(input.conversationId)?.settled;
       const previous = await this.errorState(input.conversationId, new Error('Cancelled'));
+      this.editDrafts.delete(input.conversationId);
       await this.checkpointer.deleteThread(input.conversationId);
       return { ...previous, pendingApproval: null, status: 'idle' as const, error: undefined };
     }).finally(() => { this.cancellations.delete(input.conversationId); });

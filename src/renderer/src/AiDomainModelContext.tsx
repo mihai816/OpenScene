@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import {
   AI_DOMAIN_MODEL_STORAGE_KEY,
+  aiDomainModelSelectionKey,
   parseAiDomainModelPreferences,
+  resolveAiDomainModelPreference,
   UNSELECTED_DOMAIN_MODEL,
   type AiDomain,
   type AiDomainModelConfig,
@@ -11,7 +13,6 @@ import {
 import { useLlmModel } from './LlmProviderContext';
 import { useChatGptAuth } from './ChatGptAuthContext';
 import { isProviderConnected, LLM_PROVIDERS } from '../../shared/llmProviders';
-import { parseLlmModelKey } from '../../shared/llmModels';
 import { ollamaDomainModels } from '../../shared/ollamaModels';
 
 type AiDomainModelContextValue = {
@@ -35,16 +36,23 @@ function getStoredPreferences(): AiDomainModelPreferences {
     const raw = window.localStorage.getItem(AI_DOMAIN_MODEL_STORAGE_KEY);
     if (raw === null) return parseAiDomainModelPreferences(null);
     const stored = JSON.parse(raw) as Partial<Record<AiDomain, string>>;
-    const legacy = parseAiDomainModelPreferences(stored);
-    const id = stored?.['edit-agent'];
-    return { 'edit-agent': legacy['edit-agent'] || (typeof id === 'string' && parseLlmModelKey(id) ? id : '') };
+    const preference = stored?.['edit-agent'];
+    return typeof preference === 'string' ? { 'edit-agent': preference } : parseAiDomainModelPreferences(null);
   } catch {
     return parseAiDomainModelPreferences(null);
   }
 }
 
+function persistPreferences(preferences: AiDomainModelPreferences): void {
+  try {
+    window.localStorage.setItem(AI_DOMAIN_MODEL_STORAGE_KEY, JSON.stringify(preferences));
+  } catch {
+    // The in-memory preference remains usable when local storage is unavailable.
+  }
+}
+
 export function AiDomainModelProvider({ children }: { readonly children: ReactNode }): ReactElement {
-  const { credentialStatus, ollama, accountRevision } = useLlmModel();
+  const { credentialStatus, ollama, providerConfig, accountRevision } = useLlmModel();
   const { isConnected: chatGptConnected } = useChatGptAuth();
   const [catalog, setCatalog] = useState<{ key: string; revision: number; models: readonly AiDomainModelConfig[] }>({ key: '', revision: 0, models: [] });
   const [catalogRevision, setCatalogRevision] = useState(0);
@@ -65,8 +73,23 @@ export function AiDomainModelProvider({ children }: { readonly children: ReactNo
     const sources = sourceKey.split(',');
     void Promise.all(sources.map(async (source) => {
       try {
+        const accounts = await window.videoTool.providerAccounts(source, { kind: 'list' });
+        if (!accounts.ok) return { source, error: accounts.error.message };
+        const active = accounts.value.find(account => account.active);
+        if (active === undefined) return { source, error: 'No active provider account.' };
         const result = await window.videoTool.providerModels(source);
-        return result.ok ? { source, models: result.value } : { source, error: result.error.message };
+        if (!result.ok) return { source, error: result.error.message };
+        const currentAccounts = await window.videoTool.providerAccounts(source, { kind: 'list' });
+        if (!currentAccounts.ok) return { source, error: currentAccounts.error.message };
+        if (!currentAccounts.value.some(account => account.active && account.id === active.id)) {
+          return { source, error: 'The provider account changed. Refresh model lists.' };
+        }
+        const route = source === 'chatgpt' ? 'codex-device' : 'api-key';
+        const connection = { id: active.id, route, allowsLegacySelection: currentAccounts.value.length === 1 } as const;
+        const models = result.value
+          .filter(model => (model.openAiAuthMode === 'chatgpt') === (route === 'codex-device'))
+          .map(model => ({ ...model, connection }));
+        return { source, models };
       } catch {
         return { source, error: 'Could not load models.' };
       }
@@ -75,7 +98,7 @@ export function AiDomainModelProvider({ children }: { readonly children: ReactNo
       const merged = new Map<string, AiDomainModelConfig>();
       const errors: Record<string, string> = {};
       for (const result of results) {
-        if (result.models !== undefined) for (const model of result.models) merged.set(model.id, model);
+        if (result.models !== undefined) for (const model of result.models) merged.set(aiDomainModelSelectionKey(model), model);
         if (result.error !== undefined) errors[result.source] = result.error;
       }
       setCatalog({ key: catalogKey, revision: catalogRevision, models: [...merged.values()] });
@@ -83,23 +106,47 @@ export function AiDomainModelProvider({ children }: { readonly children: ReactNo
     });
     return () => { current = false; };
   }, [catalogKey, catalogRevision, sourceKey]);
-  const models = useMemo(() => [...(catalog.key === catalogKey ? catalog.models : []), ...ollamaDomainModels(ollama?.models ?? [])], [catalog, catalogKey, ollama?.models]);
+  const ollamaEndpoint = providerConfig.ollamaBaseUrl;
+  const models = useMemo(() => {
+    const cloudModels = catalog.key === catalogKey && catalog.revision === catalogRevision ? catalog.models : [];
+    if (!ollamaEndpoint) return cloudModels;
+    const connection = { id: ollamaEndpoint, route: 'ollama', allowsLegacySelection: true } as const;
+    const localModels = ollamaDomainModels(ollama?.models ?? []).map(model => ({ ...model, connection }));
+    return [...cloudModels, ...localModels];
+  }, [catalog, catalogKey, catalogRevision, ollama?.models, ollamaEndpoint]);
   const connected = useCallback((model: AiDomainModelConfig) => model.openAiAuthMode === 'chatgpt'
     ? chatGptConnected : isProviderConnected(model.providerId, credentialStatus), [credentialStatus, chatGptConnected]);
   const [preferences, setPreferences] = useState<AiDomainModelPreferences>(getStoredPreferences);
 
   const setSelectedModelId = useCallback((domain: AiDomain, modelId: string): void => {
-    if (modelId && !models.some(model => model.id === modelId && model.available && connected(model))) return;
+    const model = resolveAiDomainModelPreference(models.filter(candidate => candidate.domains.includes(domain)), modelId);
+    if (modelId && (model === undefined || !connected(model))) return;
     setPreferences((current) => {
-      const normalized = { ...current, [domain]: modelId };
-      try {
-        window.localStorage.setItem(AI_DOMAIN_MODEL_STORAGE_KEY, JSON.stringify(normalized));
-      } catch {
-        // The in-memory preference remains usable when local storage is unavailable.
-      }
+      const normalized = { ...current, [domain]: model === undefined ? '' : aiDomainModelSelectionKey(model) };
+      persistPreferences(normalized);
       return normalized;
     });
   }, [models, connected]);
+
+  const preference = preferences['edit-agent'];
+  useEffect(() => {
+    if (!preference || preference.startsWith('[')) return;
+    const model = resolveAiDomainModelPreference(models, preference);
+    if (model === undefined || !connected(model)) return;
+    setPreferences(current => {
+      if (current['edit-agent'] !== preference) return current;
+      const migrated = { ...current, 'edit-agent': aiDomainModelSelectionKey(model) };
+      persistPreferences(migrated);
+      return migrated;
+    });
+  }, [connected, models, preference]);
+
+  const selectedModel = useCallback((domain: AiDomain): AiDomainModelConfig => {
+    const saved = preferences[domain];
+    if (!saved.startsWith('[')) return UNSELECTED_DOMAIN_MODEL;
+    const model = resolveAiDomainModelPreference(models.filter(candidate => candidate.domains.includes(domain)), saved);
+    return model !== undefined && connected(model) ? model : UNSELECTED_DOMAIN_MODEL;
+  }, [connected, models, preferences]);
 
   const value = useMemo<AiDomainModelContextValue>(
     () => ({
@@ -109,14 +156,11 @@ export function AiDomainModelProvider({ children }: { readonly children: ReactNo
       refreshModels,
       modelLoadErrors,
       hasConnectedProvider: ollama?.status === 'connected' || sourceKey.length > 0,
-      selectedModelId: (domain) => preferences[domain],
-      selectedModel: (domain) => {
-        const model = models.find(model => model.domains.includes(domain) && model.id === preferences[domain]);
-        return model?.available && connected(model) ? model : UNSELECTED_DOMAIN_MODEL;
-      },
+      selectedModelId: (domain) => selectedModel(domain).id,
+      selectedModel,
       setSelectedModelId
     }),
-    [preferences, setSelectedModelId, models, connected, ollama?.status, sourceKey, modelLoadErrors, refreshModels, catalog.key, catalog.revision, catalogKey, catalogRevision]
+    [preferences, selectedModel, setSelectedModelId, models, ollama?.status, sourceKey, modelLoadErrors, refreshModels, catalog.key, catalog.revision, catalogKey, catalogRevision]
   );
 
   return <AiDomainModelContext.Provider value={value}>{children}</AiDomainModelContext.Provider>;
