@@ -1,4 +1,5 @@
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
+import { isKeyframeInterpolation } from './clipKeyframes';
 import { parseTimelineTitleStyle } from './captionStyle';
 import {
   AUDIO_TRACK_MIX_RANGES,
@@ -41,7 +42,7 @@ export function parseClipKeyframes(value: unknown, clip: PersistedTimelineClip):
     if (!isPlainRecord(item) || !hasAllowedKeys(item, ['timelineTimeMs', 'property', 'value', 'interpolation'])) return null;
     const timelineTimeMs = getBoundedNumber(item.timelineTimeMs, clip.timelineStartMs, clipTimelineEndMs(clip));
     const property = getClipEffectProperty(item.property);
-    const interpolation = item.interpolation === 'linear' ? item.interpolation : null;
+    const interpolation = isKeyframeInterpolation(item.interpolation) ? item.interpolation : null;
     if (timelineTimeMs === null || property === null || interpolation === null) return null;
     const range = CLIP_EFFECT_RANGES[property];
     const keyframeValue = getBoundedNumber(item.value, range.min, range.max);
@@ -54,7 +55,7 @@ export function parseClipKeyframes(value: unknown, clip: PersistedTimelineClip):
 }
 
 export function isValidClipKeyframe(keyframe: ClipKeyframe, clip: PersistedTimelineClip): boolean {
-  if (!CLIP_EFFECT_PROPERTIES.some((property) => property === keyframe.property) || keyframe.interpolation !== 'linear') return false;
+  if (!CLIP_EFFECT_PROPERTIES.some((property) => property === keyframe.property) || !isKeyframeInterpolation(keyframe.interpolation)) return false;
   const range = CLIP_EFFECT_RANGES[keyframe.property];
   return (
     getBoundedNumber(keyframe.timelineTimeMs, clip.timelineStartMs, clipTimelineEndMs(clip)) !== null &&

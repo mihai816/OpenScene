@@ -1,4 +1,5 @@
 import { setTransition, removeTransition } from './timelineMetadataLogic';
+import { clipTimelineEndMs } from './timelineClipGeometry';
 import type { TimelineDocument, TransitionDescriptor, TransitionType } from './timelineTypes';
 
 /**
@@ -25,10 +26,6 @@ export type TimelineCut = {
   readonly cutMs: number;
 };
 
-function clipEndMs(clip: { readonly timelineStartMs: number; readonly sourceStartMs: number; readonly sourceEndMs: number }): number {
-  return clip.timelineStartMs + (clip.sourceEndMs - clip.sourceStartMs);
-}
-
 /** Every place two video clips touch, which is every place a transition may go. */
 export function cuts(timeline: TimelineDocument): readonly TimelineCut[] {
   const found: TimelineCut[] = [];
@@ -39,7 +36,7 @@ export function cuts(timeline: TimelineDocument): readonly TimelineCut[] {
       const next = ordered[index + 1];
       // Touching, not merely consecutive: a gap between two clips is a cut to
       // black already, and there is nothing there to dissolve.
-      if (next === undefined || clipEndMs(clip) !== next.timelineStartMs) return;
+      if (next === undefined || clipTimelineEndMs(clip) !== next.timelineStartMs) return;
       found.push({ trackId: track.id, fromClipId: clip.id, toClipId: next.id, cutMs: next.timelineStartMs });
     });
   }

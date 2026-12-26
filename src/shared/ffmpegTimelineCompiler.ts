@@ -1,4 +1,5 @@
 import { fadeDurations } from './clipFades';
+import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
@@ -11,6 +12,7 @@ import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
 import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
+import { CLIP_FADE_MAX_MS } from './timelineTypes';
 import type {
   AudioTimelineTrack,
   PersistedTimelineClip,
@@ -164,18 +166,65 @@ function clipFadeFilters(clip: PersistedTimelineClip, audio: boolean, popFadeInM
   return filters;
 }
 
+/**
+ * How far a clip's picture reaches past its own edges to meet a crossfade.
+ *
+ * Clips on a track touch and never overlap, so a dissolve has to find the extra
+ * picture elsewhere: first from footage trimmed off that side of the clip, then,
+ * where there is none, by holding the edge frame. The timeline does not change.
+ */
+type CrossfadeReach = {
+  readonly leadMs: number;
+  readonly tailMs: number;
+  /** The part of each reach real footage covers, in timeline milliseconds. */
+  readonly leadFootageMs: number;
+  readonly tailFootageMs: number;
+};
+const NO_REACH: CrossfadeReach = { leadMs: 0, tailMs: 0, leadFootageMs: 0, tailFootageMs: 0 };
+
+function crossfadeReach(clip: PersistedTimelineClip, transitions: readonly TransitionDescriptor[], still: boolean): CrossfadeReach {
+  const half = (edge: 'fromClipId' | 'toClipId'): number =>
+    (transitions.find((transition) => transition.type === 'crossfade' && transition[edge] === clip.id)?.durationMs ?? 0) / 2;
+  const leadMs = half('toClipId'), tailMs = half('fromClipId');
+  if (leadMs <= 0 && tailMs <= 0) return NO_REACH;
+  const speed = clipSpeed(clip);
+  return {
+    leadMs,
+    tailMs,
+    leadFootageMs: still ? 0 : Math.min(leadMs, clip.sourceStartMs / speed),
+    tailFootageMs: still ? 0 : Math.min(tailMs, Math.max(0, clip.sourceDurationMs - clip.sourceEndMs) / speed)
+  };
+}
+
+/** Animated opacity. `colorchannelmixer` takes no expression, so it is sent a new value each frame. */
+function opacityFilters(clip: PersistedTimelineClip, inputIndex: number): readonly string[] {
+  const animated = ffmpegKeyframeExpr(clip, 'opacity', 'T');
+  if (animated === null) return [`colorchannelmixer=aa=${clip.effects.opacity}`];
+  const name = `colorchannelmixer@opacity${inputIndex}`;
+  const command = `0-${seconds(clipTimelineEndMs(clip) + CLIP_FADE_MAX_MS)} [expr] ${name} aa `;
+  return [
+    `sendcmd=c='${command}'\\''${animated.replaceAll(',', '\\,')}'\\'''`,
+    `${name}=aa=0`
+  ];
+}
+
 function videoFilter(
   clip: PersistedTimelineClip,
   inputIndex: number,
   outputLabel: string,
+  frameRate: number,
+  reach: CrossfadeReach,
   fades: readonly string[] = [],
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 }
 ): string {
-  const start = seconds(clip.sourceStartMs);
-  const end = seconds(clip.sourceEndMs);
-  const offset = seconds(clip.timelineStartMs);
   const speed = clipSpeed(clip);
-  const rotation = Number((clip.effects.rotation * Math.PI / 180).toFixed(8));
+  const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
+  const end = seconds(clip.sourceEndMs + reach.tailFootageMs * speed);
+  const offset = seconds(clip.timelineStartMs - reach.leadMs);
+  const animatedRotation = ffmpegKeyframeExpr(clip, 'rotation');
+  const rotation = animatedRotation === null
+    ? Number((clip.effects.rotation * Math.PI / 180).toFixed(8))
+    : `'(${animatedRotation})*PI/180'`;
   const staticScaleFilter = motion.scaleExpr
     ? null
     : `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`;
@@ -186,7 +235,15 @@ function videoFilter(
     `[${inputIndex}:v:0]trim=start=${start}:end=${end}`,
     // Retimed before it is offset, so the clip lands where the timeline says
     // rather than where its original length would have put it.
-    `setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`,
+    ...(reach === NO_REACH ? [`setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`] : [
+      `setpts=(PTS-STARTPTS)/${speed}`,
+      // Held frames are counted, so the rate has to be constant first. The tail
+      // holds a little longer than needed because a file's picture can end just
+      // short of its stated duration; the overlay window decides where it stops.
+      `fps=${frameRate}`,
+      `tpad=start_mode=clone:start_duration=${seconds(reach.leadMs - reach.leadFootageMs)}:stop_mode=clone:stop_duration=${seconds(reach.tailMs - reach.tailFootageMs + 250)}`,
+      `setpts=PTS+${offset}/TB`
+    ]),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
     'format=rgba',
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
@@ -198,7 +255,7 @@ function videoFilter(
     ...colourFilter(clip),
     // The transition ramps come after the clip's own opacity, so they scale it
     // rather than replace it: a clip held at 50% still dips to nothing.
-    `colorchannelmixer=aa=${clip.effects.opacity}`,
+    ...opacityFilters(clip, inputIndex),
     ...clipFadeFilters(clip, false, motion.popFadeInMs, motion.popFadeOutMs),
     ...fades,
     // Dynamic frame-evaluated scaling runs last so upstream filters (rotate, eq, fade)
@@ -217,6 +274,19 @@ function videoFilter(
  */
 function clipOnlyGain(clip: PersistedTimelineClip): number {
   return Number(clip.effects.volume.toFixed(8));
+}
+
+/**
+ * A clip's level, still or animated, times whatever its track adds.
+ *
+ * Clip sound is on its own clock here, starting at zero, so timeline keyframes
+ * are shifted to match. Short sample blocks keep a moving level from stepping.
+ */
+function volumeFilters(clip: PersistedTimelineClip, staticGain: number, multiplier: number): readonly string[] {
+  const animated = ffmpegKeyframeExpr(clip, 'volume', 't', clip.timelineStartMs);
+  return animated === null
+    ? [`volume=${staticGain}`]
+    : ['asetnsamples=n=256:p=0', `volume=volume='${multiplier}*(${animated})':eval=frame`];
 }
 
 /**
@@ -253,7 +323,7 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Some decoders/tempo filters emit missing or non-monotonic timestamps.
     // Rebuild from the output sample count before adding timeline silence.
     'asetpts=N/SR/TB',
-    `volume=${clipOnlyGain(clip)}`,
+    ...volumeFilters(clip, clipOnlyGain(clip), 1),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `adelay=${clip.timelineStartMs}:all=1[${outputLabel}]`
@@ -263,12 +333,11 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
 /**
  * The alpha ramps a transition puts on the clips either side of a cut.
  *
- * Timed the way the program monitor times them: the window is the cut plus and
- * minus half the duration, the outgoing clip fades to nothing over the first
- * half, and the incoming clip arrives over the second. The base layer is black,
- * so what a viewer sees is a dip through black — which is what adjacent clips
- * can honestly do. They do not overlap on the timeline (the rules refuse it), so
- * there is no instant where both have a picture to dissolve between.
+ * The window is the cut plus and minus half the duration. In a `fade` the
+ * outgoing clip goes to nothing over the first half and the incoming clip
+ * arrives over the second, dipping through the black base layer the way the
+ * program monitor draws it. In a `crossfade` both pictures are present for the
+ * whole window; see `crossfadeReach` for where the extra picture comes from.
  *
  * `fade` rather than `colorchannelmixer`, because the mixer takes a constant and
  * a transition is the one thing here that is not one. The timestamps are
@@ -282,6 +351,19 @@ function transitionFades(clip: PersistedTimelineClip, transitions: readonly Tran
     if (transition.type === 'dipToBlack') continue;
     const halfMs = transition.durationMs / 2;
     if (halfMs <= 0) continue;
+    if (transition.type === 'crossfade') {
+      // The incoming clip is drawn over the outgoing one, so fading it in is
+      // already the dissolve. The outgoing clip leaves over the last quarter:
+      // under a matching frame that is barely visible, and where the incoming
+      // picture is smaller it keeps the edges from vanishing in one frame.
+      if (transition.toClipId === clip.id) {
+        fades.push(`fade=t=in:st=${seconds(clip.timelineStartMs - halfMs)}:d=${seconds(transition.durationMs)}:alpha=1`);
+      }
+      if (transition.fromClipId === clip.id) {
+        fades.push(`fade=t=out:st=${seconds(clipTimelineEndMs(clip) + halfMs / 2)}:d=${seconds(halfMs / 2)}:alpha=1`);
+      }
+      continue;
+    }
     if (transition.fromClipId === clip.id) {
       // The clip's end on the *timeline*: a retimed clip finishes earlier than
       // its source span would suggest, and a fade timed from the wrong end runs
@@ -391,7 +473,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     'asetpts=PTS-STARTPTS',
     ...tempoFilters(clipSpeed(clip)),
     'asetpts=N/SR/TB',
-    `volume=${trackGain(track, clip)}`,
+    ...volumeFilters(clip, trackGain(track, clip), track.mix.muted ? 0 : Number((10 ** (track.mix.gainDb / 20)).toFixed(8))),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
     `pan=stereo|c0=${left}*c0|c1=${right}*c1`,
@@ -432,12 +514,12 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
-        if (clip.effects.opacity > 0 && clip.effects.scale > 0) {
+        if (propertyIsEverPositive(clip, 'opacity') && propertyIsEverPositive(clip, 'scale')) {
           layer.push({ clip, inputIndex });
         }
         // Sound is placed whatever the picture is doing: a clip faded to nothing
         // still carries its voice, which is how a cutaway works.
-        if (input.audibleAssetIds?.has(clip.assetId) === true && clip.effects.volume > 0) {
+        if (input.audibleAssetIds?.has(clip.assetId) === true && propertyIsEverPositive(clip, 'volume')) {
           videoAudioClips.push({ clip, inputIndex });
         }
       } else {
@@ -463,16 +545,19 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
     const motion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, transitionFades(clip, input.timeline.transitions), motion));
+    const reach = crossfadeReach(clip, input.timeline.transitions, input.stillAssetIds?.has(clip.assetId) === true);
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion));
     // Timeline end, which at anything but 1× is not the source span.
-    const endMs = clipTimelineEndMs(clip);
+    const endMs = clipTimelineEndMs(clip) + reach.tailMs;
+    const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
+    const positionY = ffmpegKeyframeExpr(clip, 'positionY') ?? clip.effects.positionY;
     const x = motion.offsetXExpr
-      ? `(main_w-overlay_w)/2+${clip.effects.positionX}+(${motion.offsetXExpr})`
-      : `(main_w-overlay_w)/2+${clip.effects.positionX}`;
+      ? `(main_w-overlay_w)/2+${positionX}+(${motion.offsetXExpr})`
+      : `(main_w-overlay_w)/2+${positionX}`;
     const y = motion.offsetYExpr
-      ? `(main_h-overlay_h)/2+${clip.effects.positionY}+(${motion.offsetYExpr})`
-      : `(main_h-overlay_h)/2+${clip.effects.positionY}`;
-    filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);
+      ? `(main_h-overlay_h)/2+${positionY}+(${motion.offsetYExpr})`
+      : `(main_h-overlay_h)/2+${positionY}`;
+    filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs - reach.leadMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);
     currentVideoLabel = nextLabel;
   });
   // Dips to black go over the finished picture, in cut order so two of them

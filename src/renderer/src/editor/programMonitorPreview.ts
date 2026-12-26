@@ -1,4 +1,5 @@
 import { clipFadeFactor } from '../../../shared/clipFades';
+import { keyframedValue } from '../../../shared/clipKeyframes';
 import { evaluateClipMotion } from '../../../shared/clipMotion';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
@@ -8,7 +9,6 @@ import type {
   AudioTrackMix,
   ClipEffectProperty,
   ClipEffects,
-  ClipKeyframe,
   MediaAsset,
   PersistedTimelineClip,
   TimelineDocument,
@@ -67,42 +67,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function valueForProperty(effects: ClipEffects, property: ClipEffectProperty): number {
-  return effects[property];
-}
-
 function effectsWithProperty(effects: ClipEffects, property: ClipEffectProperty, value: number): ClipEffects {
   return { ...effects, [property]: value };
-}
-
-function interpolateKeyframes(before: ClipKeyframe, after: ClipKeyframe, playheadMs: number): number {
-  if (before.timelineTimeMs === after.timelineTimeMs) return after.value;
-  const progress = clamp((playheadMs - before.timelineTimeMs) / (after.timelineTimeMs - before.timelineTimeMs), 0, 1);
-  return before.value + (after.value - before.value) * progress;
-}
-
-function keyframedPropertyValue(
-  clip: PersistedTimelineClip,
-  property: ClipEffectProperty,
-  playheadMs: number
-): number {
-  const keyframes = [...clip.keyframes]
-    .filter((keyframe) => keyframe.property === property)
-    .sort((left, right) => left.timelineTimeMs - right.timelineTimeMs);
-  const firstKeyframe = keyframes[0];
-  if (firstKeyframe === undefined) return valueForProperty(clip.effects, property);
-  if (playheadMs <= firstKeyframe.timelineTimeMs) return firstKeyframe.value;
-
-  for (let index = 1; index < keyframes.length; index += 1) {
-    const previousKeyframe = keyframes[index - 1];
-    const nextKeyframe = keyframes[index];
-    if (previousKeyframe === undefined || nextKeyframe === undefined) continue;
-    if (playheadMs <= nextKeyframe.timelineTimeMs) {
-      return interpolateKeyframes(previousKeyframe, nextKeyframe, playheadMs);
-    }
-  }
-
-  return keyframes[keyframes.length - 1]?.value ?? valueForProperty(clip.effects, property);
 }
 
 export function evaluateClipEffects(
@@ -113,7 +79,7 @@ export function evaluateClipEffects(
 ): ClipEffects {
   let effects = { ...(clip.effects ?? DEFAULT_CLIP_EFFECTS) };
   for (const property of CLIP_EFFECT_PROPERTIES) {
-    effects = effectsWithProperty(effects, property, keyframedPropertyValue(clip, property, playheadMs));
+    effects = effectsWithProperty(effects, property, keyframedValue(clip, property, playheadMs));
   }
   const fade = clipFadeFactor(clip, playheadMs);
   const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects, frameWidth, frameHeight);
