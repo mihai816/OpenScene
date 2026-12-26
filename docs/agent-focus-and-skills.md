@@ -116,7 +116,18 @@ On 2026-12-26, Qwen3.5 9B received five requests with three to five kinds of cha
 | New set: changes nobody asked for | 1 | 0 |
 | New set: average time | 36 s | 49 s |
 
-The first set ran each step to the end whatever happened; the second stopped at a failed step, as the app does. The most common failures in the new set were slowing a clip down and asking for a go-ahead the user had already given. Both were changed afterwards, so these figures are from before those fixes. Running the new set again with the fixes, twice and step by step only, made 28 of 34 changes and got 7 of 10 whole requests right. Those requests were no longer new, so this shows the fixes work and not how well other requests will go. A plan can still misread the request: in every later run of one request it tied "make it vertical" to the clip named just before it. Read the steps before running them. Larger and cloud models have not been compared.
+The first set ran each step to the end whatever happened; the second stopped at a failed step, as the app does. The most common failures in the new set were slowing a clip down and asking for a go-ahead the user had already given. Both were changed afterwards, so these figures are from before those fixes. Running the new set again with the fixes, twice and step by step only, made 28 of 34 changes and got 7 of 10 whole requests right. Those requests were no longer new, so this shows the fixes work and not how well other requests will go. A plan can still misread the request: in every later run of one request it tied "make it vertical" to the clip named just before it. Read the steps before running them.
+
+On the same day, at revision `770d357`, the new set was run once each way through the Claude Code CLI with its default model. This used the agent loop from a script, not the app window.
+
+| | One request | Step by step |
+| --- | --- | --- |
+| Changes made | 14 of 17 | 17 of 17 |
+| Whole request right | 2 of 5 | 5 of 5 |
+| Changes nobody asked for | 3 | 0 |
+| Average time | 79 s | 61 s |
+
+The gap is smaller than the table suggests. In all three requests marked wrong, one request made every change that was asked for, and the misses are up to 0.3 seconds trimmed from clips that the script expects whole. Two of those trims gave a dissolve moving footage to blend; without spare footage the app holds a still frame. The extra changes were shortening the music to match in two requests, and in one setting a landscape output and enlarging a clip to fill it. With one run of each request, this shows that a strong model can do either, and that steps keep it closer to what was asked.
 
 ## Skills
 
