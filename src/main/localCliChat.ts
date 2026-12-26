@@ -1,4 +1,5 @@
 import { spawnProcessTree } from './windowsProcessTree';
+import { claudeCodeEnvironment } from './claudeCodeEnvironment';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -83,8 +84,7 @@ export function localChatExecutable(runtime: LocalChatRuntime): string {
 }
 
 export async function discoverClaudeCodeModels(): Promise<LocalChatModel[]> {
-  const env = { ...process.env };
-  delete env.CLAUDECODE;
+  const env = await claudeCodeEnvironment();
   const child = localProcesses.launch(() => spawnProcessTree(localChatExecutable('claude-code'), [
     ...CLAUDE_CHAT_ARGS, '--input-format', 'stream-json'
   ], { cwd: tmpdir(), env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] }), true);
@@ -153,8 +153,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
   try {
     signal.throwIfAborted();
     // Authentication stays with the user-installed Claude Code binary.
-    const env = { ...process.env };
-    delete env.CLAUDECODE;
+    const env = runtime === 'claude-code' ? await claudeCodeEnvironment() : { ...process.env, CLAUDECODE: undefined };
     if (runtime === 'opencode') await writeFile(join(cwd, 'opencode.json'), JSON.stringify({
       permissions: [{ action: '*', resource: '*', effect: 'deny' }],
       policies: ['tool.use', 'mcp.use', 'plugin.use'].map(action => ({ action, resource: '*', effect: 'deny' })),

@@ -7,6 +7,7 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime, type LocalChatRuntimeStatus } from '../shared/agentChat';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { fail, ok } from './ipcResponses';
+import { claudeCodeEnvironment } from './claudeCodeEnvironment';
 import { discoverClaudeCodeModels, localChatExecutable, openCodeWindowsInstallPath } from './localCliChat';
 import { executeInstaller } from './localRuntimeInstaller';
 import { requestCodexAppServer } from './localCliUsage';
@@ -80,7 +81,7 @@ export async function readLocalChatRuntimeStatus(runtime: LocalChatRuntime): Pro
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not-installed' : 'unknown';
   }
   try {
-    await run(bin, statusArgs[runtime], options);
+    await run(bin, statusArgs[runtime], runtime === 'claude-code' ? { ...options, env: await claudeCodeEnvironment() } : options);
     return 'connected';
   } catch (error) {
     const failure = error as { code?: string | number; stdout?: string; stderr?: string };
