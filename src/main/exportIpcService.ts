@@ -357,6 +357,7 @@ export class ExportIpcService {
         // ordinary thing to have on a timeline, and `[i:a:0]` on a source with
         // no audio stream fails the whole graph.
         audibleAssetIds,
+        assetSizes: new Map(input.project.assets.map((asset) => [asset.id, asset.metadata] as const)),
         // Only looked for when there is something to draw: an export with no
         // titles must not fail because the machine has an unusual font layout.
         titleFontPaths,

@@ -30,7 +30,7 @@ The areas are defined in `src/shared/agentAreas.ts`. A new tool that most reques
 | Transitions | Transitions, fades, clip entrances and exits, opacity |
 | Sound | Volume and noise of any clip; adding, moving, trimming and fading audio clips; track mix and ducking; overall loudness; narration |
 | Titles & captions | Text, timing and text style; speech captions; subtitle files |
-| Colour | Looks, brightness, contrast, saturation, hue and blur |
+| Colour | Looks, brightness, contrast, saturation, hue, blur, definition and sharpness |
 
 With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, reel planning, external MCP servers and paid video generation need **Everything** or **Auto**.
 

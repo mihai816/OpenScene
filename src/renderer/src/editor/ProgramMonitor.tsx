@@ -2,7 +2,8 @@ import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
-import { clipMaskPreview, effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle } from './clipEffectControls';
+import { clipDetailPreview, clipMaskPreview, effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle, type PreviewGeometry } from './clipEffectControls';
+import { ClipDetailFilter } from './ClipDetailFilter';
 import { buildTimelineView } from './editorTimelineView';
 import {
   programMonitorPreviewLoadState,
@@ -133,14 +134,16 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
   const mediaVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
+  const geometryOf = (source: MediaAsset | null | undefined): PreviewGeometry | undefined =>
+    titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width };
   const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => {
-    const geometry = titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width };
+    const geometry = geometryOf(source);
     return {
     opacity: effects.opacity,
     ...(effects.panel ? panelPictureStyle(effects.panel) : { transform: effectCssTransform(effects, geometry), clipPath: clipMaskPreview(effects, geometry)?.clipPath }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
-    filter: effectCssFilter(effects)
+    filter: effectCssFilter(effects, geometry)
     };
   };
   const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
@@ -149,6 +152,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const chromaKeys = [...new Map(shownLayers.flatMap(layer => {
     const key = layer ? chromaKeySvg(layer.effects) : null;
     return key === null ? [] : [[key.id, key] as const];
+  })).values()];
+  const details = [...new Map(shownLayers.flatMap(layer => {
+    const detail = layer ? clipDetailPreview(layer.effects, geometryOf(layer.asset)) : null;
+    return detail === null ? [] : [[detail.id, detail] as const];
   })).values()];
   const blackOverlayStyle: CSSProperties | undefined = previewState === null || previewState.blackOpacity === 0 ? undefined : {
     background: '#000',
@@ -359,9 +366,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             aria-label="Selected asset and active clip preview"
             style={{ '--program-frame-ratio': titleReferenceFrame === null ? 16 / 9 : titleReferenceFrame.width / titleReferenceFrame.height } as CSSProperties}
           >
-            {chromaKeys.length > 0 && (
+            {(chromaKeys.length > 0 || details.length > 0) && (
               <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
                 {chromaKeys.map(key => <filter key={key.id} id={key.id} colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values={key.matrix} /></filter>)}
+                {details.map(detail => <ClipDetailFilter key={detail.id} detail={detail} />)}
               </svg>
             )}
             {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (

@@ -30,7 +30,7 @@ export const AGENT_EDIT_FOCUS_LABELS: Record<AgentEditFocus, { readonly label: s
   transitions: { label: 'Transitions', description: 'Transitions, fades and clip entrances or exits' },
   sound: { label: 'Sound', description: 'Volume, track mix, music and narration' },
   titles: { label: 'Titles & captions', description: 'Text, timing and text style' },
-  colour: { label: 'Colour', description: 'Looks, brightness, contrast, saturation and blur' }
+  colour: { label: 'Colour', description: 'Looks, brightness, contrast, saturation, blur and muscle definition' }
 };
 
 export const AGENT_FOCUS_CHOICE_LABELS: Record<AgentFocusChoice, { readonly label: string; readonly description: string }> = {
@@ -94,8 +94,8 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'title.add', id: 'new-title-id', atMs: 0, text: 'Opening title' }]
   },
   colour: {
-    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'chromaKey', 'chromaKeyStrength'],
-    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. Black and white is clip.look with preset monochrome and amount 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral; more colour is above 1, such as 1.2. chromaKey is none, green or blue and makes a studio screen transparent.`,
+    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'chromaKey', 'chromaKeyStrength'],
+    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. Black and white is clip.look with preset monochrome and amount 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral; more colour is above 1, such as 1.2. To make muscles stand out use clip.look with muscle-pop, or shredded for a harder look, stage-light for a darker one and iron for black and white; definition and sharpness, 0 to 1, set the same thing by hand. chromaKey is none, green or blue and makes a studio screen transparent.`,
     example: [{ action: 'clip.look', clipId: 'existing-clip-id', preset: 'vivid', amount: 0.6 }]
   }
 };

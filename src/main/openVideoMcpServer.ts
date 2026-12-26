@@ -775,7 +775,11 @@ export class OpenVideoMcpServer {
         contrast: z.number().finite().min(CLIP_EFFECT_RANGES.contrast.min).max(CLIP_EFFECT_RANGES.contrast.max).optional()
           .describe('Multiplied. 1 is neutral.'),
         saturation: z.number().finite().min(CLIP_EFFECT_RANGES.saturation.min).max(CLIP_EFFECT_RANGES.saturation.max).optional()
-          .describe('Multiplied. 1 is neutral, 0 is black and white.')
+          .describe('Multiplied. 1 is neutral, 0 is black and white.'),
+        definition: z.number().finite().min(CLIP_EFFECT_RANGES.definition.min).max(CLIP_EFFECT_RANGES.definition.max).optional()
+          .describe('Deepens the shading around shapes such as muscles. 0 is neutral.'),
+        sharpness: z.number().finite().min(CLIP_EFFECT_RANGES.sharpness.min).max(CLIP_EFFECT_RANGES.sharpness.max).optional()
+          .describe('Brings out fine detail such as veins. 0 is neutral.')
       }).refine((effects) => Object.keys(effects).length > 0, 'At least one effect must be provided.')
     })
   })

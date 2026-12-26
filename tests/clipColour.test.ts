@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NEUTRAL_COLOUR, clipColour, isGraded } from '../src/shared/clipColour';
+import { gradeCssFilter } from '../src/renderer/src/editor/clipEffectControls';
 import { compileFfmpegTimeline } from '../src/shared/ffmpegTimelineCompiler';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import { parseTimelineDocument } from '../src/shared/timelineDocumentValidators';
@@ -104,7 +105,27 @@ describe('the exported graph', () => {
 
   it('says nothing at all about a clip nobody graded', () => {
     // An `eq` that changes nothing still costs a pass over every frame.
-    expect(graphOf(timelineWith({}))).not.toContain('eq=');
+    expect(graphOf(timelineWith({}))).not.toMatch(/eq=|hue=/);
+    // Nor does colour alone pay for a brightness pass.
+    expect(graphOf(timelineWith({ saturation: 0 }))).toMatch(/hue=h=0:s=0/);
+    expect(graphOf(timelineWith({ saturation: 0 }))).not.toContain('eq=');
+  });
+});
+
+describe('the previewed grade', () => {
+  it.each([[0, 1.35], [-0.1, 1.35], [-0.16, 1.1], [0.18, 1.2], [0.08, 0.75], [0.3, 1], [-0.5, 0.4], [0, 0]])('draws brightness %s and contrast %s as the export does', (brightness, contrast) => {
+    const css = [...gradeCssFilter({ brightness, contrast, saturation: 1 }).matchAll(/(brightness|contrast)\(([-\d.]+)\)/g)];
+    const clip = (value: number): number => Math.min(1, Math.max(0, value));
+    for (const input of [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1]) {
+      const shown = css.reduce((value, [, name, amount]) => clip(name === 'brightness' ? value * Number(amount) : (value - 0.5) * Number(amount) + 0.5), input);
+      // FFmpeg's `eq` on a video-level sample, brought back to 0..1.
+      const exported = clip((256 * (contrast * ((16 + 219 * input) / 256 - 0.5) + 0.5 + brightness) - 16) / 219);
+      expect(shown).toBeCloseTo(exported, 2);
+    }
+  });
+
+  it('leaves a neutral grade alone', () => {
+    expect(gradeCssFilter(NEUTRAL_COLOUR)).toBe('contrast(1) brightness(1) saturate(1)');
   });
 });
 
@@ -115,6 +136,20 @@ afterEach(async () => {
 });
 
 describe('a rendered grade', () => {
+  it('leaves black and white without a tint', async () => {
+    const discovery = await discoverFfmpeg();
+    if (discovery.kind === 'unavailable') throw new Error(discovery.reason);
+    directory = await mkdtemp(join(tmpdir(), 'openscene-grey-'));
+    const source = join(directory, 'skin.png'), outputPath = join(directory, 'grey.mp4');
+    await execFileAsync(discovery.executablePath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0xb07a5e:s=64x48', '-frames:v', '1', source]);
+    await execFileAsync(discovery.executablePath, [...compileFfmpegTimeline({
+      timeline: timelineWith({ saturation: 0 }), assetPaths: new Map([['asset-a', source]]), stillAssetIds: new Set(['asset-a']), outputPath, width: 64, height: 48, frameRate: 24
+    }).args]);
+    const { stdout } = await execFileAsync(discovery.executablePath, ['-loglevel', 'error', '-i', outputPath, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+    const [red, green, blue] = [stdout[4500]!, stdout[4501]!, stdout[4502]!];
+    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThanOrEqual(1);
+  }, 60_000);
+
   it('actually changes the picture', async () => {
     const discovery = await discoverFfmpeg();
     if (discovery.kind === 'unavailable') throw new Error(discovery.reason);

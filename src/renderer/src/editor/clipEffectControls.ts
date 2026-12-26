@@ -3,7 +3,8 @@ import { clipMaskCss, clipMaskOffset, clipMaskRect } from '../../../shared/clipM
 import { CLIP_EFFECT_RANGES } from '../../../shared/timelineTypes';
 import { fitScale, type SourceSize } from '../../../shared/clipFraming';
 import type { OutputFrame } from '../../../shared/outputFrame';
-import { clipColour, isGraded } from '../../../shared/clipColour';
+import { clipColour, isGraded, type ClipColour } from '../../../shared/clipColour';
+import { clipDetailSvg, pictureShortSide } from '../../../shared/clipDetail';
 import type { ClipEffects } from '../../../shared/timelineTypes';
 import { clipPanelRect, type ClipPanel } from '../../../shared/clipPanel';
 import type { CSSProperties } from 'react';
@@ -91,21 +92,46 @@ export function panelPictureStyle(panel: ClipPanel): CSSProperties {
   };
 }
 
+/** Definition and sharpness at the size the pane draws the picture, before its transform enlarges both together. */
+export function clipDetailPreview(effects: ClipEffects, geometry?: PreviewGeometry): ReturnType<typeof clipDetailSvg> {
+  if (geometry === undefined || geometry.paneWidth <= 0) return null;
+  const contained = fitScale(geometry.source, geometry.output, 'contain') ?? 1;
+  return clipDetailSvg(effects, pictureShortSide(effects, geometry.source, geometry.output, contained) * geometry.paneWidth / geometry.output.width);
+}
+
 /**
- * The grade, as a CSS filter for the program monitor.
+ * Brightness, contrast and saturation in CSS, as the export computes them.
  *
- * `brightness` is added in the plan and multiplied in CSS, so the preview shows
- * `1 + b` — the same picture by a different route. Empty when the clip is
- * neutral, which keeps the monitor free of a filter that does nothing.
+ * The export turns brightness `y` into `contrast × y + lift`, on video levels
+ * where black is 16 of 255. CSS can only multiply, or pivot around mid grey, so
+ * the two are combined to give that same line; which goes first depends on the
+ * sign of the lift, so that nothing is cut off halfway. Both strengthen colour
+ * as well, which the export does not, so saturation takes that back out.
  */
-export function effectCssFilter(effects: ClipEffects): string | undefined {
+export function gradeCssFilter({ brightness, contrast, saturation }: Pick<ClipColour, 'brightness' | 'contrast' | 'saturation'>): string {
+  const lift = (112 * (1 - contrast) + 256 * brightness) / 219;
+  const number = (value: number): number => Number(value.toFixed(4));
+  const pivot = 1 - 2 * lift, gain = contrast + 2 * lift;
+  const line = lift < 0
+    ? `brightness(${number(contrast / pivot)}) contrast(${number(pivot)})`
+    : `contrast(${number(gain === 0 ? 1 : contrast / gain)}) brightness(${number(gain)})`;
+  return `${line} saturate(${number(saturation / (contrast || 1))})`;
+}
+
+/**
+ * A clip's look, as a CSS filter for the program monitor. Empty when the clip
+ * is neutral, which keeps the monitor free of a filter that does nothing.
+ */
+export function effectCssFilter(effects: ClipEffects, geometry?: PreviewGeometry): string | undefined {
   const filters: string[] = [];
   const key = chromaKeySvg(effects);
   if (key !== null) filters.push(`url(#${key.id})`);
   if (effects.blur) filters.push(`blur(${effects.blur}px)`);
+  const detail = clipDetailPreview(effects, geometry);
+  if (detail !== null) filters.push(`url(#${detail.id})`);
   if (isGraded(effects)) {
     const colour = clipColour(effects);
-    filters.push(`brightness(${1 + colour.brightness}) contrast(${colour.contrast}) saturate(${colour.saturation})`);
+    filters.push(gradeCssFilter(colour));
     if (colour.hue !== 0) filters.push(`hue-rotate(${colour.hue}deg)`);
   }
   return filters.length ? filters.join(' ') : undefined;

@@ -42,6 +42,8 @@ export const CLIP_EFFECT_RANGES = {
   saturation: { min: 0, max: 2 },
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
+  definition: { min: 0, max: 1 },
+  sharpness: { min: 0, max: 1 },
   denoise: { min: 0, max: 1 },
   chromaKeyStrength: { min: 0, max: 1 },
   volumeDb: { min: -40, max: 0 },
@@ -103,6 +105,9 @@ export type ClipEffects = {
   readonly saturation?: number;
   readonly hue?: number;
   readonly blur?: number;
+  /** Shading around shapes such as muscles, and fine detail such as veins. Absent/0 is neutral. */
+  readonly definition?: number;
+  readonly sharpness?: number;
   /** Fills one row of a stacked layout. Absent is the ordinary full-frame picture. */
   readonly panel?: import('./clipPanel').ClipPanel | undefined;
   /** Cuts the picture to a shape. Absent is the whole picture; a panel ignores it. */

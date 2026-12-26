@@ -3737,6 +3737,9 @@ button {
 .effect-preset__scene { position: relative; display: block; height: 48px; overflow: hidden; border-radius: 3px; background: linear-gradient(160deg, #58b6d9 10%, #e8c986 85%); }
 .effect-preset__scene > i { position: absolute; top: 8px; right: 20%; width: 13px; height: 13px; border-radius: 50%; background: #fff1ba; }
 .effect-preset__scene > b { position: absolute; left: -5%; bottom: -2px; width: 110%; height: 65%; clip-path: polygon(0 100%, 27% 0, 44% 60%, 67% 10%, 100% 100%); background: linear-gradient(120deg, #426543, #ac544b); }
+.effect-preset-heading { margin: 8px 0 0; }
+.effect-preset__scene[data-scene="torso"] { background: radial-gradient(ellipse 26% 34% at 31% 26%, #d9a184 55%, transparent 100%), radial-gradient(ellipse 26% 34% at 69% 26%, #d9a184 55%, transparent 100%), radial-gradient(ellipse 15% 15% at 40% 66%, #cf9577 50%, transparent 100%), radial-gradient(ellipse 15% 15% at 60% 66%, #cf9577 50%, transparent 100%), radial-gradient(ellipse 15% 15% at 40% 92%, #cf9577 50%, transparent 100%), radial-gradient(ellipse 15% 15% at 60% 92%, #cf9577 50%, transparent 100%), linear-gradient(90deg, #3c4249 8%, #b27a5e 16% 84%, #3c4249 92%); }
+.effect-preset__scene[data-scene="torso"] > :is(i, b) { display: none; }
 .text-style-presets > button { text-align: center; padding: 8px 4px; background: var(--os-ui-media-surface); }
 .text-style-presets > button > span { justify-self: center; padding: 2px 7px; border-radius: 3px; font-size: 24px; }
 .text-style-presets > button > small { color: var(--os-ui-media-fg); font-size: 10px; }

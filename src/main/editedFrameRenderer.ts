@@ -67,6 +67,7 @@ export async function renderEditedFrames(input: {
       input.timestampsMs.some((atMs) => atMs >= title.timelineStartMs - 100 && atMs <= title.timelineEndMs + 100));
     const fonts = await prepareTimelineTitleFonts(ffmpeg.executablePath, visibleTitles);
     const stillAssetIds = new Set(project.assets.filter((asset) => asset.kind === 'image').map((asset) => asset.id));
+    const assetSizes = new Map(project.assets.map((asset) => [asset.id, asset.metadata] as const));
     const frames: (ExtractedFrame | null)[] = input.timestampsMs.map(() => null);
     let next = 0;
     const worker = async (): Promise<void> => {
@@ -74,7 +75,7 @@ export async function renderEditedFrames(input: {
         const timeMs = input.timestampsMs[index]!;
         const outputPath = join(directory, `frame-${index}.jpg`);
         const { args } = compileFfmpegTimeline({
-          timeline: project.timeline, assetPaths, stillAssetIds, ...fonts, outputPath, ...output, frameRate: EXPORT_DEFAULTS.frameRate, frameAtMs: timeMs
+          timeline: project.timeline, assetPaths, stillAssetIds, assetSizes, ...fonts, outputPath, ...output, frameRate: EXPORT_DEFAULTS.frameRate, frameAtMs: timeMs
         });
         const ready = await moveLongFilterToScript(ffmpeg.executablePath, args, join(directory, `graph-${index}.txt`));
         if (await run(ffmpeg.executablePath, ready)) {

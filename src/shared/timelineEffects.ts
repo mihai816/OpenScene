@@ -22,7 +22,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'easing' || key === 'motionIn' || key === 'motionInMs' || key === 'motionOut' || key === 'motionOutMs' || key === 'motionPreset' ||
       key === 'brightness' ||
       key === 'contrast' ||
-      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'denoise' || key === 'chromaKey' || key === 'chromaKeyStrength' || key === 'panel' || key === 'mask'
+      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'definition' || key === 'sharpness' || key === 'denoise' || key === 'chromaKey' || key === 'chromaKeyStrength' || key === 'panel' || key === 'mask'
   );
 }
 
@@ -55,6 +55,8 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     (effects.panel === undefined || parseClipPanel(effects.panel) !== null) &&
     (effects.mask === undefined || parseClipMask(effects.mask) !== null) &&
     (effects.blur === undefined || isBounded(effects.blur, CLIP_EFFECT_RANGES.blur.min, CLIP_EFFECT_RANGES.blur.max)) &&
+    (effects.definition === undefined || isBounded(effects.definition, CLIP_EFFECT_RANGES.definition.min, CLIP_EFFECT_RANGES.definition.max)) &&
+    (effects.sharpness === undefined || isBounded(effects.sharpness, CLIP_EFFECT_RANGES.sharpness.min, CLIP_EFFECT_RANGES.sharpness.max)) &&
     (effects.denoise === undefined || isBounded(effects.denoise, CLIP_EFFECT_RANGES.denoise.min, CLIP_EFFECT_RANGES.denoise.max)) &&
     (effects.chromaKey === undefined || isChromaKey(effects.chromaKey)) &&
     (effects.chromaKeyStrength === undefined || isBounded(effects.chromaKeyStrength, CLIP_EFFECT_RANGES.chromaKeyStrength.min, CLIP_EFFECT_RANGES.chromaKeyStrength.max)) &&
@@ -92,6 +94,8 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.contrast ?? 1) === (right.contrast ?? 1) &&
     (left.hue ?? 0) === (right.hue ?? 0) &&
     (left.blur ?? 0) === (right.blur ?? 0) &&
+    (left.definition ?? 0) === (right.definition ?? 0) &&
+    (left.sharpness ?? 0) === (right.sharpness ?? 0) &&
     clipPanelsEqual(left.panel, right.panel) &&
     clipMasksEqual(left.mask, right.mask) &&
     (left.denoise ?? 0) === (right.denoise ?? 0) &&

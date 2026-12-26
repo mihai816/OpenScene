@@ -2,6 +2,8 @@ import { clipMaskAlphaFilter, clipMaskCropFilter } from './clipMask';
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
 import { chromaKeyFfmpegFilters } from './chromaKey';
+import { clipDetailFfmpegFilters, pictureShortSide } from './clipDetail';
+import type { SourceSize } from './clipFraming';
 import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
@@ -54,6 +56,8 @@ export type CompileFfmpegTimelineInput = {
    * out silent unless somebody had separately placed an audio clip.
    */
   readonly audibleAssetIds?: ReadonlySet<string>;
+  /** Measured picture sizes, by asset id. Without one, definition and sharpness assume the picture fits the frame. */
+  readonly assetSizes?: ReadonlyMap<string, SourceSize | null | undefined>;
   /**
    * A font file for `drawtext`, which cannot draw without one.
    *
@@ -133,6 +137,9 @@ function requireAssetPath(assetPaths: ReadonlyMap<string, string>, assetId: stri
 /**
  * The grade, as `eq`, or nothing at all.
  *
+ * Saturation goes to `hue`, because `eq` rounds colour down and leaves black and
+ * white visibly green.
+ *
  * Omitted entirely when the clip is neutral: an `eq` that changes nothing still
  * costs a pass over every frame, and a graph that reads the same as it did
  * before colour existed is easier to compare against an older export.
@@ -141,8 +148,8 @@ function colourFilter(clip: PersistedTimelineClip): readonly string[] {
   if (!isGraded(clip.effects)) return [];
   const colour = clipColour(clip.effects);
   return [
-    `eq=brightness=${colour.brightness}:contrast=${colour.contrast}:saturation=${colour.saturation}`,
-    ...(colour.hue === 0 ? [] : [`hue=h=${colour.hue}`])
+    ...(colour.brightness === 0 && colour.contrast === 1 ? [] : [`eq=brightness=${colour.brightness}:contrast=${colour.contrast}`]),
+    ...(colour.hue === 0 && colour.saturation === 1 ? [] : [`hue=h=${colour.hue}:s=${colour.saturation}`])
   ];
 }
 
@@ -242,7 +249,8 @@ function videoFilter(
   fades: readonly string[] = [],
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 },
   frameAtMs?: number,
-  blurs: TransitionMoveExprs['blurs'] = []
+  blurs: TransitionMoveExprs['blurs'] = [],
+  source?: SourceSize | null
 ): string {
   const speed = clipSpeed(clip);
   const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
@@ -281,6 +289,8 @@ function videoFilter(
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
+    // An animated clip is still at its own size here; it is scaled at the very end.
+    ...clipDetailFfmpegFilters(clip.effects, pictureShortSide(clip.effects, source, frame, motion.scaleExpr ? 1 : clip.effects.scale), `video-detail-${inputIndex}`),
     // After any blur, which would otherwise soften the edge of the shape.
     ...(mask ? [clipMaskAlphaFilter(mask)] : []),
     ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
@@ -704,7 +714,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null
     };
     const reach = reachOf(clip);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs));
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs, input.assetSizes?.get(clip.assetId)));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
