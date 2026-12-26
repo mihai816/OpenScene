@@ -21,6 +21,7 @@ import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
+import { socialSafeArea } from '../../../shared/socialSafeArea';
 import { useExportFrame } from './exportFramePreference';
 import { useI18n } from '../i18n';
 
@@ -97,6 +98,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const playbackRequestRevisionRef = useRef(0);
   const project = editor.project;
   const titleReferenceFrame = useExportFrame(project);
+  const safeArea = titleReferenceFrame === null ? null : socialSafeArea(titleReferenceFrame);
   // Evaluated in output pixels, like every saved position; the pane's own size
   // comes in once, when the result is drawn.
   const previewState = project === null ? null : buildProgramMonitorPreview({
@@ -378,6 +380,11 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 <div style={{ position: 'absolute', inset: '5%', border: '1px dashed rgba(6, 182, 212, 0.4)' }} />
                 {/* Title Safe (80%) */}
                 <div style={{ position: 'absolute', inset: '10%', border: '1px dashed rgba(99, 102, 241, 0.4)' }} />
+                {/* What social apps leave uncovered on a vertical video */}
+                {safeArea !== null && titleReferenceFrame !== null && (
+                  <div data-social-safe-area style={{ position: 'absolute', left: `${safeArea.left / titleReferenceFrame.width * 100}%`, top: `${safeArea.top / titleReferenceFrame.height * 100}%`,
+                    right: `${(1 - safeArea.right / titleReferenceFrame.width) * 100}%`, bottom: `${(1 - safeArea.bottom / titleReferenceFrame.height) * 100}%`, border: '1px solid var(--color-primary)' }} />
+                )}
                 {/* Center Crosshair */}
                 <div style={{ position: 'absolute', top: '50%', left: '25%', right: '25%', height: '1px', background: 'var(--color-line-strong)', transform: 'translateY(-50%)' }} />
                 <div style={{ position: 'absolute', left: '50%', top: '25%', bottom: '25%', width: '1px', background: 'var(--color-line-strong)', transform: 'translateX(-50%)' }} />

@@ -264,7 +264,7 @@ export type TimelineTitleStyle = {
   readonly backgroundOpacity: number;
   readonly paddingPx: number;
   /** `free` uses only positionX/Y; the other values add an aspect-aware title-safe anchor. */
-  readonly placement: 'free' | 'top' | 'center' | 'bottom';
+  readonly placement: 'free' | 'top' | 'center' | 'lower' | 'bottom';
 };
 
 export const DEFAULT_TITLE: Omit<TimelineTitle, 'id' | 'timelineStartMs' | 'timelineEndMs'> = {

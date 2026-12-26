@@ -2,7 +2,7 @@ import type { TimelineDocument, TimelineTitle, TimelineTitleStyle } from './time
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import { isTitleFontFamily, parseTitleShadow } from './titleTypography';
 
-export const CAPTION_PLACEMENTS = ['free', 'top', 'center', 'bottom'] as const;
+export const CAPTION_PLACEMENTS = ['free', 'top', 'center', 'lower', 'bottom'] as const;
 export const CAPTION_FONT_WEIGHTS = ['regular', 'bold'] as const;
 export const CAPTION_ANIMATIONS = ['none', 'pop', 'fade', 'slideUp'] as const;
 export type CaptionAnimation = (typeof CAPTION_ANIMATIONS)[number];
@@ -167,6 +167,9 @@ export function titleOutputPosition(
     ? -frame.height * 0.32
     : placement === 'bottom'
       ? frame.height * 0.32
-      : 0;
+      // Low, but above what TikTok, Reels and Shorts draw over the picture.
+      : placement === 'lower'
+        ? frame.height * 0.2
+        : 0;
   return { x: title.positionX, y: title.positionY + anchorY };
 }

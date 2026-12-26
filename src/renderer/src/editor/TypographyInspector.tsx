@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { applyCaptionPreset, CAPTION_FONT_WEIGHTS, CAPTION_PLACEMENTS, CAPTION_STYLE_PRESETS, isAutomaticCaptionId, resolvedTitleStyle } from '../../../shared/captionStyle';
+import { applyCaptionPreset, CAPTION_ANIMATIONS, CAPTION_FONT_WEIGHTS, CAPTION_PLACEMENTS, CAPTION_STYLE_PRESETS, isAutomaticCaptionId, isSubtitleCaptionId, resolvedTitleStyle, type CaptionAnimation } from '../../../shared/captionStyle';
 import { DEFAULT_TITLE, type TimelineTitleStyle } from '../../../shared/timelineTypes';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES, TITLE_FONT_LABELS, type TitleFontFamily } from '../../../shared/titleTypography';
 import { Button } from '../ui';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
 import type { TimelineEditorController } from './useTimelineEditor';
+
+const ANIMATION_LABELS: Readonly<Record<CaptionAnimation, string>> = { none: 'None', pop: 'Pop', fade: 'Fade', slideUp: 'Slide up' };
 
 export function TypographyInspector({ editor }: { readonly editor: TimelineEditorController }): ReactElement {
   const [selectedId, setSelectedId] = useState('');
@@ -66,6 +68,22 @@ export function TypographyInspector({ editor }: { readonly editor: TimelineEdito
                 WebkitTextStroke: `${Math.min(1.5, preset.style.outlineWidthPx / 4)}px ${preset.style.outlineColor}`, paintOrder: 'stroke fill',
                 backgroundColor: preset.style.backgroundOpacity > 0 ? preset.style.backgroundColor : 'transparent' }}>Aa</span><small>{preset.label}</small></button>)}
           </div>
+        </PropertyGroup>
+
+        <PropertyGroup title="Spoken words" onReset={() => { const { highlightColor: _highlight, animation: _animation, ...plain } = style; editor.editTitle(title.id, { style: plain }); }}>
+          <label className="inspector-toggle"><input type="checkbox" aria-label="Highlight the spoken word" checked={style.highlightColor !== undefined}
+            onChange={event => { const { highlightColor: _highlight, ...plain } = style; editor.editTitle(title.id, { style: event.currentTarget.checked ? { ...plain, highlightColor: '#ffe14a' } : plain }); }} />Highlight the word being said</label>
+          {style.highlightColor !== undefined && <PropertyRow label="Colour"><input className="property-color-input" type="color" aria-label="Spoken word colour" value={style.highlightColor}
+            onChange={event => changeStyle({ highlightColor: event.currentTarget.value })} /></PropertyRow>}
+          <PropertyRow label="Entrance"><select className="property-text-input" aria-label="Caption entrance" value={style.animation ?? 'none'}
+            onChange={event => changeStyle({ animation: event.currentTarget.value as CaptionAnimation })}>
+            {CAPTION_ANIMATIONS.map(animation => <option key={animation} value={animation}>{ANIMATION_LABELS[animation]}</option>)}
+          </select></PropertyRow>
+          {isSubtitleCaptionId(title.id) && <PropertyRow label="Split into"><select className="property-text-input" aria-label="Words per caption" value=""
+            onChange={event => editor.restyleSpeechCaptions({ maxWords: Number(event.currentTarget.value) })}>
+            <option value="" disabled>Words per caption…</option>
+            {[1, 2, 3, 4, 6].map(count => <option key={count} value={count}>{count === 1 ? '1 word' : `${count} words`}</option>)}
+          </select></PropertyRow>}
         </PropertyGroup>
 
         <PropertyGroup title="Outline" onReset={() => changeStyle({ outlineWidthPx: 0, outlineColor: '#000000' })}>

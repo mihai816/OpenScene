@@ -40,6 +40,7 @@ import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
 import { resolveVideoInspectionRange, sampleVideoInspectionSeconds } from '../shared/videoInspectionRange';
 import type { ExportIpcService } from './exportIpcService';
 import { CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, isAutomaticCaptionId } from '../shared/captionStyle';
+import { socialSafeArea } from '../shared/socialSafeArea';
 import { restyleCaptions } from '../shared/captionWords';
 import { propertyIsEverPositive } from '../shared/clipKeyframes';
 import { applyTranscriptionCues, type TranscriptionDraft } from '../shared/transcription';
@@ -254,6 +255,8 @@ export class OpenVideoMcpServer {
         return { success: false, error: `Project ${params.projectId} not found.` };
       }
 
+      const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
+      const safeArea = socialSafeArea(frame);
       return {
         success: true,
         project: {
@@ -270,10 +273,10 @@ export class OpenVideoMcpServer {
             height: asset.metadata?.height
           })),
           // The frame an export renders into, and whether output.set chose it.
-          output: {
-            ...outputFrameFor({ timeline: project.timeline, assets: project.assets }),
-            setBy: project.timeline.output === undefined ? 'leading-clip' : 'project'
-          },
+          output: { ...frame, setBy: project.timeline.output === undefined ? 'leading-clip' : 'project' },
+          // Output pixels, from the top left, that social apps leave uncovered. Vertical frames only.
+          ...(safeArea === null ? {} : { safeArea }),
+          ...(project.timeline.loudnessLufs === undefined ? {} : { loudnessLufs: project.timeline.loudnessLufs }),
           timeline: {
             tracks: project.timeline.tracks.map((track) => ({
               id: track.id,
@@ -1153,7 +1156,7 @@ export class OpenVideoMcpServer {
       const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
       const { projectId: _projectId, assetIds: _assetIds, language: _language, ...style } = params;
       const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source => restyleCaptions(applyTranscriptionCues(source.timeline, drafts), {
-        preset: 'clean', maxWords: 3, highlightColor: '#ffe14a', animation: 'pop', sizePx: Math.round(Math.min(frame.width, frame.height) * 0.075), ...style
+        preset: 'clean', maxWords: 3, highlightColor: '#ffe14a', animation: 'pop', sizePx: Math.round(Math.min(frame.width, frame.height) * 0.075), ...(socialSafeArea(frame) === null ? {} : { placement: 'lower' as const }), ...style
       }), signal ? { signal } : {});
       this.notifyProjectTimelineChanged?.(child.id);
       const captions = (child.timeline.titles ?? []).filter(title => isAutomaticCaptionId(title.id));
