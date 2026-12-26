@@ -101,3 +101,34 @@ it('offers one create/open action and confirms external removal without claiming
     } finally { document.removeEventListener('focusin', focused); }
   } finally { act(() => root.unmount()); host.remove(); }
 });
+
+it('opens the row menu on right-click for a project and for the edit under the pointer', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(ProjectSidebar, {
+      projects: [
+        { id: 'root', name: 'Project' },
+        { id: 'second', name: 'Child', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } }
+      ], activeProjectId: 'root', busy: false, onSelect: vi.fn(), onCreate: vi.fn(), onOpen: vi.fn(),
+      onOpenChat: vi.fn(), onOpenVideoChat: vi.fn(), onRename: vi.fn(), onCloseProject: vi.fn(), onRemove: vi.fn()
+    })));
+    const rightClick = async (target: Element): Promise<boolean> => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+      await act(async () => { target.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    for (const [selector, label] of [
+      ['.desktop-project-row__select', 'Project 프로젝트 메뉴'],
+      ['.desktop-project-sessions__list .desktop-project-sessions__list [data-chat-tab] span', 'Child 프로젝트 메뉴']
+    ] as const) {
+      expect(await rightClick(host.querySelector(selector)!)).toBe(true);
+      expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+      expect(host.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')?.getAttribute('aria-label')).toBe(label);
+      await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+    }
+    // A chat row has no menu, so the event is left alone.
+    expect(await rightClick(host.querySelector('.desktop-project-sessions__title')!)).toBe(false);
+  } finally { act(() => root.unmount()); host.remove(); }
+});

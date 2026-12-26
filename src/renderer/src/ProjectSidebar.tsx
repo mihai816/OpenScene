@@ -122,7 +122,14 @@ export function ProjectSidebar(props: Props): ReactElement {
     <div className="desktop-projects__heading"><span>{t("프로젝트")}</span><div className="desktop-projects__actions">
       <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("새 프로젝트")} title={t("새 프로젝트")} disabled={busy} onClick={event => openAction({ kind: 'create' }, event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></Button>
     </div></div>
-    <div className="desktop-projects__list">
+    <div className="desktop-projects__list" onContextMenu={event => {
+      const row = (event.target as Element).closest('.desktop-project-row, .desktop-project-video-row');
+      const trigger = row?.querySelector<HTMLButtonElement>(':scope > [aria-haspopup="menu"]');
+      if (!trigger || trigger.disabled) return;
+      event.preventDefault();
+      // Open the row's own menu through its keyboard path, so focus and dismissal work as usual.
+      if (trigger.getAttribute('aria-expanded') !== 'true') trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    }}>
       {projectRoots.map(project => <div key={project.id}>
         <div className="desktop-project-row" data-active={project.id === props.activeProjectId}>
           <Button variant="ghost" size="sm" className="desktop-project-row__select" title={project.name} aria-current={project.id === props.activeProjectId ? 'page' : undefined} disabled={busy} onClick={() => props.onSelect(project.id)}><SidebarIcon name="folder" /><span>{project.name}</span></Button>
