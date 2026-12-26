@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 
-import { AGENT_EDIT_FOCUS_LABELS } from '../../../shared/agentEditFocus';
+import { AGENT_FOCUS_CHOICE_LABELS } from '../../../shared/agentEditFocus';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '../../components/ui';
 import { useAgentChat } from '../AgentChatContext';
 import { readChatDraft, writeChatDraft } from '../agentChatDraft';
@@ -153,7 +153,7 @@ export function EditorGuide({ view, onOpenView, locked, editor }: EditorGuidePro
   const renderExample = (example: GuideExample): ReactElement => <div className="editor-guide__example">
     <p className="editor-guide__prompt">{example.prompt}</p>
     <div className="editor-guide__example-actions">
-      <span>{t('Focus')}: {t(AGENT_EDIT_FOCUS_LABELS[example.focus].label)}</span>
+      <span>{t('Focus')}: {t(AGENT_FOCUS_CHOICE_LABELS[example.focus].label)}</span>
       <Button size="sm" variant="default" disabled={locked} onClick={() => applyExample(example)}>{t('Put in message box')}</Button>
     </div>
   </div>;

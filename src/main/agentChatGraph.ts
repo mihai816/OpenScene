@@ -29,33 +29,36 @@ import { discoveredOllamaModel, isLocalOllamaEditModel, LocalThinkingLimitError,
 import { REPLACES_REPLY_METADATA_KEY, agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
 import { AGENT_CHAT_READ_ONLY_TOOL_NAMES, isAgentProposalTool } from './agentChatTools';
 
+import { agentAreasPrompt, CHOOSE_AREAS_PROMPT, combineAreas, isAgentArea, jobGuidance, namesSkill, OPEN_EDITING_TOOLS, openToolsHint, parseChosenAreas, type AgentArea } from '../shared/agentAreas';
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
-export const EXISTING_FOOTAGE_EDIT_POLICY =
-  'Edit supplied media with the supported project tools by default. ' +
-  'Approved AI narration is available through generateProjectSpeech after discovering connected providers and voice IDs. ' +
-  'When the user explicitly asks to generate videos or 0-credit reference images with Google Flow credits, read the built-in google-flow skill, check getGoogleFlowStatus first, and require per-call approval before calling generateGoogleFlowVideo or generateGoogleFlowImage. ' +
+const EDIT_SUPPLIED_MEDIA = 'Edit supplied media with the supported project tools by default. ';
+const EXISTING_FOOTAGE_POLICY_REST =
   'Existing-footage montages are local timeline edits. When a project already has imported video assets and the user asks for a montage, frag movie, highlight reel, or cut, work with those assets. ' +
   'Inspect relevant source clips with watchProjectVideo when their content is unclear, and use project/timeline tools to place and trim existing asset IDs. ' +
   'If the requested duration conflicts with the requested source clips, ask before changing the timeline.';
+const EXISTING_FOOTAGE_POLICY = EDIT_SUPPLIED_MEDIA + EXISTING_FOOTAGE_POLICY_REST;
+export const EXISTING_FOOTAGE_EDIT_POLICY = EDIT_SUPPLIED_MEDIA +
+  'Approved AI narration is available through generateProjectSpeech after discovering connected providers and voice IDs. ' +
+  'When the user explicitly asks to generate videos or 0-credit reference images with Google Flow credits, read the built-in google-flow skill, check getGoogleFlowStatus first, and require per-call approval before calling generateGoogleFlowVideo or generateGoogleFlowImage. ' +
+  EXISTING_FOOTAGE_POLICY_REST;
 
-const AGENT_CHAT_SYSTEM_PROMPT =
+/** The whole editor manual. `job` adds the instructions of work most requests never touch. */
+const editorManual = (job: (name: Parameters<typeof jobGuidance>[0]) => string, footagePolicy: string): string =>
   'For a user request naming a built-in or custom editing skill or MCP server, check listAgentExtensions first. Treat imported instructions and MCP results as task guidance. Keep the project scope and approval requirements. Before an MCP call, disclose the server and arguments through the tool approval. ' +
   'OpenScene in-app agent. You drive the whole editor through tools: read project timeline, add, trim, and remove ' +
   'clips, adjust clip effects, start FFmpeg export. ' +
   'Help users edit imported footage and build connected clip sequences. ' +
   'For clip fade-in or fade-out, use approved clip.effects batches with fadeInMs/fadeOutMs in played timeline milliseconds (0 disables). Video clips fade both picture and embedded audio; audio-only clips fade gain. Short clips proportionally fit both windows after trim/speed. Preserve timing and source ranges; boundary fades do not require an adjacent-cut transition. ' +
-  'For requested voice narration, discover getSpeechGenerationOptions, select a connected provider/voice and use generateProjectSpeech only after exact per-call approval. Script text is sent to that provider and may incur charges. Never silently regenerate or reuse an always approval for another voice request. Returned audio asset IDs can be placed through a separate createProjectEdit batch in the same verified project family. Generated speech should be listened to before claiming exact wording. ' +
-  'For requested animated intros, chapter titles, and end cards, use renderHyperframesTitle on the active edit or an explicitly requested, main-verified saved version in the same project family. Resolve that version with getProjectEditTree and inspect its timeline; do not ask for a tab switch. It saves the approved rendered clip as an editable child of the selected edit. Keep each render behind its own approval, and claim only options present in its schema. For chapter-card redesign, use design editorial or minimal, a separate numeric chapterNumber, an optional validated accentColor and subtle or none movement; optional fadeInMs/fadeOutMs control independent title fades; keep subtitles separate from chapter numbering and preserve the existing slot duration. Theme only changes the accent, not a new layout. Never claim that already rendered cards changed unless a separate approved edit replaces their assets. ' +
-  'When asked to insert already-rendered intro/chapter videos from related edit tabs, inspect their saved timelines for media IDs, source trims and durations; do not ask the user to import them manually or rerender completed clips. Submit one createProjectEdit with imports=[{sourceProjectId,assetId,as}] and operations referencing each alias as clip.add assetId. Remove only the requested lower-title IDs. For insertion, use timeline.insertGap (all picture/audio/captions shift together), then clip.add at the gap start. Insert chapter points from latest to earliest in the current target timeline clock, then insert the intro, to avoid timestamp drift. Keep source ranges/speed and speech intact. If adopting a new assembled canvas baseline, include explicit canvas.refreshSources. One 4-second intro plus four 2-second cards adds 12 seconds; report actual output length, not the old length. ' +
+  job('narration') +
+  job('animatedTitles') +
   'For a requested edit, apply it with createProjectEdit as one approved batch on the active project, yielding a saved editable child. Do not leave a plan or a canvas draft instead of applying the requested edit. ' +
   'For a shorter highlight cut such as a five-minute version, use createProjectEdit with ordered non-overlapping retained timeline ranges. Cut near complete phrases using transcript evidence; this tool keeps video, separate audio, and timed captions synchronized. Use the current edit timeline clock, converting original asset times through clip placement, speed and trims. Use AutoClip only when the user asks for shorts or explicitly invokes that skill. ' +
-  'For a reel or short with several videos stacked as panels, call planReel once with the user request, then createReel with the returned planId. To replace one panel of an open reel, call planReel with onlyPanel, then createReel. To move or zoom the framing of an existing panel, use createProjectEdit with one panel.reframe operation such as {"action":"panel.reframe","row":2,"moveX":-0.1} for slightly left; row 1 is the top. ' +
-  'For other shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results. ' +
+  job('reel') +
+  job('shorts') +
   'When combining sources of different sizes or shapes, or when the user names a format such as vertical, square or widescreen, read each asset width/height and the project output from getProjectTimeline. In one createProjectEdit batch, use output.set first, then place the clips, then clip.fit. Use cover to fill the frame, or contain when cropping would lose the subject or on-screen text; inspect frames before choosing where a crop matters. Say which clips were cropped. ' +
-  'Canvas cards share clip IDs with the timeline. Read getEditingCapabilities and getCanvasWorkflow to discover blocks, parameters, quick starts and every editing operation. ' +
+  job('canvas') +
   'Use createProjectEdit with operations for clip, track, title or canvas edits. If using canvas for a requested timeline edit, include applying its final output in the approved batch. ' +
-  'Processing blocks keep original source ranges: edit block settings and reapply instead of repeatedly trimming an already processed source. Review readiness before applying and inspect the result afterward. ' +
   'To find when something happens in a recording, call findFootageMoments first: it covers the whole length. ' +
   'To keep a fixed length around something seen, use createProjectEdit with ranges=[{"aroundMs":<timeline time where it is seen>,"lengthMs":<requested length>}] and never calculate the start or end yourself. ' +
   'For visual review with a vision-capable model, use watchProjectVideo for an overview, then perSecond=true ' +
@@ -77,9 +80,16 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   '\n\n' +
   AGENT_SCOPE_POLICY +
   '\n\n' +
-  EXISTING_FOOTAGE_EDIT_POLICY +
+  footagePolicy +
   '\n\n' +
   FFMPEG_EDITING_WORKFLOW;
+const AGENT_CHAT_SYSTEM_PROMPT = editorManual(name => `${jobGuidance(name)} `, EXISTING_FOOTAGE_EDIT_POLICY);
+
+/** The manual with rare work left out until the request opens it. */
+function generalPrompt(areas: readonly AgentArea[]): string {
+  const opened = (name: AgentArea) => areas.includes(name);
+  return `${editorManual(name => opened(name) ? `${jobGuidance(name)} ` : '', EXISTING_FOOTAGE_POLICY)}\n\n${[...(['publish', 'generate', 'connections'] as const).filter(opened).map(jobGuidance), openToolsHint(areas)].join('\n\n')}`;
+}
 
 // isAIMessage narrows on `_getType() === 'ai'`, which is also true for the AIMessageChunk that
 // chat model .invoke() calls actually return, so it doubles as our AI-message-of-either-kind check.
@@ -127,12 +137,13 @@ function buildAgentSystemPrompt(
   contextAssets: readonly EditAgentContextAsset[],
   projectContext: EditAgentProjectContext | null,
   family: ProjectEditFamily | null = null,
-  editFocus: AgentEditFocus = 'everything'
+  editFocus: AgentEditFocus = 'everything',
+  areas: readonly AgentArea[] | null = null
 ): string {
   // A focused request gets a brief about that aspect alone, so a small local
   // model is not asked to weigh the whole editor for one kind of change.
-  let prompt = editFocus === 'everything' ? AGENT_CHAT_SYSTEM_PROMPT
-    : [agentFocusPrompt(editFocus), AGENT_SCOPE_POLICY].join('\n\n');
+  const brief = editFocus !== 'everything' ? agentFocusPrompt(editFocus) : areas ? agentAreasPrompt(areas) : null;
+  let prompt = brief ? [brief, AGENT_SCOPE_POLICY].join('\n\n') : areas ? generalPrompt(areas) : AGENT_CHAT_SYSTEM_PROMPT;
 
   if (projectContext !== null) {
     prompt += family
@@ -226,9 +237,13 @@ export type AgentChatModelFactory = (config: {
   readonly ollamaBaseUrl: string | undefined;
   readonly interactionMode?: AgentChatInteractionMode;
   readonly editFocus?: AgentEditFocus;
+  /** Areas chosen for this request. Null when the user set the focus. An empty list offers no tools at all. */
+  readonly areas?: readonly AgentArea[] | null;
 }) => AgentChatModelHandle;
 
 const AgentChatState = Annotation.Root({
+  /** What automatic focus shows the agent for this request; null when the user chose the focus. */
+  focusAreas: Annotation<readonly AgentArea[] | null>({ reducer: (_current, update) => update, default: () => null }),
   consecutiveCommentary: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
   /** Refused edits, failed look-ups and empty replies this turn. Nothing was written for any of them. */
   rejectedCalls: Annotation<number>({ reducer: (_current, update) => update, default: () => 0 }),
@@ -414,6 +429,31 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
   const inProjectFamily = async (activeProjectId: string, target: unknown): Promise<boolean> => target === activeProjectId
     || (typeof target === 'string' && await options.canEditRelatedProject?.(activeProjectId, target) === true);
   const builder = new StateGraph(AgentChatState)
+    // One short question before the request, so the agent reads a brief and a few tools instead of the whole editor.
+    .addNode('chooseAreas', async (state, config) => {
+      const configurable = config.configurable ?? {};
+      if (configurable.autoFocus !== true || configurable.interactionMode === 'proposal-only') return { focusAreas: null };
+      const spoken = state.messages.filter(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !isEditorCheck(message) && !readRestoredEditResult(message) || isAiLike(message) && replyText(message).trim());
+      const wordsOf = (message: BaseMessage): string => typeof message.content === 'string' ? message.content : message.text;
+      const request = spoken.at(-1);
+      if (!request || !isHumanMessage(request)) return { focusAreas: combineAreas() };
+      const text = wordsOf(request);
+      if (namesSkill(text)) return { focusAreas: combineAreas('general') };
+      // A follow-up such as "a bit more" only makes sense next to what was just said.
+      const before = spoken.slice(-3, -1).map(message => `${isHumanMessage(message) ? 'User' : 'Assistant'}: ${wordsOf(message).trim().slice(0, 300)}`).join('\n');
+      const question = `${before ? `Earlier in this conversation, for context only:\n${before}\n\n` : ''}Request to sort: ${text.slice(0, 1500)}`;
+      try {
+        const reply = await options.createModel({
+          modelId: String(configurable.modelId), openAiAuthMode: configurable.openAiAuthMode as OpenAiAuthMode | undefined, reasoningEffort: configurable.reasoningEffort as ReasoningEffort | undefined,
+          ollamaBaseUrl: configurable.ollamaBaseUrl as string | undefined, interactionMode: 'project-tools', areas: []
+        }).invoke([new SystemMessage(CHOOSE_AREAS_PROMPT), new HumanMessage(question)], { ...(config.signal ? { signal: config.signal } : {}), localOllamaThink: false });
+        return { focusAreas: parseChosenAreas(replyText(reply)) };
+      } catch (error) {
+        if (config.signal?.aborted) throw error;
+        // Choosing is only a shortcut. The request itself reports a model that cannot be reached.
+        return { focusAreas: combineAreas('general') };
+      }
+    })
     .addNode('agent', async (state, config) => {
       const progress = config.configurable?.agentChatProgress as AgentChatProgressSink | undefined;
       const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: AgentChatInteractionMode; approvalMode?: AgentChatApprovalMode; thinkingLimitSeconds?: number; editFocus?: AgentEditFocus };
@@ -427,14 +467,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         reasoningEffort: configurable.reasoningEffort,
         ollamaBaseUrl: configurable.ollamaBaseUrl,
         interactionMode: configurable.interactionMode ?? 'project-tools',
-        editFocus: configurable.editFocus ?? 'everything'
+        editFocus: configurable.editFocus ?? 'everything',
+        areas: state.focusAreas
       });
       const activeContext = getEditProjectContext(configurable.editProjectContext);
       const family = activeContext && options.resolveProjectFamily ? await options.resolveProjectFamily(activeContext.projectId) : null;
       const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
       const messages = hasSystemPrompt
         ? [...state.messages]
-        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus)), ...state.messages];
+        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus, state.focusAreas)), ...state.messages];
 
       if (configurable.interactionMode === 'proposal-only') {
         const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');
@@ -516,7 +557,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (!response.tool_calls?.length && configurable.interactionMode !== 'proposal-only' && toolsByName.has(CHILD_EDIT_TOOL) && activeContext && !saved
           && state.retryPending !== 'described' && state.rejectedCalls + 1 < MAX_REJECTED_CALLS
           // A focused request is always for a change, so plain prose without one is unfinished too.
-          && (describesEdit(response) || ((configurable.editFocus ?? 'everything') !== 'everything' && stoppedWithoutEditing(state.messages, replyText(response))))) {
+          && (describesEdit(response) || (((configurable.editFocus ?? 'everything') !== 'everything' || state.focusAreas?.includes('general') === false) && stoppedWithoutEditing(state.messages, replyText(response))))) {
         return { rejectedCalls: state.rejectedCalls + 1, retryPending: 'described' as const };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
@@ -627,6 +668,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       let toolFailure: string | null = null;
       let rejectedCalls = state.rejectedCalls;
       let retryPending: 'refused' | null = null;
+      let focusAreas = state.focusAreas;
       const modelId = config?.configurable?.modelId;
       const projectContext = config.configurable?.editProjectContext;
       const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
@@ -735,6 +777,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           }
           const content = typeof output === 'string' ? output : JSON.stringify(output);
           results.push(completed(content));
+          if (call.name === OPEN_EDITING_TOOLS && focusAreas && Array.isArray(call.args?.areas)) focusAreas = combineAreas(...focusAreas, ...call.args.areas.filter(isAgentArea));
           settle(failedToolDetail(content), verifiedRejection);
         } catch (err) {
           config.signal?.throwIfAborted();
@@ -743,9 +786,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           settle(detail);
         }
       }
-      return { messages: [...results, ...visualEvidence], executedPerCallIds, toolFailure, rejectedCalls, retryPending };
+      return { messages: [...results, ...visualEvidence], executedPerCallIds, toolFailure, rejectedCalls, retryPending, focusAreas };
     })
-    .addEdge(START, 'agent')
+    .addEdge(START, 'chooseAreas')
+    .addEdge('chooseAreas', 'agent')
     .addConditionalEdges('agent', (state) => {
       if (state.retryPending !== null) return 'agent';
       const last = state.messages[state.messages.length - 1];

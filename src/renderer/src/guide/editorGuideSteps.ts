@@ -1,4 +1,4 @@
-import type { AgentEditFocus } from '../../../shared/agentEditFocus';
+import type { AgentFocusChoice } from '../../../shared/agentEditFocus';
 
 export type GuideView = 'chat' | 'timeline' | 'canvas';
 export const GUIDE_CHAPTERS = ['Get started', 'Ask for an edit', 'Work in order', 'Finish'] as const;
@@ -17,7 +17,7 @@ export type GuideStep = {
   readonly example?: GuideExample;
 };
 
-export type GuideExample = { readonly focus: AgentEditFocus; readonly prompt: string };
+export type GuideExample = { readonly focus: AgentFocusChoice; readonly prompt: string };
 
 export const GUIDE_STEPS = [
   {
@@ -47,7 +47,7 @@ export const GUIDE_STEPS = [
     id: 'focus', chapter: 'Ask for an edit', view: 'chat', target: 'focus',
     title: 'Limit what the agent may change',
     body: 'Focus keeps the agent to one kind of change, such as Sound or Framing. The app blocks everything else, even if the model tries it.',
-    tip: 'Small local models tend to do better with a focus set. Each new chat starts at Everything.'
+    tip: 'Each new chat starts at Auto: the app gives the agent only the tools a request needs, but limits nothing.'
   },
   {
     id: 'mark', chapter: 'Ask for an edit', view: 'timeline', target: 'timeline',
@@ -117,7 +117,7 @@ export const GUIDE_STAGES = [
   { id: 'story', group: 'Shape and length first', label: 'Story', focus: 'cuts',
     why: 'Choose what stays before you polish it. Do not spend time on clips you will cut.',
     prompt: 'Keep only the parts that explain the main point. Cut repeats and false starts.' },
-  { id: 'pauses', group: 'Shape and length first', label: 'Pauses', focus: 'everything',
+  { id: 'pauses', group: 'Shape and length first', label: 'Pauses', focus: 'auto',
     why: 'Cutting silences shortens the edit, so do it before anything is timed to it.',
     prompt: 'Cut the long pauses between phrases.' },
   { id: 'speed', group: 'Shape and length first', label: 'Speed', focus: 'speed',
@@ -132,7 +132,7 @@ export const GUIDE_STAGES = [
   { id: 'sound', group: 'Then finish on the final timing', label: 'Sound', focus: 'sound',
     why: 'Music has to fit the final length.',
     prompt: 'Lower the music while people speak, and fade it out over the last two seconds.' },
-  { id: 'captions', group: 'Then finish on the final timing', label: 'Captions', focus: 'everything',
+  { id: 'captions', group: 'Then finish on the final timing', label: 'Captions', focus: 'auto',
     why: 'Captions follow the speech, so any later cut would put them out of step.',
     prompt: 'Add captions for the speech, a few words at a time.' }
 ] as const satisfies readonly GuideStage[];

@@ -18,7 +18,8 @@ import type {
   AgentChatTurnState,
   AgentToolCallProposal
 } from '../shared/agentChat';
-import { agentFocusRefusal, isAgentEditFocus, type AgentEditFocus } from '../shared/agentEditFocus';
+import type { AgentArea } from '../shared/agentAreas';
+import { agentFocusRefusal, isAgentFocusChoice, type AgentEditFocus } from '../shared/agentEditFocus';
 import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/editAgentContext';
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
@@ -36,6 +37,8 @@ interface ConversationConfig {
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
   readonly editFocus: AgentEditFocus;
+  /** The app picks what the agent is shown. It limits nothing, so the focus itself is then everything. */
+  readonly autoFocus: boolean;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -52,6 +55,12 @@ type EditDraft = {
   /** The limit in force when it was proposed; applying it later must not lift that. */
   readonly editFocus: AgentEditFocus;
 };
+
+/** What automatic focus showed the agent, for the chat to name. */
+function shownAreas(values: unknown): { focusAreas?: readonly AgentArea[] } {
+  const areas = (values as { focusAreas?: readonly AgentArea[] | null } | undefined)?.focusAreas;
+  return areas ? { focusAreas: areas } : {};
+}
 
 function parseEditDraftBody(draft: string | undefined): EditDraft['payload'] | null {
   if (!draft || draft.length > 64_000) return null;
@@ -149,8 +158,9 @@ export class AgentChatSessionManager {
     }
     const mode = resolveAgentChatInteractionMode(requestedMode, input.text);
     // An unknown focus must not fall back to unrestricted editing.
-    const editFocus = input.editFocus ?? 'everything';
-    if (!isAgentEditFocus(editFocus)) return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Choose a supported editing focus.' };
+    const focusChoice = input.editFocus ?? 'everything';
+    if (!isAgentFocusChoice(focusChoice)) return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Choose a supported editing focus.' };
+    const autoFocus = focusChoice === 'auto', editFocus = autoFocus ? 'everything' : focusChoice;
     let familyRootId: string | null = null;
     if (this.resolveProjectFamily) {
       try {
@@ -179,6 +189,7 @@ export class AgentChatSessionManager {
       approvalMode: input.approvalMode === 'auto-edit' || input.approvalMode === 'full-access' ? input.approvalMode : 'ask',
       interactionMode: mode,
       editFocus,
+      autoFocus,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -486,7 +497,7 @@ export class AgentChatSessionManager {
     finally { this.activeTurns.delete(conversationId); settle(); }
   }
 
-  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
+  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | boolean | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
     const stored = this.conversationConfigs.get(conversationId);
     const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
@@ -503,6 +514,7 @@ export class AgentChatSessionManager {
         } } : {}),
         interactionMode: stored?.interactionMode ?? 'project-tools',
         editFocus: stored?.editFocus ?? 'everything',
+        autoFocus: stored?.autoFocus ?? false,
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
@@ -524,6 +536,7 @@ export class AgentChatSessionManager {
         messages: toDisplayMessages(messages),
         pendingApproval: proposal,
         status: 'awaiting-approval',
+        ...shownAreas(snapshot.values),
         ...this.contextUsageFor(conversationId, messages)
       };
     }
@@ -534,6 +547,7 @@ export class AgentChatSessionManager {
       messages: toDisplayMessages(messages),
       pendingApproval: null,
       status: 'idle',
+      ...shownAreas(invokeResult),
       ...this.contextUsageFor(conversationId, messages)
     };
   }

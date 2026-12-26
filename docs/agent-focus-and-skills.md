@@ -1,10 +1,26 @@
 # Agent focus and skills
 
-Two ways to steer the chat agent: limit what it may change, and tell it how to change it.
+How the chat agent is steered: what it is shown for a request, what it may change, and instructions for how to change it.
 
 ## Focus
 
-The **Focus** menu sits next to the approval setting under the message box. It starts at **Everything** in each conversation and cannot change while a request is running.
+The **Focus** menu sits next to the approval setting under the message box. It starts at **Auto** in each conversation and cannot change while a request is running.
+
+### Auto
+
+Every tool and instruction costs a model some of its attention, and small models lose the most. With Auto, the app first asks the same model one short question: which areas does this request need? It then shows the agent only the instructions and tools of those areas. The menu names what was picked, such as **Auto · Framing**.
+
+Auto is not a limit. Any part of the edit may change, and approvals work as usual. If the first pick was too narrow, the agent opens more areas itself with `openEditingTools`.
+
+- Open-ended requests, questions, requests that name a skill, and requests over more than three areas get the whole manual.
+- Work most requests never touch stays closed until it is needed: shorts, planned reels, animated title cards, narration, publishing, Google Flow, the Nodes canvas, and external servers.
+- If the first question fails, the agent gets the whole manual and the request goes on.
+- Discussing an edit without applying it does not use Auto.
+
+The areas are defined in `src/shared/agentAreas.ts`. A new tool that most requests do not need belongs in one of its jobs, not in every request.
+
+### A focus you set
+
 
 | Focus | The agent may change |
 | --- | --- |
@@ -16,7 +32,7 @@ The **Focus** menu sits next to the approval setting under the message box. It s
 | Titles & captions | Text, timing and text style; speech captions; subtitle files |
 | Colour | Looks, brightness, contrast, saturation, hue and blur |
 
-With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, reel planning, external MCP servers and paid video generation need **Everything**.
+With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, reel planning, external MCP servers and paid video generation need **Everything** or **Auto**.
 
 The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call, or an edit the editor rejects, saves nothing and goes back to the model to correct. Each corrected edit needs its own approval, and the third rejection in one request ends it. If the model says nothing, or describes the edit it was told to make without making it, it is asked once more. With **Everything**, a local Ollama model gets one correction.
 
@@ -38,6 +54,18 @@ Every clip on the track must be listed once; a missing or repeated one is refuse
 ## Side effects
 
 Side effects of a permitted edit still happen: shortening or deleting a clip can remove a transition that no longer has a cut.
+
+## The fixed agent test
+
+`tests/eval/agentEditCases.ts` holds 24 plain requests on one small project, each with a check of the saved result. Use it before and after adding a tool, an operation or a sentence of instructions, and keep the change only if the score holds.
+
+```sh
+OPENSCENE_EVAL_MODEL=qwen3.5:9b npm run eval:agent
+```
+
+It needs FFmpeg, Ollama and the model, and uses the agent loop, tools and saved projects of the app without its window. Edits are approved; everything else, such as exports or paid calls, is denied. `OPENSCENE_EVAL_FOCUS` is `auto` (default), `everything` or `matching`, `OPENSCENE_EVAL_ONLY` takes case ids, `OPENSCENE_EVAL_ROUNDS` repeats, and `OPENSCENE_EVAL_OUT` appends one JSON line per request. Models vary between runs, so repeat before trusting a difference of one or two. The test says whether edits are correct, not whether a video is good.
+
+The ordinary test run needs no model. It checks that every case accepts a correct answer and rejects an unchanged project.
 
 ## Checked with local models
 

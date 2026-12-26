@@ -208,6 +208,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Import editing skills and register MCP servers.": { ko: "편집 스킬을 가져오고 MCP 서버를 등록합니다.", en: "Import editing skills and register MCP servers." },
   "Skills": { ko: "스킬", en: "Skills" },
   "Import skill": { ko: "스킬 가져오기", en: "Import skill" },
+  "Auto": { ko: "자동", en: "Auto" },
+  "The app picks the tools each request needs. Any part of the edit may change": { ko: "요청마다 필요한 도구를 앱이 고릅니다. 편집의 모든 부분을 바꿀 수 있습니다", en: "The app picks the tools each request needs. Any part of the edit may change" },
   "Everything": { ko: "전체", en: "Everything" },
   "The agent may change any part of the edit": { ko: "에이전트가 편집의 모든 부분을 변경할 수 있습니다", en: "The agent may change any part of the edit" },
   "Clips & order": { ko: "클립 및 순서", en: "Clips & order" },

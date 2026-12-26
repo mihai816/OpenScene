@@ -34,7 +34,7 @@ Colour, speed and framing apply to whole clips. To change part of one, split it 
 
 ### Why the order matters
 
-The order follows the built-in `social-video` skill, with speed and colour added. Steps that change the length come first because transitions, music and captions are placed against the final timing. Pauses and captions use **Everything**, since the tools for them are not available in a narrower focus.
+The order follows the built-in `social-video` skill, with speed and colour added. Steps that change the length come first because transitions, music and captions are placed against the final timing. Pauses and captions use **Auto**, since the tools for them are not available in a narrower focus.
 
 ## Changing it
 

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { ChatOllama } from '@langchain/ollama';
 import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, type LocalChatRuntime } from '../shared/agentChat';
 import { toolsForAgentInteractionMode } from './agentChatTools';
+import { OPEN_EDITING_TOOLS, toolsForAgentAreas } from '../shared/agentAreas';
 import { toolsForAgentEditFocus } from '../shared/agentEditFocus';
 import { invokeLocalChat } from './localCliChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
@@ -274,8 +275,10 @@ export function createAgentChatModel(
   credentialStore: CredentialStore | null = null,
   chatGptOAuthService: ChatGptOAuthCredentialsService | null = null
 ): AgentChatModelFactory {
-  return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools', editFocus = 'everything' }) => {
-    const permittedTools = toolsForAgentEditFocus(toolsForAgentInteractionMode(tools, interactionMode), editFocus);
+  return ({ modelId, ollamaBaseUrl, openAiAuthMode, reasoningEffort, interactionMode = 'project-tools', editFocus = 'everything', areas = null }) => {
+    const offered = toolsForAgentInteractionMode(tools, interactionMode);
+    const permittedTools = areas?.length === 0 ? [] : areas ? toolsForAgentAreas(offered, areas)
+      : toolsForAgentEditFocus(offered, editFocus).filter(tool => tool.name !== OPEN_EDITING_TOOLS);
     const [baseModelId, ...modelNameParts] = modelId.split('/');
     const runtime = (Object.keys(LOCAL_CHAT_MODEL_IDS) as LocalChatRuntime[]).find(id => LOCAL_CHAT_MODEL_IDS[id] === baseModelId);
     if (runtime) {

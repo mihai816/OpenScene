@@ -1,4 +1,4 @@
-import { AGENT_EDIT_FOCUSES, AGENT_EDIT_FOCUS_LABELS } from '../../shared/agentEditFocus';
+import { AGENT_FOCUS_CHOICES, AGENT_FOCUS_CHOICE_LABELS } from '../../shared/agentEditFocus';
 import { useI18n } from './i18n';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactElement } from 'react';
 
@@ -80,7 +80,8 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const {
     approvalMode,
     setApprovalMode,
-    editFocus = 'everything',
+    editFocus = 'auto',
+    focusAreas = [],
     setEditFocus,
     interactionMode,
     setInteractionMode,
@@ -114,6 +115,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     cancelConversation
   } = useAgentChat();
 
+  // Naming what Auto picked shows at once when it read a request wrongly.
+  const shownFocuses = AGENT_FOCUS_CHOICES.filter(focus => (focusAreas as readonly string[]).includes(focus));
+  const focusLabel = [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
   const draft = useMemo(() => readChatDraft(input), [input]);
   const messageToSend = chatDraftMessage(draft);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -519,21 +523,21 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger agent-chat-focus-trigger" data-guide="focus"
-                    data-scoped={editFocus === 'everything' ? undefined : ''} disabled={queueing}
-                    aria-label={t('Agent focus: {focus}', { focus: t(AGENT_EDIT_FOCUS_LABELS[editFocus].label) })}
+                    data-scoped={editFocus === 'everything' || editFocus === 'auto' ? undefined : ''} disabled={queueing}
+                    aria-label={t('Agent focus: {focus}', { focus: focusLabel })}
                     title={t('Choose what the agent may change')}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
                     </svg>
-                    <span>{t(AGENT_EDIT_FOCUS_LABELS[editFocus].label)}</span>
+                    <span>{focusLabel}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={6} className="agent-chat-permission-menu">
-                  {AGENT_EDIT_FOCUSES.map(focus => (
+                  {AGENT_FOCUS_CHOICES.map(focus => (
                     <DropdownMenuItem key={focus} className="agent-chat-permission-option" role="menuitemradio" aria-checked={editFocus === focus}
                       onSelect={() => setEditFocus(focus)}>
                       <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
-                      <span>{t(AGENT_EDIT_FOCUS_LABELS[focus].label)}<small>{t(AGENT_EDIT_FOCUS_LABELS[focus].description)}</small></span>
+                      <span>{t(AGENT_FOCUS_CHOICE_LABELS[focus].label)}<small>{t(AGENT_FOCUS_CHOICE_LABELS[focus].description)}</small></span>
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>

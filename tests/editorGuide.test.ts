@@ -5,7 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_EDIT_FOCUSES } from '../src/shared/agentEditFocus';
+import { AGENT_FOCUS_CHOICES } from '../src/shared/agentEditFocus';
 import { EDITOR_GUIDE_STORAGE_KEY, offerEditorGuide, parseEditorGuidePreference, setEditorGuideEnabled, setEditorGuideStep } from '../src/renderer/src/guide/editorGuidePreference';
 import { GUIDE_STAGES, GUIDE_STEPS, type GuideStep } from '../src/renderer/src/guide/editorGuideSteps';
 import { placeGuideCard } from '../src/renderer/src/guide/guidePlacement';
@@ -43,7 +43,7 @@ describe('guide content', () => {
   });
 
   it('uses real focus values and puts everything that changes length before the finishing steps', () => {
-    for (const stage of GUIDE_STAGES) expect(AGENT_EDIT_FOCUSES).toContain(stage.focus);
+    for (const stage of GUIDE_STAGES) expect(AGENT_FOCUS_CHOICES).toContain(stage.focus);
     expect(GUIDE_STAGES.map(stage => stage.id)).toEqual(['frame', 'story', 'pauses', 'speed', 'transitions', 'colour', 'sound', 'captions']);
   });
 });

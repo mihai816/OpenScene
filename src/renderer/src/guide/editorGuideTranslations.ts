@@ -39,7 +39,7 @@ const GUIDE_COPY: readonly (readonly [string, string])[] = [
   ['Cut this down to about 30 seconds. Keep the parts that explain the main point, and end on a complete sentence.', '약 30초로 줄여 줘. 핵심을 설명하는 부분은 남기고, 완결된 문장으로 끝내 줘.'],
   ['Limit what the agent may change', '에이전트가 바꿀 수 있는 항목 제한하기'],
   ['Focus keeps the agent to one kind of change, such as Sound or Framing. The app blocks everything else, even if the model tries it.', '작업 범위를 정하면 에이전트는 사운드나 프레이밍처럼 한 종류의 변경만 할 수 있습니다. 모델이 다른 변경을 시도해도 앱이 차단합니다.'],
-  ['Small local models tend to do better with a focus set. Each new chat starts at Everything.', '작은 로컬 모델은 작업 범위를 정했을 때 결과가 더 좋은 편입니다. 새 채팅은 항상 전체로 시작합니다.'],
+  ['Each new chat starts at Auto: the app gives the agent only the tools a request needs, but limits nothing.', '새 채팅은 자동으로 시작합니다. 앱이 요청에 필요한 도구만 에이전트에게 주지만, 아무것도 제한하지는 않습니다.'],
   ['Mark the part you want to change', '바꿀 부분 나누기'],
   ['Colour, speed and framing apply to a whole clip. To change only part of one, select it, move the playhead to where the part starts and press S to split. Do the same where it ends, then select the piece in the middle.', '색상, 속도, 프레이밍은 클립 전체에 적용됩니다. 일부만 바꾸려면 클립을 선택하고 재생 헤드를 시작 지점으로 옮긴 뒤 S를 눌러 분할하세요. 끝 지점에서도 똑같이 분할한 다음 가운데 조각을 선택하세요.'],
   ['Point the agent at that part', '에이전트에게 구간 알려 주기'],

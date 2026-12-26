@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatEditDraft, AgentChatToolActivity } from '../../shared/agentChat';
-import type { AgentEditFocus } from '../../shared/agentEditFocus';
+import type { AgentArea } from '../../shared/agentAreas';
+import type { AgentFocusChoice } from '../../shared/agentEditFocus';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
 import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, resolveAgentChatInteractionMode, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
@@ -29,13 +30,17 @@ function createConversationId(): string {
   return `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+const NO_AREAS: readonly AgentArea[] = [];
+
 type QueuedMessage = { readonly id: string; readonly text: string; readonly mode: AgentChatInteractionMode };
 type TurnScope = { readonly projectId: string | null; readonly conversationId: string; readonly mode: AgentChatInteractionMode };
 
 interface AgentChatController {
   readonly approvalMode: AgentChatApprovalMode;
-  readonly editFocus: AgentEditFocus;
-  readonly setEditFocus: (focus: AgentEditFocus) => void;
+  readonly editFocus: AgentFocusChoice;
+  readonly setEditFocus: (focus: AgentFocusChoice) => void;
+  /** Areas automatic focus chose for the latest request in this conversation. */
+  readonly focusAreas: readonly AgentArea[];
   readonly activity: AgentChatToolActivity | null;
   readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
   readonly interactionMode: AgentChatInteractionMode;
@@ -164,8 +169,10 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     try { window.localStorage.setItem(FULL_ACCESS_STORAGE_KEY, String(mode === 'full-access')); } catch { /* The choice still holds for this session. */ }
   };
   // Kept with its conversation, so a new one never starts quietly restricted.
-  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentEditFocus } | null>(null);
-  const editFocus = focusChoice?.conversationId === activeConversationId ? focusChoice.focus : 'everything';
+  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentFocusChoice } | null>(null);
+  const [chosenAreas, setChosenAreas] = useState<{ readonly conversationId: string; readonly areas: readonly AgentArea[] } | null>(null);
+  const editFocus = focusChoice?.conversationId === activeConversationId ? focusChoice.focus : 'auto';
+  const focusAreas = editFocus === 'auto' && chosenAreas?.conversationId === activeConversationId ? chosenAreas.areas : NO_AREAS;
   // Transcript restored from history: sent along with the next message so the
   // main process can re-seed an empty (e.g. post-relaunch) conversation thread.
   const restoredSeedRef = useRef<readonly AgentChatDisplayMessage[] | null>(null);
@@ -388,6 +395,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setHistoryRevision((revision) => revision + 1);
         setPendingApproval(response.value.pendingApproval, requestScope);
         setEditDraft(response.value.editDraft ?? null);
+        setChosenAreas({ conversationId: requestScope.conversationId, areas: response.value.focusAreas ?? NO_AREAS });
         setStatus(response.value.status);
         setError(response.value.error);
 
@@ -640,6 +648,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     activity,
     setApprovalMode,
     editFocus,
+    focusAreas,
     setEditFocus: focus => setFocusChoice({ conversationId: activeConversationId, focus }),
     interactionMode,
     setInteractionMode,

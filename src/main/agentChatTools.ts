@@ -19,6 +19,7 @@ import {
   googleFlowImageInput,
   googleFlowVideoInput
 } from './googleFlowVideo';
+import { AGENT_AREAS, OPEN_EDITING_TOOLS } from '../shared/agentAreas';
 import type { AgentEditFocus } from '../shared/agentEditFocus';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
@@ -64,7 +65,9 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   LIST_PUBLISH_ACCOUNTS_TOOL,
   // Reads footage with the local model and stores its notes outside the project.
   'planReel',
-  'findFootageMoments'
+  'findFootageMoments',
+  // Changes only what the agent is shown.
+  OPEN_EDITING_TOOLS
 ]);
 
 export function toolsForAgentInteractionMode<T extends { readonly name: string }>(
@@ -75,7 +78,7 @@ export function toolsForAgentInteractionMode<T extends { readonly name: string }
 
 export function isAgentProposalTool(name: string): boolean {
   // These read-only tools query external provider account data.
-  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions' && name !== LIST_PUBLISH_ACCOUNTS_TOOL;
+  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions' && name !== LIST_PUBLISH_ACCOUNTS_TOOL && name !== OPEN_EDITING_TOOLS;
 }
 
 /**
@@ -187,6 +190,12 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     description: 'Generate a reference image in Google Flow using 0 Flow credits (Nano Banana 2.1 / 2 Lite / Pro / 3 daily quota) and import it into the active project. Requires approval.',
     schema: googleFlowImageInput
   });
+  // The agent loop reads the areas from the call and shows their tools on the next step.
+  const openTools = tool(async ({ areas }) => JSON.stringify({ success: true, opened: areas, next: 'Their tools and instructions are available now. Continue with the request.' }), {
+    name: OPEN_EDITING_TOOLS,
+    description: 'Show the tools and instructions of more editing areas for this request. Changes nothing in the project.',
+    schema: z.object({ areas: z.array(z.enum(AGENT_AREAS as [string, ...string[]])).min(1).max(8) })
+  });
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
@@ -194,7 +203,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
   return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
-    ...createPublishAgentTools(() => instance.publishing)];
+    ...createPublishAgentTools(() => instance.publishing), openTools];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

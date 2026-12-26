@@ -1,4 +1,5 @@
-import type { AgentEditFocus } from './agentEditFocus';
+import type { AgentArea } from './agentAreas';
+import type { AgentFocusChoice } from './agentEditFocus';
 import type { AgentApprovalGroup } from './agentApprovalGroups';
 import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
@@ -93,6 +94,8 @@ export interface AgentChatTurnState {
   readonly messages: readonly AgentChatDisplayMessage[];
   readonly pendingApproval: AgentToolCallProposal | null;
   readonly editDraft?: AgentChatEditDraft;
+  /** Areas automatic focus chose for the latest request. */
+  readonly focusAreas?: readonly AgentArea[];
   readonly status: AgentChatStatus;
   readonly error?: string | undefined;
   readonly contextUsage?: AgentChatContextUsage | undefined;
@@ -105,8 +108,8 @@ export interface AgentChatSendInput {
   readonly approvalMode?: AgentChatApprovalMode;
   /** Explicit opt-in; omitted requests retain ordinary project-tool behavior. */
   readonly interactionMode?: AgentChatInteractionMode | undefined;
-  /** The one creative aspect the agent may change; omitted means all of them. */
-  readonly editFocus?: AgentEditFocus | undefined;
+  /** The one creative aspect the agent may change, or `auto` to let the app pick what the agent is shown. Omitted means everything. */
+  readonly editFocus?: AgentFocusChoice | undefined;
   readonly hasUnsavedTimeline?: boolean | undefined;
   /** Explicit renderer action to apply a main-owned draft in this conversation. */
   readonly applyEditDraftId?: string;
