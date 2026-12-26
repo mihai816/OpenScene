@@ -406,6 +406,7 @@ function refuseStep(rejectedSoFar: number, step: AIMessage, refusedId: string | 
 function editSummary(tool: string, args: string, korean: boolean): string {
   if (tool === 'captionProjectEdit') return korean ? '자막 추가' : 'captions added';
   if (tool === 'freezeProjectFrame') return korean ? '프레임 정지' : 'frame frozen';
+  if (tool === 'followProjectSubject') return korean ? '피사체 추적' : 'subject followed';
   if (tool === 'removeProjectPauses') return korean ? '무음 구간 제거' : 'pauses removed';
   if (tool === 'renderHyperframesTitle') return korean ? '제목 추가' : 'title added';
   if (tool === 'createReel') return korean ? '세로 패널 릴 제작' : 'stacked reel built';

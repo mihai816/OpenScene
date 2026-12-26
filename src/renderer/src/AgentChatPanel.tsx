@@ -32,6 +32,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   watchProjectEdit: 'Watch the edit',
   removeProjectPauses: 'Cut the pauses',
   freezeProjectFrame: 'Freeze a frame',
+  followProjectSubject: 'Follow the subject',
   findProjectBeats: 'Find the beat',
   mapProjectSource: 'Map the footage',
   measureProjectEdit: 'Measure the edit',

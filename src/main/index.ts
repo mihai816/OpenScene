@@ -49,6 +49,7 @@ import { installApplicationMenu, windowControlsOverlay } from './applicationMenu
 import { customTitleFonts } from './customTitleFonts';
 import { EditPerception } from './editPerception';
 import { FinishedSoundService } from './finishedSound';
+import { createSubjectFollower } from './subjectTracking';
 import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
@@ -512,6 +513,8 @@ function installDisplayMediaHandler(): void {
 
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
+  const followSubject = createSubjectFollower(projectStore);
+  ipcMain.handle(IPC_CHANNELS.followSubject, (_event, input: unknown) => followSubject(input));
   ipcMain.handle(IPC_CHANNELS.prepareFinishedSound, (_event, input: unknown) => finishedSound.prepare(input));
   ipcMain.handle(IPC_CHANNELS.listTitleFonts, () => ({ ok: true, value: customTitleFonts.list() }));
   ipcMain.handle(IPC_CHANNELS.addTitleFont, async () => {

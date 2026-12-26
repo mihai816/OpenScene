@@ -20,6 +20,9 @@ import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from '../shared
 import { CUE_CLIP_LIMITS } from '../shared/visualCue';
 import { isCustomTitleFont, UNKNOWN_TITLE_FONT } from '../shared/titleTypography';
 import { customTitleFonts } from './customTitleFonts';
+import { FOLLOW_ZOOM, followInFrame } from '../shared/clipFraming';
+import { SUBJECT_SIZE } from '../shared/subjectTracking';
+import { followSubjectInProject, SubjectTrackingError } from './subjectTracking';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from '../shared/clipMotion';
 import {
   CLIP_CONTINUOUS_MOTIONS,
@@ -195,6 +198,17 @@ export const freezeFrameInput = z.object({
   projectId: z.string().min(1), clipId: z.string().min(1),
   atMs: z.number().finite().min(0).describe('Timeline moment of the frame.'),
   holdMs: z.number().int().min(200).max(10_000).describe('600 to 1500 suits short videos.')
+}).strict();
+
+export const FOLLOW_SUBJECT_DESCRIPTION = 'Keep a moving subject in view: point at it once and the crop follows it through the whole clip, filling the frame. Saves a new child edit. Set the output shape first, look at one frame with watchProjectVideo or watchProjectEdit, then give that timeline moment and where the subject is in the source picture. ' +
+  'Point at something distinctive, such as a face or a shirt. It follows a pattern on this computer, without knowing what it is, so it can lose a subject that turns, is covered or leaves; lost lists those times. Watch the result. For a picture that already fits the frame, zoom must be above 1. Requires approval.';
+export const followSubjectInput = z.object({
+  projectId: z.string().min(1), clipId: z.string().min(1),
+  atMs: z.number().finite().min(0).describe('Timeline moment when the subject is at the point.'),
+  pointX: z.number().min(0).max(1).describe('0 is the left edge of the source picture, 1 the right.'),
+  pointY: z.number().min(0).max(1).describe('0 is the top edge, 1 the bottom.'),
+  size: z.number().min(SUBJECT_SIZE.min).max(SUBJECT_SIZE.max).optional().describe('How much of the short side of the picture the subject covers. Default 0.3.'),
+  zoom: z.number().min(FOLLOW_ZOOM.min).max(FOLLOW_ZOOM.max).optional().describe('1 just fills the frame. Default 1.')
 }).strict();
 
 export const MAP_SOURCE_DESCRIPTION = 'Get an overview of one whole video or audio file without watching it: where the picture cuts, the loudest moments (often reactions, impacts or a drop), long quiet stretches, and the sound level across its length. ' +
@@ -1363,6 +1377,27 @@ export class OpenVideoMcpServer {
       return { success: false, error: signal?.aborted ? 'Freezing the frame was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The frozen frame could not be saved.' };
     } finally {
       await frame?.discard().catch(() => undefined);
+    }
+  }
+
+  @McpTool({ description: FOLLOW_SUBJECT_DESCRIPTION, input: followSubjectInput })
+  async followProjectSubject(params: z.infer<typeof followSubjectInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const { clip, asset, followed } = await followSubjectInProject(project, await this.projectStore.resolveDirectory(project.id), params.clipId,
+        { atMs: params.atMs, point: { x: params.pointX, y: params.pointY }, size: params.size, zoom: params.zoom }, signal);
+      const revision = projectEditRevision(project);
+      const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source => {
+        const next = followInFrame(clip, asset, outputFrameFor({ timeline: source.timeline, assets: source.assets }), 'cover', followed.path, { zoom: params.zoom ?? 1 });
+        if (typeof next === 'string') throw new SubjectTrackingError(next);
+        return { ...source.timeline, tracks: source.timeline.tracks.map(track => ({ ...track, clips: track.clips.map(entry => entry.id === clip.id ? next : entry) })) as unknown as TimelineDocument['tracks'] };
+      }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), beforeEdit: source => assertProjectEditRevision(source, revision) });
+      this.notifyProjectTimelineChanged?.(child.id);
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), pathPoints: followed.path.length, lost: followed.lost };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Following the subject was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The followed clip could not be saved.' };
     }
   }
 

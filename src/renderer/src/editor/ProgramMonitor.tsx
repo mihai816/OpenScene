@@ -20,6 +20,7 @@ import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { chromaKeySvg } from '../../../shared/chromaKey';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { FinishedSoundAudio } from './FinishedSoundAudio';
+import { SubjectPickLayer } from './SubjectPickLayer';
 import { useFinishedSound } from './useFinishedSound';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
@@ -419,6 +420,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                   );
                 })}
               </div>
+            )}
+            {!reviewMode && editor.subjectPick && titleReferenceFrame !== null && (
+              <SubjectPickLayer status={editor.subjectPick.status} onPick={at => void editor.followSubjectAt(at, titleReferenceFrame)} onCancel={editor.cancelSubjectPick} />
             )}
             {!reviewMode && showSafeMargins && (
               <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 5 }}>

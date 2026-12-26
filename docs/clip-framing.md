@@ -32,13 +32,23 @@ Both buttons use the frame selected under **Export → Frame**. When a project h
 
 A point or a path replaces earlier scale and position keyframes on that clip.
 
+### Following a subject automatically
+
+Select a clip and choose **Video → Transform → Follow subject**, then click a person or thing in the picture. The app follows that spot through the whole clip, forwards and backwards from the playhead, and writes ordinary position keyframes that can be edited or undone. The agent does the same with `followProjectSubject`, which saves a child edit.
+
+- It compares brightness patterns in small frames decoded by FFmpeg, 8 a second, on this computer. There is no AI model and it does not know what a person is.
+- The picture rests until the subject leaves a small zone, so small sways do not shake the shot.
+- When the subject is covered, turns away or leaves, the picture waits where it was, and those times are reported.
+- A clip that already has the shape of the frame has no room to move. The button then moves in to 1.3×; the agent sets `zoom`.
+- One shot at a time, up to 5 minutes. A cut inside the clip usually loses the subject.
+
 ### Punching in
 
 `clip.punch` moves closer to a point from `atMs` to `endMs`, then returns to the framing it left. `zoom` is 1.02 to 4. `rampMs` 0 jumps like a cut to a closer shot; 150 to 400 pushes in. Without a point it zooms on what is already in the middle. It writes ordinary scale and position keyframes, so it can be edited by hand.
 
 ## Limits
 
-- The points come from whoever watched the footage. There is no automatic subject detection or tracking.
+- Someone has to point at the subject once. Nothing finds it automatically.
 - A fit is a saved scale. Changing the frame later, or applying a canvas workflow, needs a new fit.
 - A source needing more than 8× enlargement is refused. Enlarged footage looks soft.
 - The frame is saved in the project timeline as an optional `output` key. OpenScene 0.12.0 and earlier cannot open a project that contains it, or a clip scaled above 2×.

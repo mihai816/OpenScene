@@ -49,8 +49,8 @@ function offsetFor(source: { readonly width: number; readonly height: number }, 
 }
 
 /** The effects that place a clip in the frame, whole or filling it, around `point`. */
-export function fitClipToFrame(asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, point: PicturePoint = CENTRE): ClipFit {
-  const scale = fitScale(asset?.metadata, frame, mode);
+export function fitClipToFrame(asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, point: PicturePoint = CENTRE, zoom = 1): ClipFit {
+  const fitted = fitScale(asset?.metadata, frame, mode), scale = fitted === null ? null : fitted * zoom;
   if (scale === null) return { success: false, error: 'The source size is unknown, so it cannot be fitted. Open the project in the editor to read it.' };
   if (scale > CLIP_EFFECT_RANGES.scale.max) {
     return { success: false, error: `The source is too small for a ${frame.width}×${frame.height} frame (needs ${scale.toFixed(1)}×, limit ${CLIP_EFFECT_RANGES.scale.max}×).` };
@@ -68,21 +68,44 @@ export function withoutFramingKeyframes(clip: PersistedTimelineClip): PersistedT
   return { ...clip, keyframes: without(clip.keyframes, FRAMING) };
 }
 
-/** Fit a clip around a subject that moves, easing from one place to the next. */
-export function followInFrame(clip: PersistedTimelineClip, asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, path: readonly PathPoint[]): PersistedTimelineClip | string {
+/** How much closer than filling the frame a followed subject may be shown. */
+export const FOLLOW_ZOOM = { min: 1, max: 3 } as const;
+
+/**
+ * Fit a clip around a subject that moves, easing from one place to the next.
+ *
+ * A measured path is already smooth, and easing would stop the picture at every
+ * point of it, so it is joined up in straight lines instead.
+ */
+export function followInFrame(clip: PersistedTimelineClip, asset: MediaAsset | undefined, frame: OutputFrame, mode: ClipFitMode, path: readonly PathPoint[], measured?: { readonly zoom: number }): PersistedTimelineClip | string {
   const endMs = clipTimelineEndMs(clip);
   if (path.length < 2) return 'Give a path of at least two points, or pointX and pointY for a subject that stays put.';
   if (path.some((point, index) => point.atMs < clip.timelineStartMs || point.atMs > endMs || (index > 0 && point.atMs <= path[index - 1]!.atMs))) {
     return `Path times must rise and stay inside the clip, ${Math.round(clip.timelineStartMs)} to ${Math.round(endMs)} ms.`;
   }
-  const fits = path.map((point) => fitClipToFrame(asset, frame, mode, point));
+  const fits = path.map((point) => fitClipToFrame(asset, frame, mode, point, measured?.zoom));
   const keyframes: ClipKeyframe[] = [];
   for (const [index, fit] of fits.entries()) {
     if (!fit.success) return fit.error;
-    for (const property of POSITION) keyframes.push({ property, timelineTimeMs: path[index]!.atMs, value: fit.effects[property], interpolation: 'easeInOut' });
+    for (const property of POSITION) keyframes.push({ property, timelineTimeMs: path[index]!.atMs, value: fit.effects[property], interpolation: measured ? 'linear' : 'easeInOut' });
   }
   const first = fits[0]!;
   return first.success ? { ...clip, effects: { ...clip.effects, ...first.effects }, keyframes: [...without(clip.keyframes, FRAMING), ...keyframes] } : first.error;
+}
+
+/** Whether a picture that just fills the frame has anything outside it to move to. */
+export function hasRoomToFollow(source: SourceSize | null | undefined, frame: OutputFrame, zoom = 1): { readonly x: boolean; readonly y: boolean } {
+  const scale = (fitScale(source, frame, 'cover') ?? 0) * zoom;
+  return { x: (source?.width ?? 0) * scale > frame.width * 1.02, y: (source?.height ?? 0) * scale > frame.height * 1.02 };
+}
+
+/** Which place of the source picture is shown at a place of the frame, both from 0 to 1. Null outside the picture. */
+export function picturePointAt(clip: PersistedTimelineClip, source: SourceSize | null | undefined, frame: OutputFrame, atMs: number, at: PicturePoint): PicturePoint | null {
+  const width = source?.width, height = source?.height, scale = keyframedValue(clip, 'scale', atMs);
+  if (!width || !height || !(scale > 0)) return null;
+  const along = (place: number, limit: number, offset: number, size: number): number => 0.5 + ((place - 0.5) * limit - offset) / (size * scale);
+  const point = { x: along(at.x, frame.width, keyframedValue(clip, 'positionX', atMs), width), y: along(at.y, frame.height, keyframedValue(clip, 'positionY', atMs), height) };
+  return [point.x, point.y].every((value) => value >= 0 && value <= 1) ? point : null;
 }
 
 type Framing = Record<(typeof FRAMING)[number], number>;

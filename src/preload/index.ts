@@ -157,6 +157,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
   /** The sound of this edit as the export will carry it. Null when it has none. */
+  /** Follow what is at a point of a clip's picture. The caller applies the path. */
+  followSubject(input: { readonly projectId: string; readonly timeline: import('../shared/timelineTypes').TimelineDocument; readonly clipId: string; readonly atMs: number; readonly pointX: number; readonly pointY: number; readonly zoom?: number }): Promise<ApiResponse<{ readonly path: readonly import('../shared/clipFraming').PathPoint[]; readonly lost: readonly { readonly startMs: number; readonly endMs: number }[] }>>;
   prepareFinishedSound(input: { readonly projectId: string; readonly timeline: import('../shared/timelineTypes').TimelineDocument }): Promise<ApiResponse<{ readonly url: string } | null>>;
   removeProjectAsset(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   listProjectSubtitles(projectId: string): Promise<ApiResponse<readonly { id: string; name: string }[]>>;
@@ -355,6 +357,7 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetMetadataUpdate, input) as Promise<ApiResponse<MediaAsset>>,
   detachVideoAudio: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetDetachAudio, input) as Promise<ApiResponse<DetachVideoAudioResult>>,
+  followSubject: (input) => ipcRenderer.invoke(IPC_CHANNELS.followSubject, input),
   prepareFinishedSound: (input) => ipcRenderer.invoke(IPC_CHANNELS.prepareFinishedSound, input),
   getAssetPlaybackUrl: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetPlaybackUrl, input) as Promise<ApiResponse<AssetPlaybackUrl>>,

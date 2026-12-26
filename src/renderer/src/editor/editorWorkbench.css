@@ -82,6 +82,33 @@
   pointer-events: none;
 }
 
+.subject-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  cursor: crosshair;
+}
+
+.subject-pick[data-status="following"] {
+  cursor: progress;
+}
+
+.subject-pick p {
+  position: absolute;
+  inset-block-start: var(--os-space-2);
+  inset-inline: var(--os-space-2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--os-space-2);
+  margin: 0;
+  padding: var(--os-space-1) var(--os-space-2);
+  border-radius: var(--os-space-1);
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 12px;
+}
+
 .program-monitor .monitor-container {
   position: relative;
   display: grid;

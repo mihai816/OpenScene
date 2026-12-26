@@ -7,7 +7,9 @@ import { applyTitleAppearanceToAutomaticCaptions } from '../../../shared/caption
 import { detachVideoAudioOnTimeline } from '../../../shared/detachVideoAudio';
 import type { NarrationPlan } from '../../../shared/narrationPlan';
 import { addSubtitleFileToTimeline, applySubtitleCues } from '../../../shared/subtitleWorkflow';
-import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
+import { followInFrame, hasRoomToFollow, picturePointAt, type PicturePoint } from '../../../shared/clipFraming';
+import type { OutputFrame } from '../../../shared/outputFrame';
+import { clipDurationMs, clipSpeed, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { isValidClipEffects } from '../../../shared/timelineEffects';
 import {
   addTrack,
@@ -36,6 +38,7 @@ import type {
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaKind,
+  PersistedTimelineClip,
   TimelineDocument,
   TransitionType
 } from '../../../shared/timelineTypes';
@@ -458,6 +461,55 @@ export function useTimelineEditor() {
     },
     [replaceTimeline]
   );
+
+  /*
+    Following a subject.
+
+    The user points at the picture, the main process follows that spot, and the
+    answer arrives later, so it is applied to the edit as it is by then.
+  */
+  const [subjectPick, setSubjectPick] = useState<{ readonly status: 'picking' | 'following'; readonly clipId: string } | null>(null);
+  const subjectRequestRef = useRef(0);
+  const latestReplaceTimeline = useRef(replaceTimeline);
+  latestReplaceTimeline.current = replaceTimeline;
+  const cancelSubjectPick = useCallback(() => { subjectRequestRef.current += 1; setSubjectPick(null); }, []);
+  useEffect(() => cancelSubjectPick, [cancelSubjectPick, project?.id]);
+
+  const pickSubject = useCallback(() => {
+    if (selectedClip === null) return;
+    const { clip } = selectedClip;
+    playback.setIsPlaying(false);
+    if (playback.playheadMs < clip.timelineStartMs || playback.playheadMs >= clipTimelineEndMs(clip)) playback.setPlayheadMs(clip.timelineStartMs);
+    setSubjectPick({ status: 'picking', clipId: clip.id });
+  }, [playback, selectedClip]);
+
+  const followSubjectAt = useCallback(async (at: PicturePoint, frame: OutputFrame): Promise<void> => {
+    const clip = project?.timeline.tracks.flatMap((track): readonly PersistedTimelineClip[] => track.clips).find((entry) => entry.id === subjectPick?.clipId);
+    const asset = project?.assets.find((entry) => entry.id === clip?.assetId);
+    if (project === null || !clip || !asset) return cancelSubjectPick();
+    const point = picturePointAt(clip, asset.metadata, frame, playback.playheadMs, at);
+    if (point === null) { setStatusMessage({ tone: 'warning', text: 'Click inside the picture of the selected clip.' }); return; }
+    // A picture that already fits needs to be a little closer before it can move.
+    const room = hasRoomToFollow(asset.metadata, frame), zoom = room.x || room.y ? 1 : 1.3;
+    const request = subjectRequestRef.current += 1;
+    setSubjectPick({ status: 'following', clipId: clip.id });
+    const failed = (text: string): void => { if (subjectRequestRef.current === request) { setSubjectPick(null); setStatusMessage({ tone: 'warning', text }); } };
+    try {
+      const response = await window.videoTool.followSubject({ projectId: project.id, timeline: { ...project.timeline, output: frame }, clipId: clip.id, atMs: playback.playheadMs, pointX: point.x, pointY: point.y, zoom });
+      if (subjectRequestRef.current !== request) return;
+      if (!response.ok) return failed(response.error.message);
+      setSubjectPick(null);
+      const { path, lost } = response.value, seconds = (ms: number): string => `${(ms / 1_000).toFixed(1)}s`;
+      latestReplaceTimeline.current((timeline) => {
+        const track = timeline.tracks.find((entry) => entry.clips.some((candidate) => candidate.id === clip.id)), current = track?.clips.find((entry) => entry.id === clip.id);
+        const sameFootage = current !== undefined && (['timelineStartMs', 'sourceStartMs', 'sourceEndMs'] as const).every((key) => current[key] === clip[key]) && clipSpeed(current) === clipSpeed(clip);
+        const next = sameFootage ? followInFrame(current, asset, frame, 'cover', path, { zoom }) : null;
+        if (next === null || typeof next === 'string') return null;
+        return { ...timeline, tracks: timeline.tracks.map((entry) => entry === track ? { ...entry, clips: entry.clips.map((candidate) => candidate.id === clip.id ? next : candidate) } : entry) as TimelineDocument['tracks'] };
+      }, lost.length === 0 ? 'The picture now follows the subject.' : `The picture now follows the subject. It was out of sight at ${lost.slice(0, 3).map((part) => `${seconds(part.startMs)}–${seconds(part.endMs)}`).join(', ')}, so check there.`,
+      'The clip changed while its subject was being followed. Try again.');
+    } catch (error) { failed(error instanceof Error ? error.message : 'The subject could not be followed.'); }
+  }, [cancelSubjectPick, playback.playheadMs, project, subjectPick?.clipId]);
 
   const setTrackDucking = useCallback((trackId: string, duckDb: number) => {
     replaceTimeline((timeline) => updateAudioTrackMix(timeline, { trackId, mix: { duckDb } }), 'Updated how far the track drops under speech.');
@@ -1044,6 +1096,7 @@ export function useTimelineEditor() {
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
+    subjectPick, pickSubject, cancelSubjectPick, followSubjectAt,
     addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
     openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
     clearSelection, goToTimelineEnd, goToTimelineStart, selectAllClips, selectedAsset, selectedAssetId, selectedClip, selectedClipId, selectedClipIds,
