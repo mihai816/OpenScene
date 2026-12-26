@@ -15,6 +15,7 @@ import {
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { Annotation, END, MemorySaver, START, StateGraph, interrupt } from '@langchain/langgraph';
 import { FFMPEG_EDITING_WORKFLOW } from '../shared/ffmpegEditingWorkflow';
+import { agentFocusPrompt, agentFocusRefusal, type AgentEditFocus } from '../shared/agentEditFocus';
 import { AGENT_SCOPE_POLICY } from '../shared/agentScope';
 import type { AgentToolCallProposal, AgentToolApprovalDecision } from '../shared/agentChat';
 import type { AgentChatToolActivity, AgentChatToolProgress } from '../shared/agentChat';
@@ -98,12 +99,20 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
   }
 }
 
+/** Refused calls in one request before the turn stops instead of trying again. */
+const FOCUS_REFUSAL_LIMIT = 3;
+const FOCUS_REFUSAL_KEY = 'openSceneFocusRefusal';
+
 function buildAgentSystemPrompt(
   contextAssets: readonly EditAgentContextAsset[],
   projectContext: EditAgentProjectContext | null,
-  family: ProjectEditFamily | null = null
+  family: ProjectEditFamily | null = null,
+  editFocus: AgentEditFocus = 'everything'
 ): string {
-  let prompt = AGENT_CHAT_SYSTEM_PROMPT;
+  // A focused request gets a brief about that aspect alone, so a small local
+  // model is not asked to weigh the whole editor for one kind of change.
+  let prompt = editFocus === 'everything' ? AGENT_CHAT_SYSTEM_PROMPT
+    : [agentFocusPrompt(editFocus), AGENT_REPLY_CHOICES_POLICY, AGENT_SCOPE_POLICY].join('\n\n');
 
   if (projectContext !== null) {
     prompt += family
@@ -188,6 +197,7 @@ export type AgentChatModelFactory = (config: {
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly ollamaBaseUrl: string | undefined;
   readonly interactionMode?: 'project-tools';
+  readonly editFocus?: AgentEditFocus;
 }) => AgentChatModelHandle;
 
 const AgentChatState = Annotation.Root({
@@ -259,7 +269,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
   const builder = new StateGraph(AgentChatState)
     .addNode('agent', async (state, config) => {
       const progress = config.configurable?.agentChatProgress as AgentChatProgressSink | undefined;
-      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: 'project-tools' };
+      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: 'project-tools'; editFocus?: AgentEditFocus };
       if (!configurable.modelId) {
         throw new Error('agentChatGraph: a modelId must be provided via config.configurable.');
       }
@@ -269,14 +279,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         openAiAuthMode: configurable.openAiAuthMode,
         reasoningEffort: configurable.reasoningEffort,
         ollamaBaseUrl: configurable.ollamaBaseUrl,
-        interactionMode: configurable.interactionMode ?? 'project-tools'
+        interactionMode: configurable.interactionMode ?? 'project-tools',
+        editFocus: configurable.editFocus ?? 'everything'
       });
       const activeContext = getEditProjectContext(configurable.editProjectContext);
       const family = activeContext && options.resolveProjectFamily ? await options.resolveProjectFamily(activeContext.projectId) : null;
       const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
       const messages = hasSystemPrompt
         ? [...state.messages]
-        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family)), ...state.messages];
+        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus)), ...state.messages];
 
       if (state.consecutiveCommentary > 0) {
         messages[0] = new SystemMessage(String(messages[0]!.content) + '\n\nYour previous response was intermediate commentary, not a final answer. Continue the requested work with the next supported tool now, through its normal approval gate, or give a genuine final clarification/blocker/result. Do not stop at a promise. Use actual tool results and do not repeat completed work or retry denied or failed actions merely to continue.');
@@ -324,7 +335,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
       const autoEditProjectId = config.configurable?.approvalMode === 'auto-edit' && typeof projectContext === 'string'
         ? getEditProjectContext(projectContext)?.projectId : undefined;
+      const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
       for (const call of last.tool_calls) {
+        // Nobody is asked to approve a change that their own focus rules out.
+        if (agentFocusRefusal(editFocus, call.name, call.args) !== null) continue;
         if (!call.id || (!options.mutatingToolNames.has(call.name)
           && !perCallApprovalToolNames.has(call.name)) || state.toolDecisions[call.id]) {
           continue;
@@ -372,6 +386,12 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
       const model = typeof modelId === 'string' ? getLlmModel(modelId) : undefined;
       const ollamaModel = typeof modelId === 'string' ? discoveredOllamaModel(modelId, config?.configurable?.ollamaBaseUrl) : undefined;
+      const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
+      let focusRefusals = 0;
+      for (const message of state.messages) {
+        if (isHumanMessage(message) && !isInternalVisualEvidence(message)) focusRefusals = 0;
+        else if (message.additional_kwargs[FOCUS_REFUSAL_KEY] === true) focusRefusals += 1;
+      }
       for (const call of last.tool_calls) {
         if (!call.id) continue;
         const perCall = perCallApprovalToolNames.has(call.name);
@@ -382,6 +402,14 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         if (perCall) executedPerCallIds.push(call.id);
         if (toolFailure !== null) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
+          continue;
+        }
+
+        const refusal = agentFocusRefusal(editFocus, call.name, call.args);
+        if (refusal !== null) {
+          results.push(new ToolMessage({ content: refusal, tool_call_id: call.id, name: call.name, additional_kwargs: { [FOCUS_REFUSAL_KEY]: true } }));
+          focusRefusals += 1;
+          if (focusRefusals >= FOCUS_REFUSAL_LIMIT) toolFailure = refusal;
           continue;
         }
 

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatToolActivity } from '../../shared/agentChat';
+import type { AgentEditFocus } from '../../shared/agentEditFocus';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
 import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
@@ -30,6 +31,8 @@ type QueuedMessage = { readonly id: string; readonly text: string };
 
 interface AgentChatController {
   readonly approvalMode: AgentChatApprovalMode;
+  readonly editFocus: AgentEditFocus;
+  readonly setEditFocus: (focus: AgentEditFocus) => void;
   readonly activity: AgentChatToolActivity | null;
   readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
   readonly interactionMode: AgentChatInteractionMode;
@@ -143,6 +146,9 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const [activeConversationId, setActiveConversationId] = useState(conversationIdRef.current);
   const [automaticConversation, setAutomaticConversation] = useState<string | null>(null);
   const approvalMode = automaticConversation === activeConversationId ? 'auto-edit' : 'ask';
+  // Kept with its conversation, so a new one never starts quietly restricted.
+  const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentEditFocus } | null>(null);
+  const editFocus = focusChoice?.conversationId === activeConversationId ? focusChoice.focus : 'everything';
   // Transcript restored from history: sent along with the next message so the
   // main process can re-seed an empty (e.g. post-relaunch) conversation thread.
   const restoredSeedRef = useRef<readonly AgentChatDisplayMessage[] | null>(null);
@@ -336,6 +342,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         approvalMode,
         modelId: localModelId ?? selectedModel.id,
         interactionMode,
+        editFocus,
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
         activeProject: activeProject ?? undefined,
@@ -598,6 +605,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     approvalMode,
     activity,
     setApprovalMode: mode => setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null),
+    editFocus,
+    setEditFocus: focus => setFocusChoice({ conversationId: activeConversationId, focus }),
     interactionMode,
     selectedModel,
     hasConnectedProvider,

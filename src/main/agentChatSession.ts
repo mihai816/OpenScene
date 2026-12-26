@@ -16,6 +16,7 @@ import type {
   AgentChatTurnState,
   AgentToolCallProposal
 } from '../shared/agentChat';
+import { isAgentEditFocus, type AgentEditFocus } from '../shared/agentEditFocus';
 import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/editAgentContext';
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
@@ -29,6 +30,7 @@ interface ConversationConfig {
   readonly familyRootId: string | null;
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
+  readonly editFocus: AgentEditFocus;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -60,6 +62,9 @@ export class AgentChatSessionManager {
   private async sendMessageUnchecked(input: AgentChatSendInput, onProgress?: (progress: AgentChatProgress) => void): Promise<AgentChatTurnState> {
     const mode = input.interactionMode ?? 'project-tools';
     if (mode !== 'project-tools') return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Only project editing tools are supported.' };
+    // An unknown focus must not fall back to unrestricted editing.
+    const editFocus = input.editFocus ?? 'everything';
+    if (!isAgentEditFocus(editFocus)) return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Choose a supported editing focus.' };
     let familyRootId: string | null = null;
     if (this.resolveProjectFamily) {
       try {
@@ -83,6 +88,7 @@ export class AgentChatSessionManager {
       familyRootId,
       approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
       interactionMode: mode,
+      editFocus,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -304,6 +310,7 @@ export class AgentChatSessionManager {
           });
         } } : {}),
         interactionMode: stored?.interactionMode ?? 'project-tools',
+        editFocus: stored?.editFocus ?? 'everything',
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,

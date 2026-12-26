@@ -8,7 +8,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 import { IPC_CHANNELS } from '../shared/ipc';
-import type { AgentExtensionSummary } from '../shared/agentExtensions';
+import { SKILL_INSTRUCTIONS_MAX_LENGTH, SKILL_NAME_MAX_LENGTH, type AgentExtensionSummary } from '../shared/agentExtensions';
 import styleCutSkill from '../../.agents/skills/style-cut/SKILL.md?raw';
 import googleFlowSkill from '../../.agents/skills/google-flow/SKILL.md?raw';
 import { FFMPEG_EDITING_WORKFLOW } from '../shared/ffmpegEditingWorkflow';
@@ -17,15 +17,19 @@ import { measuredToolPercent, toolProgressReporter } from './agentToolProgress';
 
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(100);
+// Chat asks for a skill by name on one line, so a name cannot contain a break.
+const skillName = z.string().trim().min(1).max(SKILL_NAME_MAX_LENGTH).regex(/^[^\p{Cc}]+$/u);
 const url = z.url({ protocol: /^https?$/ }).max(2048);
 const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('list') }),
   z.object({ kind: z.literal('import-skill') }),
+  z.object({ kind: z.literal('read-skill'), id }),
+  z.object({ kind: z.literal('save-skill'), id: id.optional(), name: skillName, instructions: z.string().trim().min(1).max(SKILL_INSTRUCTIONS_MAX_LENGTH) }),
   z.object({ kind: z.literal('add-mcp'), name, url }),
   z.object({ kind: z.literal('remove'), id })
 ]);
 const registrySchema = z.array(z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('skill'), id, name, instructions: z.string().min(1).max(65536) }),
+  z.object({ kind: z.literal('skill'), id, name, instructions: z.string().min(1).max(SKILL_INSTRUCTIONS_MAX_LENGTH) }),
   z.object({ kind: z.literal('mcp'), id, name, url })
 ])).max(32);
 type Extensions = z.infer<typeof registrySchema>;
@@ -95,6 +99,22 @@ export function registerAgentExtensions(ipcMain: IpcMain, registryPath: string) 
       switch (action.kind) {
         case 'list':
           return ok(summaries(await load()));
+        case 'read-skill': {
+          const entries = await load();
+          const skill = entries.find(entry => entry.id === action.id);
+          if (skill?.kind !== 'skill') return fail('INVALID_INPUT', 'The skill is no longer installed.');
+          return ok(summaries(entries).map(entry => entry.kind === 'skill' && entry.id === skill.id ? { ...entry, instructions: skill.instructions } : entry));
+        }
+        case 'save-skill':
+          return ok(await update(entries => {
+            // Chat refers to a skill by name, so two with one name cannot be told apart.
+            if (summaries(entries).some(entry => entry.kind === 'skill' && entry.id !== action.id && entry.name.toLowerCase() === action.name.toLowerCase())) {
+              throw new Error('Another skill already uses this name.');
+            }
+            if (action.id === undefined) return [...entries, { id: randomUUID(), kind: 'skill', name: action.name, instructions: action.instructions }];
+            if (!entries.some(entry => entry.kind === 'skill' && entry.id === action.id)) throw new Error('The skill is no longer installed.');
+            return entries.map(entry => entry.kind === 'skill' && entry.id === action.id ? { ...entry, name: action.name, instructions: action.instructions } : entry);
+          }));
         case 'remove':
           return ok(await update(entries => entries.filter(entry => entry.id !== action.id)));
         case 'add-mcp': {

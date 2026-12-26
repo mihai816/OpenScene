@@ -28,6 +28,7 @@ import {
   type TimelineTrack
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
+import { agentFocusResultViolation, type AgentEditFocus } from '../shared/agentEditFocus';
 import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
@@ -1003,7 +1004,7 @@ export class OpenVideoMcpServer {
 
   @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
-  async createProjectEdit(params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+  async createProjectEdit(params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, editFocus: AgentEditFocus = 'everything') {
     if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
     const input = projectEditInput.safeParse(params);
     if (!input.success) return { success: false, error: 'Provide either valid operations (with optional same-project imports) or ordered ranges. Imports accept sourceProjectId, assetId and as only.' };
@@ -1016,6 +1017,8 @@ export class OpenVideoMcpServer {
         if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) throw new Error('An import alias conflicts with an existing asset.');
         const result = applyEditorOperations(source.timeline, operations!, source.assets);
         if (!result.success) throw new Error(result.error);
+        const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
+        if (violation) throw new Error(violation);
         return result.timeline;
       }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), extraAssets: imported.copies });
       this.notifyProjectTimelineChanged?.(child.id);

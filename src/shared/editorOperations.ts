@@ -36,7 +36,8 @@ export const EDITOR_OPERATION_FIELDS = {
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'],
   'transition.set': ['atMs', 'type', 'durationMs'], 'transition.remove': ['atMs']
 } as const;
-export const EDITOR_OPERATION_NAMES = Object.keys(EDITOR_OPERATION_FIELDS) as (keyof typeof EDITOR_OPERATION_FIELDS)[];
+export type EditorOperationName = keyof typeof EDITOR_OPERATION_FIELDS;
+export const EDITOR_OPERATION_NAMES = Object.keys(EDITOR_OPERATION_FIELDS) as EditorOperationName[];
 
 function id(value: unknown): string {
   if (typeof value !== 'string' || value.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) throw new Error('Use an existing or unique opaque id (up to 128 characters).');
