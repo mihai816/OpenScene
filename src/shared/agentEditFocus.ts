@@ -47,8 +47,8 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   },
   speed: {
     operations: ['clip.effects', 'clip.move', 'clip.ramp'], effects: ['speed'], tools: ['freezeProjectFrame'],
-    guidance: 'For part of a clip use clip.ramp: atMs and endMs bound the part, speed 0.5 plays it half as fast, id names the new pieces, and later clips on the track move by themselves. freezeProjectFrame holds one frame. The rest of this is about clip.effects speed, for a whole clip. speed 2 is twice as fast and takes half the time on the timeline; 0.5 takes twice the time. After speeding a clip up, move later clips earlier to close the gap. Before slowing a clip down, move later clips later to make room, starting from the last one. clip.move is only for this: keep every clip on its track and in the same order.',
-    example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { speed: 1.5 } }]
+    guidance: 'Use clip.ramp for any speed change. Later clips on the track move by themselves, closing gaps or making room, so do not move them. For a whole clip send only clipId and speed: 2 is twice as fast, 0.5 is half speed. For part of a clip also send atMs and endMs, which bound the part, and id, a new name for the pieces. speed multiplies the clip\'s current speed. Only if clip.ramp refuses a clip because of its camera move, set clip.effects speed and move the later clips yourself. freezeProjectFrame holds one frame. Keep every clip on its track and in the same order.',
+    example: [{ action: 'clip.ramp', clipId: 'existing-clip-id', speed: 1.5 }]
   },
   framing: {
     operations: ['output.set', 'clip.fit', 'clip.punch', 'clip.shake', 'clip.panel', 'panel.reframe', 'clip.effects', ...KEYFRAMES],

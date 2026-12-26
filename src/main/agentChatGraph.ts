@@ -114,12 +114,13 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
 /**
  * A small model can describe an edit it was told to make and never make it.
  * That is worth asking about once. A question, on either side, is a real
- * answer and is left alone.
+ * answer and is left alone, unless the user has already approved the step:
+ * small models ask for a go-ahead they have been given.
  */
-function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string): boolean {
+function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string, approved = false): boolean {
   const requestIndex = messages.map(message => isHumanMessage(message) && !isInternalVisualEvidence(message)).lastIndexOf(true);
   const asked = (text: string): boolean => /[?？]/u.test(text);
-  return requestIndex >= 0 && !asked(messages[requestIndex]!.text) && !asked(reply) &&
+  return requestIndex >= 0 && (approved || (!asked(messages[requestIndex]!.text) && !asked(reply))) &&
     !messages.slice(requestIndex + 1).some(message => isToolMessage(message) && !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(message.name ?? ''));
 }
 
@@ -524,7 +525,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       if (!response.tool_calls?.length && configurable.interactionMode !== 'proposal-only' && toolsByName.has(CHILD_EDIT_TOOL) && activeContext && !saved
           && state.retryPending !== 'described' && state.rejectedCalls + 1 < MAX_REJECTED_CALLS
           // A focused request is always for a change, so plain prose without one is unfinished too.
-          && (describesEdit(response) || ((configurable.editFocus ?? 'everything') !== 'everything' && stoppedWithoutEditing(state.messages, replyText(response))))) {
+          && (describesEdit(response) || ((configurable.editFocus ?? 'everything') !== 'everything' && stoppedWithoutEditing(state.messages, replyText(response), config.configurable?.planStep === true)))) {
         return { rejectedCalls: state.rejectedCalls + 1, retryPending: 'described' as const };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');

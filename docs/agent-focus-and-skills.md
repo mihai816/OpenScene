@@ -9,7 +9,7 @@ The **Focus** menu sits next to the approval setting under the message box. It s
 | Focus | The agent may change |
 | --- | --- |
 | Clips & order | Clips used, their length and sequence, cutting by ranges, removing pauses, tracks |
-| Speed | Playback speed. Clips may move to close a gap or make room, but stay in order and on their track |
+| Speed | Playback speed of a clip or part of one, and frozen frames. Later clips move to stay against it, in order and on their track |
 | Framing | Output shape, fit and fill, scale, position, rotation, camera moves, rows of a stacked reel |
 | Transitions | Transitions, fades, clip entrances and exits, opacity |
 | Sound | Volume and noise of any clip; adding, moving, trimming and fading audio clips; track mix and ducking; overall loudness; narration |
@@ -72,6 +72,21 @@ Those runs came before `clip.reorder`. With it, on the same project and the **Cl
 | Three other phrasings | 7 of 9 | 3 of 3 |
 
 One further 27B run is not counted: the graphics driver failed while another program was using the card. The 27B model did not fit in 16 GB of video memory and took about 1 to 3 minutes a request, some of it while sharing the card, against 5 to 25 seconds for the 9B.
+
+### Step by step against one request
+
+On 2026-12-26, Qwen3.5 9B received five requests with three to five kinds of change each, three times each way: as one request with **Everything**, and as a plan run without any correction by a user. The project had three mixed-size clips and a music track. Two sets of requests were used. The second set was new: it was written after changes made because of the first, and run once those were in.
+
+| | One request | Step by step |
+| --- | --- | --- |
+| First set: changes made | 19 of 51 | 41 of 51 |
+| First set: whole request right | 5 of 15 | 6 of 15 |
+| New set: changes made | 8 of 51 | 30 of 51 |
+| New set: whole request right | 0 of 15 | 7 of 15 |
+| New set: changes nobody asked for | 1 | 0 |
+| New set: average time | 36 s | 49 s |
+
+The first set ran each step to the end whatever happened; the second stopped at a failed step, as the app does. The most common failures in the new set were slowing a clip down and asking for a go-ahead the user had already given. Both were changed afterwards, so these figures are from before those fixes. Running the new set again with the fixes, twice and step by step only, made 28 of 34 changes and got 7 of 10 whole requests right. Those requests were no longer new, so this shows the fixes work and not how well other requests will go. A plan can still misread the request: in every later run of one request it tied "make it vertical" to the clip named just before it. Read the steps before running them. Larger and cloud models have not been compared.
 
 ## Skills
 

@@ -72,7 +72,7 @@ it('plans with no tools, retries one unusable answer and can be cancelled', asyn
 it('shows the model only the current step, keeps the whole chat and reports the version the step saved', async () => {
   const prompts: string[] = []; let saves = 0;
   const edit = (id: string) => new AIMessage({ content: '', tool_calls: [{ id, name: 'createProjectEdit', args: { projectId: 'open', operations: [{ action: 'clip.look', clipId: 'a', preset: 'vivid' }] } }] });
-  const replies = [edit('1'), new AIMessage('First done.'), edit('2'), new AIMessage('Second done.'), new AIMessage('Nothing to do.'), new AIMessage('Two edits so far.')];
+  const replies = [new AIMessage('Shall I go ahead?'), edit('1'), new AIMessage('First done.'), edit('2'), new AIMessage('Second done.'), new AIMessage('Nothing to do.'), new AIMessage('Two edits so far.')];
   const session = new AgentChatSessionManager(buildAgentChatGraph({
     tools: [tool((async () => JSON.stringify({ success: true, projectId: `v${++saves}`, name: 'Edit', durationMs: 1 })) as never, { name: 'createProjectEdit', description: 'edit', schema: projectEditInput })] as never,
     mutatingToolNames: new Set(['createProjectEdit']),
@@ -84,7 +84,9 @@ it('shows the model only the current step, keeps the whole chat and reports the 
   const second = await send('Second step', true);
   expect(second.savedProjectId).toBe('v2');
   expect(second.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['First step', 'Second step']);
-  expect(prompts[2]).toBe('Second step');
+  // The go-ahead question was answered by the plan; an unplanned request would show it.
+  expect(prompts[1]).toContain('First step');
+  expect(prompts[3]).toBe('Second step');
   const plain = await send('What changed?', false);
   expect(plain.savedProjectId).toBeUndefined();
   expect(prompts.at(-1)).toContain('First step');
