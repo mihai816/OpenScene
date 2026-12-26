@@ -8,7 +8,7 @@ import {
 } from '../shared/instagramSounds';
 import type { ApiResponse } from '../shared/models';
 import { fail, ok } from './ipcResponses';
-import { INSTAGRAM_API } from './publishVideo';
+import { INSTAGRAM_API, refusalReason } from './publishVideo';
 import { replaceFile } from './replaceFile';
 
 type Account = { readonly accountId: string; readonly accessToken: string };
@@ -83,8 +83,8 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
     const params = new URLSearchParams({ audio_type: kind, user_id: account.accountId, ...(query ? { search_query: query } : {}) });
     const response = await fetch(`${INSTAGRAM_API}/ig_audio?${params}`, { headers: { Authorization: `Bearer ${account.accessToken}` }, redirect: 'error', signal: signal() });
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new InstagramSoundError(`Instagram did not return its songs (HTTP ${response.status}). The access token may have expired, or it lacks the instagram_basic and instagram_content_publish permissions.`);
+      const reason = await refusalReason(response);
+      throw new InstagramSoundError(`Instagram did not return its songs (HTTP ${response.status}).${reason || ' The access token may have expired, or it lacks the instagram_basic and instagram_content_publish permissions.'}`);
     }
     // Rows are read one by one: a song missing a field should not hide the rest.
     const answer = z.object({ audio: z.array(z.unknown()) }).safeParse(await response.json());

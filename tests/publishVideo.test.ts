@@ -105,6 +105,30 @@ describe('export delivery', () => {
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ media_type: 'REELS', audio_configuration: { audio_id: song.id, audio_volume: 80, video_volume: 1 } });
   });
 
+  it('passes on why Instagram refused a connection, without the token', async () => {
+    const token = `EAA${'x1Y2'.repeat(20)}`, store = { setCredential: vi.fn(), getCredentialValue: vi.fn() };
+    const refuse = (code: number, message: string) => {
+      const response = Response.json({ error: { code, message } }, { status: 400 });
+      Object.defineProperty(response, 'url', { value: `${INSTAGRAM_API}/1` });
+      return response;
+    };
+    vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(refuse(100, '(#100) Tried accessing nonexisting field (content_publishing_limit)'))
+      .mockResolvedValueOnce(refuse(190, `Malformed access token ${token}`)).mockResolvedValueOnce(refuse(10, 'No permission'))
+      .mockResolvedValueOnce(new Response('<html>', { status: 400 })));
+    const service = createPublishingService(store, { completedOutput: vi.fn() }, vi.fn(), async () => undefined);
+    const connect = async () => { const result = await service.connect({ platform: 'instagram', accessToken: token, instagramAccountId: '1' }); return result.ok ? '' : result.error.message; };
+
+    const wrongId = await connect(), badToken = await connect();
+    expect(wrongId).toContain('nonexisting field (content_publishing_limit)');
+    expect(wrongId).toContain('not the ID of the Facebook Page');
+    expect(badToken).toContain('create a new one');
+    expect(badToken).not.toContain('x1Y2');
+    expect(await connect()).toContain('lacks a permission');
+    expect(await connect()).toContain('Check account authorization');
+    expect(store.setCredential).not.toHaveBeenCalled();
+  });
+
   it('checks the confirmed account before any network calls and saves the local MP4 independently', async () => {
     const saved = join(directory, 'chosen.mp4');
     const store = { setCredential: vi.fn(), getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({ ...account, accountId: 'other-id', label: 'Other account' })) };
