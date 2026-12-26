@@ -499,7 +499,7 @@ export function useTimelineEditor() {
       if (!response.ok) return failed(response.error.message);
       setSubjectPick(null);
       const { path, still, lost, zoom } = response.value, seconds = (ms: number): string => `${(ms / 1_000).toFixed(1)}s`;
-      latestReplaceTimeline.current((timeline) => {
+      const applied = latestReplaceTimeline.current((timeline) => {
         const track = timeline.tracks.find((entry) => entry.clips.some((candidate) => candidate.id === clip.id)), current = track?.clips.find((entry) => entry.id === clip.id);
         const sameFootage = current !== undefined && (['timelineStartMs', 'sourceStartMs', 'sourceEndMs'] as const).every((key) => current[key] === clip[key]) && clipSpeed(current) === clipSpeed(clip);
         const fit = still === null ? null : fitClipToFrame(asset, frame, 'cover', still.point, zoom);
@@ -507,9 +507,11 @@ export function useTimelineEditor() {
           : fit.success ? { ...withoutFramingKeyframes(current), effects: { ...current.effects, ...fit.effects } } : null;
         if (next === null || typeof next === 'string') return null;
         return { ...timeline, tracks: timeline.tracks.map((entry) => entry === track ? { ...entry, clips: entry.clips.map((candidate) => candidate.id === clip.id ? next : candidate) } : entry) as TimelineDocument['tracks'] };
-      }, lost.length === 0 ? 'The picture now follows the subject.' : `The picture now follows the subject. It was out of sight at ${lost.slice(0, 3).map((part) => `${seconds(part.startMs)}–${seconds(part.endMs)}`).join(', ')}, so check there.`,
+      }, 'The picture now follows the subject.',
       'The clip changed while its subject was being followed. Try again.');
-      if (still !== null) setStatusMessage({ tone: 'warning', text: `The crop stays still. ${STILL_REASONS[still.reason]}` });
+      // The window shows warnings only, and these need to be seen.
+      if (applied && still === null && lost.length > 0) setStatusMessage({ tone: 'warning', text: `The subject was out of sight at ${lost.slice(0, 3).map((part) => `${seconds(part.startMs)}–${seconds(part.endMs)}`).join(', ')}${lost.length > 3 ? ' and later' : ''}. The crop waits there, so check those moments.` });
+      if (applied && still !== null) setStatusMessage({ tone: 'warning', text: `The crop stays still. ${STILL_REASONS[still.reason]}` });
     } catch (error) { failed(error instanceof Error ? error.message : 'The subject could not be followed.'); }
   }, [cancelSubjectPick, playback.playheadMs, project, subjectPick?.clipId]);
 

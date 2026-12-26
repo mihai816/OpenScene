@@ -118,7 +118,7 @@ export class SubjectTracker {
 const inside = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
 
 /** How far the subject may wander before the picture moves with it. Keeps small sways from shaking the shot. */
-const STILL_ZONE = 0.03;
+const STILL_ZONE = 0.015;
 const SMOOTH_MS = 400;
 const MAX_PATH_POINTS = 48;
 

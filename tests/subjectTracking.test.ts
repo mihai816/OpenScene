@@ -63,7 +63,7 @@ describe('turning positions into a camera move', () => {
   const both = { x: true, y: true };
   const points = (count: number, x: (index: number) => number) => Array.from({ length: count }, (_, index) => ({ atMs: index * 125, x: x(index), y: 0.5 }));
   it('rests through small sways and follows a real move with few points', () => {
-    expect(cameraPath(points(80, index => 0.4 + 0.02 * Math.sin(index)), both).every(point => Math.abs(point.x - 0.4) < 0.03)).toBe(true);
+    expect(cameraPath(points(80, index => 0.4 + 0.02 * Math.sin(index)), both).every(point => Math.abs(point.x - 0.4) < 0.015)).toBe(true);
     const path = cameraPath(points(80, index => 0.2 + 0.6 * Math.min(1, Math.max(0, (index - 20) / 40))), both);
     expect(path[0]).toMatchObject({ atMs: 0 });
     expect(path.at(-1)!.atMs).toBe(79 * 125);
