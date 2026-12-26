@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LLM_STORAGE_CONFIG_KEY, type LlmProviderApiConfig } from '../../shared/llmModels';
-import { normalizeOllamaEndpoint, type OllamaDiscoveredModel } from '../../shared/ollamaModels';
+import { normalizeOllamaEndpoint, normalizeThinkingLimitSeconds, type OllamaDiscoveredModel } from '../../shared/ollamaModels';
 
 export type OllamaConnection = { readonly status: 'disconnected' | 'connecting' | 'connected' | 'error'; readonly models: readonly OllamaDiscoveredModel[]; readonly error?: string };
 type LlmContextValue = {
@@ -9,6 +9,8 @@ type LlmContextValue = {
   readonly accountRevision: number;
   readonly refreshCredentialStatus: () => Promise<void>;
   readonly updateProviderConfig: (updates: Partial<LlmProviderApiConfig>) => void;
+  /** Applies from the next message and keeps the Ollama connection. */
+  readonly setThinkingLimitSeconds: (seconds: number) => void;
   readonly connectOllama: () => Promise<void>; readonly disconnectOllama: () => void;
 };
 const LlmContext = createContext<LlmContextValue | null>(null);
@@ -16,12 +18,14 @@ function getStoredProviderConfig(): LlmProviderApiConfig {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(LLM_STORAGE_CONFIG_KEY) ?? '{}') as LlmProviderApiConfig;
     const endpoint = normalizeOllamaEndpoint(parsed.ollamaBaseUrl);
-    return { ollamaBaseUrl: endpoint ?? '', ollamaEnabled: endpoint !== null && parsed.ollamaEnabled === true };
-  } catch { return { ollamaBaseUrl: '', ollamaEnabled: false }; }
+    return { ollamaBaseUrl: endpoint ?? '', ollamaEnabled: endpoint !== null && parsed.ollamaEnabled === true,
+      ollamaThinkingLimitSeconds: normalizeThinkingLimitSeconds(parsed.ollamaThinkingLimitSeconds) };
+  } catch { return { ollamaBaseUrl: '', ollamaEnabled: false, ollamaThinkingLimitSeconds: normalizeThinkingLimitSeconds(undefined) }; }
 }
 function persistConfig(value: LlmProviderApiConfig): void {
   const endpoint = normalizeOllamaEndpoint(value.ollamaBaseUrl);
-  try { window.localStorage.setItem(LLM_STORAGE_CONFIG_KEY, JSON.stringify({ ollamaBaseUrl: endpoint ?? '', ollamaEnabled: endpoint !== null && value.ollamaEnabled === true })); } catch { /* Current connection still works without storage. */ }
+  try { window.localStorage.setItem(LLM_STORAGE_CONFIG_KEY, JSON.stringify({ ollamaBaseUrl: endpoint ?? '', ollamaEnabled: endpoint !== null && value.ollamaEnabled === true,
+    ollamaThinkingLimitSeconds: normalizeThinkingLimitSeconds(value.ollamaThinkingLimitSeconds) })); } catch { /* Current connection still works without storage. */ }
 }
 export function LlmProvider({ children }: { readonly children: ReactNode }): ReactElement {
   const [providerConfig, setProviderConfigState] = useState(getStoredProviderConfig);
@@ -65,10 +69,14 @@ export function LlmProvider({ children }: { readonly children: ReactNode }): Rea
     const next = { ...configRef.current, ...updates, ollamaEnabled: false };
     configRef.current = next; setProviderConfigState(next); persistConfig(next);
   }, []);
+  const setThinkingLimitSeconds = useCallback((seconds: number): void => {
+    const next = { ...configRef.current, ollamaThinkingLimitSeconds: normalizeThinkingLimitSeconds(seconds) };
+    configRef.current = next; setProviderConfigState(next); persistConfig(next);
+  }, []);
   const disconnectOllama = useCallback(() => updateProviderConfig({ ollamaEnabled: false }), [updateProviderConfig]);
   const credentialStatus = useMemo(() => ({ ...storedCredentials, local_ollama: ollama.status === 'connected' }), [storedCredentials, ollama.status]);
-  const value = useMemo<LlmContextValue>(() => ({ providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig }),
-    [providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig]);
+  const value = useMemo<LlmContextValue>(() => ({ providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig, setThinkingLimitSeconds }),
+    [providerConfig, credentialStatus, ollama, accountRevision, refreshCredentialStatus, connectOllama, disconnectOllama, updateProviderConfig, setThinkingLimitSeconds]);
   return <LlmContext.Provider value={value}>{children}</LlmContext.Provider>;
 }
 export function useLlmModel(): LlmContextValue {

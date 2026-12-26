@@ -8,6 +8,11 @@ const snapshots = new Map<string, OllamaSnapshot>();
 const generations = new Map<string, number>();
 let nextGeneration = 0;
 
+/** The model spent its whole thinking allowance without an answer or a tool call. */
+export class LocalThinkingLimitError extends Error {
+  constructor() { super('The local model reached the thinking limit without answering.'); this.name = 'LocalThinkingLimitError'; }
+}
+
 export function isLocalOllamaEditModel(modelId: unknown, baseUrl: unknown, authMode: unknown): boolean {
   const model = typeof modelId === 'string' ? ollamaNativeModelId(modelId) : null;
   if (!model || /(?:^|[-:/])cloud(?:$|[-:/])/iu.test(model) || authMode === 'chatgpt') return false;

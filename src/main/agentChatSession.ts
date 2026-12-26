@@ -25,6 +25,7 @@ import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
+import { normalizeThinkingLimitSeconds } from '../shared/ollamaModels';
 import { projectEditInput } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
@@ -37,6 +38,7 @@ interface ConversationConfig {
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly ollamaBaseUrl: string | undefined;
+  readonly thinkingLimitSeconds: number;
   readonly contextAssets: readonly EditAgentContextAsset[];
   readonly activeProject: EditAgentProjectContext | null;
 }
@@ -144,6 +146,7 @@ export class AgentChatSessionManager {
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
       ollamaBaseUrl: input.ollamaBaseUrl,
+      thinkingLimitSeconds: normalizeThinkingLimitSeconds(input.thinkingLimitSeconds),
       contextAssets: input.contextAssets ?? [],
       activeProject: input.activeProject ? { ...input.activeProject, ...(familyRootId ? { rootProjectId: familyRootId } : {}) } : null
     });
@@ -406,7 +409,7 @@ export class AgentChatSessionManager {
     finally { this.activeTurns.delete(conversationId); settle(); }
   }
 
-  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
+  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
     const stored = this.conversationConfigs.get(conversationId);
     const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
@@ -426,6 +429,7 @@ export class AgentChatSessionManager {
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
         ollamaBaseUrl: stored?.ollamaBaseUrl,
+        thinkingLimitSeconds: stored?.thinkingLimitSeconds,
         editAssetContext: JSON.stringify(stored?.contextAssets ?? []),
         editProjectContext: JSON.stringify(stored?.activeProject ?? null)
       }

@@ -108,6 +108,8 @@ export interface AgentChatSendInput {
   readonly openAiAuthMode?: OpenAiAuthMode | undefined;
   readonly reasoningEffort?: ReasoningEffort | undefined;
   readonly ollamaBaseUrl?: string | undefined;
+  /** Local Ollama models only. 0 turns the limit off. */
+  readonly thinkingLimitSeconds?: number | undefined;
   readonly contextAssets?: readonly EditAgentContextAsset[] | undefined;
   readonly activeProject?: EditAgentProjectContext | undefined;
   /**

@@ -11,7 +11,7 @@ import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/ag
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
-import { discoverOllama } from '../src/main/ollamaDiscovery';
+import { discoverOllama, LocalThinkingLimitError } from '../src/main/ollamaDiscovery';
 import { INITIAL_VIDEO_TRACK_ID, placeClip, timelineDurationMs } from '../src/shared/timelineLogic';
 
 const request = 'Show me the proposed trim payload only. Do not apply it.';
@@ -261,6 +261,20 @@ it('reports a saved edit itself when the model finishes without a word, and neve
     const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
     expect(result.messages.at(-1)?.text).toMatch(/^Saved as ".+", 20\.0 seconds long\. The original is unchanged\. Changes made: clip trim\. The model gave no summary, so check that nothing you asked for is missing\.$/u);
     expect(invoke).toHaveBeenCalledTimes(2);
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it.each([[60, 60_000], [0, undefined], [undefined, 300_000]])('passes a thinking limit of %s seconds and retries without thinking when it is reached', async (thinkingLimitSeconds, limitMs) => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server, editReply(editCall('right', source.id)), new AIMessage('Trimmed.'));
+    invoke.mockImplementationOnce(async () => { throw new LocalThinkingLimitError(); });
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access', thinkingLimitSeconds });
+    expect(result).toMatchObject({ status: 'idle' });
+    expect(result.messages.at(-1)?.text).toBe('Trimmed.');
+    expect(invoke.mock.calls.map(([, options]) => [options?.localOllamaThink, options?.localOllamaThinkingLimitMs]))
+      .toEqual([[undefined, limitMs], [false, limitMs], [undefined, limitMs]]);
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('spent the whole thinking limit');
     expect(await projects.list()).toHaveLength(2);
   });
 });

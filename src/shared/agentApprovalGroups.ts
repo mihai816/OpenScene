@@ -14,7 +14,7 @@ export const TIMELINE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
  * Paid generation, external MCP servers and tools that download software are left out on purpose.
  */
 export const FULL_ACCESS_TOOL_NAMES: ReadonlySet<string> = new Set([
-  ...TIMELINE_APPROVAL_TOOL_NAMES, 'transcribeProjectVideoRange', 'exportSpeechSubtitles', 'saveProjectBrandStyle',
+  ...TIMELINE_APPROVAL_TOOL_NAMES, 'captionProjectEdit', 'removeProjectPauses', 'transcribeProjectVideoRange', 'exportSpeechSubtitles', 'saveProjectBrandStyle',
   'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo'
 ]);
 /** These send a transcript to the selected model, so full access covers them only when that model is local. */

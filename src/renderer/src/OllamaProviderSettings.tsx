@@ -1,7 +1,27 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
+import { DEFAULT_THINKING_LIMIT_SECONDS, MAX_THINKING_LIMIT_SECONDS } from '../../shared/ollamaModels';
 import { useLlmModel } from './LlmProviderContext';
 import { Button, Input } from '../components/ui';
 import { useI18n } from './i18n';
+
+/** Minutes, because a slow local model can need several. Saved as typed; 0 turns it off. */
+function ThinkingLimitField(): ReactElement {
+  const { t } = useI18n();
+  const { providerConfig, setThinkingLimitSeconds } = useLlmModel();
+  const saved = String((providerConfig.ollamaThinkingLimitSeconds ?? DEFAULT_THINKING_LIMIT_SECONDS) / 60);
+  const [draft, setDraft] = useState<string | null>(null);
+  const change = (text: string): void => {
+    setDraft(text);
+    const minutes = Number(text);
+    if (text.trim() !== '' && Number.isFinite(minutes) && minutes >= 0) setThinkingLimitSeconds(minutes * 60);
+  };
+  return <>
+    <label className="field-label" htmlFor="ollama-thinking-limit">{t('생각 시간 제한(분)')}</label>
+    <Input id="ollama-thinking-limit" type="number" inputMode="decimal" min={0} max={MAX_THINKING_LIMIT_SECONDS / 60} step={0.5} value={draft ?? saved}
+      aria-describedby="ollama-thinking-limit-help" onChange={event => change(event.target.value)} onBlur={() => setDraft(null)} />
+    <p id="ollama-thinking-limit-help">{t('모델이 답변이나 편집 없이 이 시간보다 오래 생각하면 멈추고 생각 없이 다시 시도합니다. 0이면 제한하지 않습니다. 다음 메시지부터 적용됩니다.')}</p>
+  </>;
+}
 
 export function OllamaProviderSettings(): ReactElement {
   const { t } = useI18n();
@@ -18,6 +38,7 @@ export function OllamaProviderSettings(): ReactElement {
     <p role="status">{ollama.status === 'connected'
       ? t('연결됨 · {count}개 모델. 사용할 모델은 직접 선택하세요.', { count: ollama.models.length })
       : t(ollama.status === 'connecting' ? '서버와 모델 기능 확인 중…' : ollama.error ?? '모델 제공자 연결이 필요합니다.')}</p>
+    <ThinkingLimitField />
     {ollama.status === 'connected' && ollama.models.length === 0 && <p>{t('서버에 사용 가능한 모델이 없습니다. Ollama에서 모델을 준비한 뒤 목록을 새로고침하세요.')}</p>}
     {ollama.models.map(model => <div className="settings-list__row" key={model.name}><strong>{model.name}</strong><small>{t(model.tools ? '편집 도구 지원' : '편집 도구 미지원')}{model.vision ? ` · ${t('비전 지원')}` : ''}</small></div>)}
   </section>;

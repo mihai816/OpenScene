@@ -359,6 +359,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         ...(applyEditDraftId === undefined ? {} : { applyEditDraftId }),
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
+        thinkingLimitSeconds: providerConfig.ollamaThinkingLimitSeconds,
         activeProject: activeProject ?? undefined,
         openAiAuthMode: localModelId === null ? openAiAuthMode : undefined,
         reasoningEffort,

@@ -763,6 +763,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "OpenScene agent chat": { ko: "OpenScene 에이전트 채팅", en: "OpenScene agent chat" },
   "Edit Agent prompt": { ko: "편집 에이전트 입력", en: "Edit Agent prompt" },
   "Send Edit Agent prompt": { ko: "편집 요청 보내기", en: "Send Edit Agent prompt" },
+  "생각 시간 제한(분)": { ko: "생각 시간 제한(분)", en: "Thinking limit (minutes)" },
+  "모델이 답변이나 편집 없이 이 시간보다 오래 생각하면 멈추고 생각 없이 다시 시도합니다. 0이면 제한하지 않습니다. 다음 메시지부터 적용됩니다.": { ko: "모델이 답변이나 편집 없이 이 시간보다 오래 생각하면 멈추고 생각 없이 다시 시도합니다. 0이면 제한하지 않습니다. 다음 메시지부터 적용됩니다.", en: "If the model thinks longer than this without answering or editing, the app stops it and tries again without thinking. 0 means no limit. Applies from your next message." },
   "Ollama 제공자 연결": { ko: "Ollama 제공자 연결", en: "Connect Ollama" },
   "실행 중인 Ollama 서버에 연결합니다. OpenScene은 LLM을 설치하거나 직접 실행하지 않습니다.": { ko: "실행 중인 Ollama 서버에 연결합니다. OpenScene은 LLM을 설치하거나 직접 실행하지 않습니다.", en: "Connect to an Ollama server that is already running." },
   "서버 주소": { ko: "서버 주소", en: "Server address" },
