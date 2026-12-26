@@ -283,7 +283,7 @@ export class TimelineIpcService {
   ): ImportAssetFromPathInput {
     const format = supportedAssetFormatForExtension(extname(sourcePath).toLowerCase(), acceptedKinds?.length === 1 ? acceptedKinds[0] : undefined);
     if (format === null || (acceptedKinds !== undefined && !acceptedKinds.includes(format.kind))) {
-      throw new AssetImportValidationError('A selected media file is not supported.');
+      throw new AssetImportValidationError(`"${basename(sourcePath)}" is not a supported file type for this import.`);
     }
     return {
       projectId,

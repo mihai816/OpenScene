@@ -275,7 +275,7 @@ describe('timeline IPC service', () => {
       // Then
       expect(imported).toEqual({
         ok: false,
-        error: { code: 'INVALID_INPUT', message: 'A selected media file is not supported.' }
+        error: { code: 'INVALID_INPUT', message: '"notes.txt" is not a supported file type for this import.' }
       });
       expect((await projects.open(project.id))?.assets).toEqual([]);
       await expect(readFile(join(root, project.id, 'assets'))).rejects.toThrow();
