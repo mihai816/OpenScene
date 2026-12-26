@@ -33,6 +33,7 @@ export type EditorMediaLibraryProps = {
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
   readonly placeLabel?: string;
+  readonly onPlaceOnNewTrack?: () => void;
   readonly allowUnreadyPlacement?: boolean;
   readonly allowImportWithoutProject?: boolean;
   readonly onActivateAsset: (assetId: string) => void;
@@ -73,6 +74,7 @@ export function EditorMediaLibrary({
   onSelect,
   onPlace,
   placeLabel = 'Place on timeline',
+  onPlaceOnNewTrack,
   allowUnreadyPlacement = false,
   allowImportWithoutProject = false,
   onActivateAsset,
@@ -112,10 +114,15 @@ export function EditorMediaLibrary({
           type="button"
           className="button asset-bin__toolbar-button"
           disabled={!canPlaceSelected}
+          title={onPlaceOnNewTrack ? t('Play it after the last clip on the track') : undefined}
           onClick={onPlace}
         >
           {t(placeLabel)}
         </button>
+        {onPlaceOnNewTrack && <button type="button" className="button asset-bin__toolbar-button"
+          disabled={!canPlaceSelected}
+          title={t('Play it at the same time as the other tracks, from the playhead')}
+          onClick={onPlaceOnNewTrack}>{t('Add on new track')}</button>}
         {onRemove && <button type="button" className="button asset-bin__toolbar-button asset-bin__remove"
           disabled={busy || selectedAsset === null || removalBlocked}
           title={t(removalBlocked ? 'Remove the file’s clips from the timeline or canvas first.' : 'Remove selected file from project')}

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  addVisibleTrack,
   buildClipFromAsset,
   buildTimelineView,
   clampPlayheadMs,
   clientXToTimelineMs,
+  dropAssetOnTimeline,
   findClipSelection,
   findFirstCompatibleTrack,
   findPlaybackClipAt,
   insertionStartForTrack,
   isTextEditingShortcutTarget,
   mediaAssetReady,
+  moveClipToAddedTrack,
   placeReadyAssetOnTimeline,
   nextTrackName
 } from '../src/renderer/src/editor/editorTimelineView';
@@ -274,5 +277,43 @@ describe('editor timeline view helpers', () => {
     expect(isTextEditingShortcutTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTextEditingShortcutTarget({ tagName: 'BUTTON' })).toBe(false);
     expect(isTextEditingShortcutTarget(null)).toBe(false);
+  });
+});
+
+describe('dropping on a new track', () => {
+  const second = makeAsset({ id: 'asset-2' });
+  const full = requireTimeline(placeClip(createInitialTimeline(), { trackId: INITIAL_VIDEO_TRACK_ID, clip: makeClip({ timelineStartMs: 0 }) }));
+  const ids = { clipId: 'clip-2', newTrackId: 'new-track' };
+  const layout = (timeline: TimelineDocument | undefined) => timeline?.tracks.map((track) => [track.id, track.clips.map((clip) => [clip.id, clip.timelineStartMs])]);
+
+  it('uses the track it was dropped on when there is room', () => {
+    const dropped = dropAssetOnTimeline(full, second, { trackId: INITIAL_VIDEO_TRACK_ID, timelineStartMs: 4_000 }, ids);
+    expect(dropped?.addedTrack).toBe(false);
+    expect(layout(dropped?.timeline)).toEqual([[INITIAL_VIDEO_TRACK_ID, [['clip-1', 0], ['clip-2', 4_000]]], [INITIAL_AUDIO_TRACK_ID, []]]);
+  });
+
+  it('puts a video in front, at the same time, when the spot is taken, the track is audio, or there is no track', () => {
+    for (const trackId of [INITIAL_VIDEO_TRACK_ID, INITIAL_AUDIO_TRACK_ID, null]) {
+      const dropped = dropAssetOnTimeline(full, second, { trackId, timelineStartMs: 0 }, ids);
+      expect(dropped).toMatchObject({ addedTrack: true, playheadMs: 0, track: { id: 'new-track', name: 'Video 2', kind: 'video' } });
+      expect(layout(dropped?.timeline)).toEqual([['new-track', [['clip-2', 0]]], [INITIAL_VIDEO_TRACK_ID, [['clip-1', 0]]], [INITIAL_AUDIO_TRACK_ID, []]]);
+      expect(findPlaybackClipAt(dropped!.timeline, [second], 0)?.clip.id).toBe('clip-2');
+    }
+  });
+
+  it('keeps sound under sound and refuses media that is still being read', () => {
+    const sound = dropAssetOnTimeline(full, makeAsset({ id: 'asset-3', kind: 'audio' }), { trackId: null, timelineStartMs: 500 }, ids);
+    expect(sound?.timeline.tracks.map((track) => track.id)).toEqual([INITIAL_VIDEO_TRACK_ID, INITIAL_AUDIO_TRACK_ID, 'new-track']);
+    expect(dropAssetOnTimeline(full, makeAsset({ metadata: null }), { trackId: null, timelineStartMs: 0 }, ids)).toBeNull();
+  });
+
+  it('adds an empty video track in front, not behind the audio', () => {
+    expect(addVisibleTrack(full, 'video', 'new-track')?.tracks.map((track) => track.id)).toEqual(['new-track', INITIAL_VIDEO_TRACK_ID, INITIAL_AUDIO_TRACK_ID]);
+  });
+
+  it('moves a clip that was appended onto its own track', () => {
+    const appended = requireTimeline(placeClip(full, { trackId: INITIAL_VIDEO_TRACK_ID, clip: makeClip({ id: 'clip-2', timelineStartMs: 4_000 }) }));
+    expect(layout(moveClipToAddedTrack(appended, 'clip-2', 'new-track', 0) ?? undefined)).toEqual([['new-track', [['clip-2', 0]]], [INITIAL_VIDEO_TRACK_ID, [['clip-1', 0]]], [INITIAL_AUDIO_TRACK_ID, []]]);
+    expect(moveClipToAddedTrack(appended, 'missing', 'new-track', 0)).toBeNull();
   });
 });

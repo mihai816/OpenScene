@@ -62,6 +62,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
       editor.setSelectedClipId('');
     }}
     {...(placeLabel === undefined ? {} : { placeLabel })}
+    {...(onUseAsset === undefined ? { placeLabel: 'Add to end', onPlaceOnNewTrack: editor.placeSelectedAssetOnNewTrack } : {})}
     {...(allowUnreadyPlacement === undefined ? {} : { allowUnreadyPlacement })}
     {...(allowImportWithoutProject === undefined ? {} : { allowImportWithoutProject })}
     onPlace={onUseAsset === undefined ? editor.placeSelectedAsset : () => onUseAsset(editor.selectedAssetId)}

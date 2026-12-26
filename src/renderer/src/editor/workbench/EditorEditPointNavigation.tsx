@@ -19,7 +19,7 @@ export function EditorEditPointNavigation({
         className="edit-point-navigation__button"
         disabled={disabled}
         aria-label="Previous edit point"
-        title="Previous edit point"
+        title="Jump to the previous cut"
         onClick={onPrevious}
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -32,7 +32,7 @@ export function EditorEditPointNavigation({
         className="edit-point-navigation__button"
         disabled={disabled}
         aria-label="Next edit point"
-        title="Next edit point"
+        title="Jump to the next cut"
         onClick={onNext}
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

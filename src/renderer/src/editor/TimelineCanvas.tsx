@@ -233,6 +233,8 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   const [soloTracks, setSoloTracks] = useState<Record<string, boolean>>({});
   const [lockedTracks, setLockedTracks] = useState<Record<string, boolean>>({});
   const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
+  const [newTrackTargeted, setNewTrackTargeted] = useState(false);
+  const newTrackRowRef = useRef<HTMLDivElement | null>(null);
   const [dragPreview, setDragPreview] = useState<TimelineDragPreview | null>(null);
   const [snappingEnabled, setSnappingEnabled] = useState(true);
   const snapMs = 1;
@@ -257,6 +259,11 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
       }
     });
     return bounds;
+  };
+
+  const overNewTrackRow = (clientY: number): boolean => {
+    const rect = newTrackRowRef.current?.getBoundingClientRect();
+    return rect !== undefined && clientY >= rect.top && clientY <= rect.bottom;
   };
 
   const startPointerDrag = (session: TimelinePointerDragSession, captureTarget?: HTMLElement | null): void => {
@@ -298,6 +305,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
       detach();
       pointerDragRef.current = null;
       setDragOverTrackId(null);
+      setNewTrackTargeted(false);
       setDragPreview(null);
     };
 
@@ -345,7 +353,9 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
           altKey: event.altKey,
           snapMs
         });
-        setDragOverTrackId(targetLane.trackId);
+        const toNewTrack = overNewTrackRow(event.clientY);
+        setNewTrackTargeted(toNewTrack);
+        setDragOverTrackId(toNewTrack ? null : targetLane.trackId);
         setDragPreview({
           kind: 'clip',
           clipId: active.clipId,
@@ -389,6 +399,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
       detach();
       pointerDragRef.current = null;
       setDragOverTrackId(null);
+      setNewTrackTargeted(false);
       setDragPreview(null);
 
       if (wasAborted) return;
@@ -420,7 +431,8 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
             altKey: event.altKey,
             snapMs
           });
-          ctx.editor.moveClipToTrack(active.clipId, targetLane.trackId, position);
+          if (overNewTrackRow(event.clientY)) ctx.editor.moveClipToNewTrack(active.clipId, position);
+          else ctx.editor.moveClipToTrack(active.clipId, targetLane.trackId, position);
           return;
         }
 
@@ -455,13 +467,19 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
     dragCleanupRef.current = detach;
   };
 
-  const onLaneDrop = (event: DragEvent<HTMLDivElement>, trackId: string): void => {
+  /** A null track is anywhere in the timeline outside an unlocked lane. */
+  const onTimelineDrop = (event: DragEvent<HTMLDivElement>, trackId: string | null): void => {
     if (view === null || project === null) return;
     event.preventDefault();
+    event.stopPropagation();
     setDragOverTrackId(null);
+    setNewTrackTargeted(false);
     const payload = readTimelineDrag(event);
-    if (payload === null) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    if (payload === null || editor.isBusy) return;
+    // Every lane shares one horizontal scale, so any of them can turn the pointer into a time.
+    const lane = trackId === null ? laneElementsRef.current.values().next().value : event.currentTarget;
+    if (lane === undefined) return;
+    const rect = lane.getBoundingClientRect();
     const atMs = clientXToTimelineMs({ clientX: event.clientX, laneLeft: rect.left, laneWidth: rect.width, durationMs: view.durationMs, snapMs });
     const clip = payload.kind === 'asset' ? undefined
       : project.timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === payload.clipId);
@@ -475,6 +493,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
       ...(payload.kind === 'clip' && clip !== undefined ? { movingDurationMs: clipDurationMs(clip) } : {})
     });
     if (payload.kind === 'asset') editor.placeAssetOnTrack(payload.assetId, trackId, position);
+    if (trackId === null) return;
     if (payload.kind === 'clip') editor.moveClipToTrack(payload.clipId, trackId, position);
     if (payload.kind === 'trim') editor.trimClipTo(payload.clipId, payload.edge, position);
   };
@@ -698,7 +717,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
             >
               {ICONS.trash}
             </Button>
-            <Button variant="navigation" size="icon" className="timeline-toolbar-button" type="button" disabled={selectedClip?.asset?.kind !== 'video' || editor.isBusy} onClick={() => void editor.detachSelectedClipAudio()} aria-label="Detach selected clip audio" title="Detach audio to an aligned audio track">
+            <Button variant="navigation" size="icon" className="timeline-toolbar-button" type="button" disabled={selectedClip?.asset?.kind !== 'video' || editor.isBusy} onClick={() => void editor.detachSelectedClipAudio()} aria-label="Detach selected clip audio" title={t('Detach audio to an aligned audio track')}>
               {ICONS.separateAudio}
             </Button>
             <span aria-hidden="true" style={{ width: '1px', height: '18px', background: 'var(--border)', margin: '0 2px' }} />
@@ -799,6 +818,15 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
           onPointerMove={onStackPointerMove}
           onPointerUp={onStackPointerUp}
           onPointerCancel={onStackPointerUp}
+          onDragOver={(event) => {
+            if (editor.isBusy || !event.dataTransfer.types.includes(TIMELINE_DRAG_TYPE)) return;
+            event.preventDefault();
+            setNewTrackTargeted(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setNewTrackTargeted(false);
+          }}
+          onDrop={(event) => onTimelineDrop(event, null)}
           style={{ overflowX: 'auto', position: 'relative', height: '100%', cursor: activeTool === 'hand' ? (panOriginRef.current === null ? 'grab' : 'grabbing') : undefined }}
         >
           {/* Scrollable Container based on zoomLevel */}
@@ -980,6 +1008,14 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                 </div>
               </div>
             )}
+            {/* On top because the top track is the front picture, which is where a new video track goes. */}
+            <div className="timeline-new-track" ref={newTrackRowRef} data-testid="timeline-new-track" data-targeted={newTrackTargeted} style={{ gridTemplateColumns: TRACK_GRID_TEMPLATE }}>
+              <div className="timeline-new-track__actions" role="group" aria-label={t('Add a track')}>
+                <Button variant="default" size="sm" type="button" disabled={editor.isBusy} aria-label={t('Add video track')} title={t('Add video track')} onClick={() => editor.addTimelineTrack('video')}>+ {t('Video')}</Button>
+                <Button variant="default" size="sm" type="button" disabled={editor.isBusy} aria-label={t('Add audio track')} title={t('Add audio track')} onClick={() => editor.addTimelineTrack('audio')}>+ {t('Audio')}</Button>
+              </div>
+              <div className="timeline-new-track__drop">{t(newTrackTargeted ? 'Release to add it on a new track' : 'Drop a video here for a new track')}</div>
+            </div>
             {/* Tracks */}
             {project.timeline.tracks.map((track) => (
               <div
@@ -1039,7 +1075,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     </Button>
                     <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
-                      title={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
+                      title={lockedTracks[track.id] ? 'Unlock track: allow changes again' : 'Lock track: protect its clips from changes'}
                       aria-label={lockedTracks[track.id] ? 'Unlock track' : 'Lock track'}
                       aria-pressed={Boolean(lockedTracks[track.id])}
                       onClick={(e) => { e.stopPropagation(); setLockedTracks(prev => ({ ...prev, [track.id]: !prev[track.id] })); }}
@@ -1054,7 +1090,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
 
                     <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
-                      title="Add a track above (higher video layer)"
+                      title="Add a track above, shown in front of this one"
                       aria-label={`Add a track above ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'above'); }}
                       data-insert
@@ -1063,7 +1099,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     </Button>
                     <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
-                      title="Add a track below (lower video layer)"
+                      title="Add a track below, shown behind this one"
                       aria-label={`Add a track below ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.insertTimelineTrack(track.id, 'below'); }}
                       data-insert
@@ -1084,7 +1120,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     </Button>
                     <Button variant="navigation" size="icon" className="timeline-track-button"
                       type="button"
-                      title="Remove track"
+                      title="Remove track and its clips"
                       aria-label={`Remove ${track.name}`}
                       onClick={(e) => { e.stopPropagation(); editor.removeTimelineTrack(track.id); }}
                     >
@@ -1108,10 +1144,12 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                   onDragOver={(event) => {
                     if (lockedTracks[track.id]) return;
                     event.preventDefault();
+                    event.stopPropagation();
+                    setNewTrackTargeted(false);
                     setDragOverTrackId(track.id);
                   }}
                   onDragLeave={() => setDragOverTrackId((current) => (current === track.id ? null : current))}
-                  onDrop={(event) => !lockedTracks[track.id] && onLaneDrop(event, track.id)}
+                  onDrop={(event) => { if (!lockedTracks[track.id]) onTimelineDrop(event, track.id); }}
                   onPointerDown={(event) => {
                     if (activeTool !== 'hand' && !lockedTracks[track.id]) {
                       event.currentTarget.focus({ preventScroll: true });
@@ -1263,6 +1301,9 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                     </button>
                     );
                   })}
+                </div>
+              </div>
+            ))}
 
             {/* Takes the remaining height so the timeline fills its panel.
                 Clicking it clears the selection, like empty space in any NLE. */}
@@ -1272,9 +1313,6 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                 if (event.target === event.currentTarget) editor.clearSelection();
               }}
             />
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}

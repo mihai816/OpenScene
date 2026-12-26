@@ -13,7 +13,6 @@ import type { OutputFrame } from '../../../shared/outputFrame';
 import { clipDurationMs, clipSpeed, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { isValidClipEffects } from '../../../shared/timelineEffects';
 import {
-  addTrack,
   addTrackBeside,
   deleteClip,
   moveClip,
@@ -38,9 +37,9 @@ import type {
   ClipEffects,
   LocalProjectSnapshot,
   LocalProjectSummary,
-  MediaKind,
   PersistedTimelineClip,
   TimelineDocument,
+  TimelineTrack,
   TransitionType
 } from '../../../shared/timelineTypes';
 import { DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
@@ -60,7 +59,7 @@ export function computeTimelineContentFingerprint(
 import { errorMessage, type StatusMessage } from '../appTypes';
 import { createTimelineHistory, pushTimelineHistory, redoTimelineHistory, undoTimelineHistory, type TimelineHistory } from './editorTimelineHistory';
 import { timelineUsesMediaAsset } from '../../../shared/mediaLibraryView';
-import { findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
+import { addVisibleTrack, dropAssetOnTimeline, findClipSelection, findFirstCompatibleTrack, insertionStartForTrack, mediaAssetReady, moveClipToAddedTrack, nextTrackName, placeReadyAssetOnTimeline } from './editorTimelineView';
 import { metadataProbeFailureMessage } from './mediaLoadFailures';
 import { useProjectAssetImports } from './useProjectAssetImports';
 import { useTimelinePlayback } from './useTimelinePlayback';
@@ -605,22 +604,32 @@ export function useTimelineEditor() {
     placeAssetOnTimeline(assetId);
   }, [placeAssetOnTimeline, project]);
 
-  const placeAssetOnTrack = useCallback((assetId: string, trackId: string, timelineStartMs: number) => {
-    if (project === null) return;
-    const asset = project.assets.find((candidate) => candidate.id === assetId) ?? null;
-    if (asset === null) return;
-    const placement = placeReadyAssetOnTimeline(project.timeline, asset, trackId, createOpaqueId('clip'), timelineStartMs);
-    if (placement === null) return;
-    const timeline = replaceTimeline(() => placement.timeline, `Placed ${asset.displayName} on the timeline.`);
-    if (timeline === null) return;
+  /** Null as the track means a new one. A spot that is taken gets a new track too. */
+  const placeAssetOnTrack = useCallback((assetId: string, trackId: string | null, timelineStartMs: number) => {
+    const asset = project?.assets.find((candidate) => candidate.id === assetId);
+    if (project === null || asset === undefined) return;
+    const placement = dropAssetOnTimeline(project.timeline, asset, { trackId, timelineStartMs }, { clipId: createOpaqueId('clip'), newTrackId: createOpaqueId('track') });
+    const timeline = replaceTimeline(
+      () => placement?.timeline ?? null,
+      placement?.addedTrack ? `Placed ${asset.displayName} on a new track, ${placement.track.name}.` : `Placed ${asset.displayName} on ${placement?.track.name}.`,
+      mediaAssetReady(asset) ? `${asset.displayName} could not be placed there.` : `${asset.displayName} is still being read. Try again in a moment.`
+    );
+    if (placement === null || timeline === null) return;
     playback.setPlayheadMs(placement.playheadMs, timeline);
     setSelectedAssetId(asset.id);
     setSelectedClipId(placement.clip.id);
     setSelectedClipIds([placement.clip.id]);
   }, [playback, project, replaceTimeline]);
 
-  const addTimelineTrack = useCallback((kind: MediaKind) => {
-    replaceTimeline((timeline) => addTrack(timeline, { id: createOpaqueId(`${kind}-track`), kind, name: nextTrackName(timeline, kind) }), `Added a ${kind} track.`);
+  /** Starts at the playhead, or at the beginning when the playhead has run to the end. */
+  const placeSelectedAssetOnNewTrack = useCallback(() => {
+    if (project === null || selectedAsset === null) return;
+    const startMs = playback.playheadMs < timelineDurationMs(project.timeline) ? playback.playheadMs : 0;
+    placeAssetOnTrack(selectedAsset.id, null, startMs);
+  }, [placeAssetOnTrack, playback.playheadMs, project, selectedAsset]);
+
+  const addTimelineTrack = useCallback((kind: TimelineTrack['kind']) => {
+    replaceTimeline((timeline) => addVisibleTrack(timeline, kind, createOpaqueId(`${kind}-track`)), `Added a ${kind} track.`);
   }, [replaceTimeline]);
 
   const removeTimelineTrack = useCallback((trackId: string) => {
@@ -703,6 +712,11 @@ export function useTimelineEditor() {
 
   const moveClipToTrack = useCallback((clipId: string, trackId: string, timelineStartMs: number) => {
     replaceTimeline((timeline) => moveClip(timeline, { clipId, targetTrackId: trackId, timelineStartMs: Math.max(0, timelineStartMs) }), 'Moved selected clip.');
+    setSelectedClipId(clipId);
+  }, [replaceTimeline]);
+
+  const moveClipToNewTrack = useCallback((clipId: string, timelineStartMs: number) => {
+    replaceTimeline((timeline) => moveClipToAddedTrack(timeline, clipId, createOpaqueId('track'), Math.max(0, timelineStartMs)), 'Moved the clip to a new track.');
     setSelectedClipId(clipId);
   }, [replaceTimeline]);
 
@@ -1107,8 +1121,8 @@ export function useTimelineEditor() {
     closeProject, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
     splitSelectedClip, statusMessage, trimSelectedClip, updateAssetMetadata, updateSelectedClipEffects, detachSelectedClipAudio,
     activePlaybackClip: playback.activePlaybackClip, canRedoTimeline: (timelineHistory?.future.length ?? 0) > 0,
-    canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack,
-    placeAssetOnTrack, playheadMs: playback.playheadMs, redoTimeline, setIsPlaying: playback.setIsPlaying,
+    canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack, moveClipToNewTrack,
+    placeAssetOnTrack, placeSelectedAssetOnNewTrack, playheadMs: playback.playheadMs, redoTimeline, setIsPlaying: playback.setIsPlaying,
     setPlayheadMs: playback.setPlayheadMs, splitAtPlayhead, stepPlayhead, splitClipAt, trimClipTo, undoTimeline
   };
 }

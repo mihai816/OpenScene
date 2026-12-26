@@ -1,4 +1,4 @@
-import { clipDurationMs, clipTimelineEndMs, placeClip, timelineDurationMs } from '../../../shared/timelineLogic';
+import { addTrack, addTrackBeside, clipDurationMs, clipTimelineEndMs, moveClip, placeClip, timelineDurationMs } from '../../../shared/timelineLogic';
 import { STILL_DEFAULT_HOLD_MS, stillClipSource, trackKindForAsset } from '../../../shared/timelineStills';
 import type { MediaAsset, MediaKind, TimelineClip, TimelineDocument, TimelineTrack } from '../../../shared/timelineTypes';
 
@@ -38,6 +38,11 @@ export type PlacedTimelineAsset = {
   readonly timeline: TimelineDocument;
   readonly clip: TimelineClip;
   readonly playheadMs: number;
+};
+
+export type DroppedTimelineAsset = PlacedTimelineAsset & {
+  readonly track: TimelineTrack;
+  readonly addedTrack: boolean;
 };
 
 type ShortcutTarget = {
@@ -103,6 +108,50 @@ export function placeReadyAssetOnTimeline(
   }
   const placedTimeline = placeClip(timeline, { trackId: targetTrack.id, clip });
   return placedTimeline === null ? null : { timeline: placedTimeline, clip, playheadMs: clip.timelineStartMs };
+}
+
+/**
+ * Adds a track where its content will be noticed: a video track in front of the
+ * other pictures, an audio track under the other sounds. `besideTrackId` puts it
+ * next to that track instead, when both hold the same kind.
+ */
+export function addVisibleTrack(timeline: TimelineDocument, kind: TimelineTrack['kind'], trackId: string, besideTrackId?: string): TimelineDocument | null {
+  const input = { id: trackId, kind, name: nextTrackName(timeline, kind) };
+  const sameKind = timeline.tracks.filter((track) => track.kind === kind);
+  const beside = sameKind.find((track) => track.id === besideTrackId) ?? (kind === 'video' ? sameKind[0] : sameKind.at(-1));
+  return beside === undefined
+    ? addTrack(timeline, input)
+    : addTrackBeside(timeline, { trackId: beside.id, position: kind === 'video' ? 'above' : 'below' }, input);
+}
+
+/**
+ * Places a dropped asset where it was dropped. A track of the wrong kind, a spot
+ * that is already taken, or no track at all gives it a new track at that time,
+ * so a drop never does nothing. Null means the asset itself is not ready.
+ */
+export function dropAssetOnTimeline(
+  timeline: TimelineDocument,
+  asset: MediaAsset,
+  target: { readonly trackId: string | null; readonly timelineStartMs: number },
+  ids: { readonly clipId: string; readonly newTrackId: string }
+): DroppedTimelineAsset | null {
+  const place = (document: TimelineDocument, trackId: string, addedTrack: boolean): DroppedTimelineAsset | null => {
+    const placement = placeReadyAssetOnTimeline(document, asset, trackId, ids.clipId, target.timelineStartMs);
+    const track = placement?.timeline.tracks.find((candidate) => candidate.id === trackId);
+    return placement === null || track === undefined ? null : { ...placement, track, addedTrack };
+  };
+  const direct = target.trackId === null ? null : place(timeline, target.trackId, false);
+  if (direct !== null) return direct;
+  const extended = addVisibleTrack(timeline, trackKindForAsset(asset.kind), ids.newTrackId, target.trackId ?? undefined);
+  return extended === null ? null : place(extended, ids.newTrackId, true);
+}
+
+/** Moves a clip to a new track of its own kind. */
+export function moveClipToAddedTrack(timeline: TimelineDocument, clipId: string, newTrackId: string, timelineStartMs: number): TimelineDocument | null {
+  const source = timeline.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
+  if (source === undefined) return null;
+  const extended = addVisibleTrack(timeline, source.kind, newTrackId);
+  return extended === null ? null : moveClip(extended, { clipId, targetTrackId: newTrackId, timelineStartMs });
 }
 
 export function buildTimelineView(timeline: TimelineDocument, assets: readonly MediaAsset[]): TimelineView {
