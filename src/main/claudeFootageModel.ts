@@ -31,7 +31,9 @@ export function claudeFootageModel(modelId: string, allowed: () => boolean, invo
       failures += 1;
       // Signed out or out of quota fails every time. Stop instead of asking a hundred more times.
       if (failures < 2 || options?.signal?.aborted) throw error;
-      throw new VisualCueError(`${error instanceof Error ? error.message : 'Claude Code could not finish.'} If you are signed in, your plan may have reached its usage limit.`);
+      const reason = error instanceof Error ? error.message : 'Claude Code could not finish.';
+      // Claude Code does not say why it stopped, and a used-up plan is the likeliest reason mid-search.
+      throw new VisualCueError(/could not finish/.test(reason) ? `${reason} If you are signed in, your plan may have reached its usage limit.` : reason);
     }
   } } };
 }

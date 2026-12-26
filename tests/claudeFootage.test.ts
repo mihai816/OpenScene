@@ -89,11 +89,14 @@ describe('Claude as the model that looks at footage', () => {
     expect(invoke).toHaveBeenCalledOnce();
   });
 
-  it('gives up after two failures in a row and says why', async () => {
-    const invoke = vi.fn(async () => { throw new Error('Sign in to Claude Code from a terminal with claude auth login, then retry.'); });
+  it.each([
+    ['Sign in to Claude Code from a terminal with claude auth login, then retry.', /then retry\.$/],
+    ['Claude Code could not finish. Check the local CLI version and sign-in status.', /usage limit\.$/]
+  ])('gives up after two failures in a row and says why: %s', async (message, shown) => {
+    const invoke = vi.fn(async () => { throw new Error(message); });
     const search = find(claudeFootageModel('local-cli:claude-code', () => true, invoke) as FootageModel);
     await expect(search).rejects.toBeInstanceOf(VisualCueError);
-    await expect(search).rejects.toThrow(/claude auth login.*usage limit/);
+    await expect(search).rejects.toThrow(shown);
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
