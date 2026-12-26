@@ -48,6 +48,8 @@ export type ProgramMonitorPreview = {
   readonly meterLeft: number;
   readonly meterRight: number;
   readonly primaryVisualLayer: ProgramMonitorVisualLayer | null;
+  /** Pictures showing around a panel row, top layer first. Empty while the primary picture fills the frame. */
+  readonly otherVisualLayers: readonly ProgramMonitorVisualLayer[];
 };
 
 
@@ -56,7 +58,8 @@ const NO_PREVIEW: ProgramMonitorPreview = Object.freeze({
   blackOpacity: 0,
   meterLeft: 0,
   meterRight: 0,
-  primaryVisualLayer: null
+  primaryVisualLayer: null,
+  otherVisualLayers: []
 });
 
 function assertNever(value: never): never {
@@ -116,7 +119,9 @@ export function evaluateClipEffects(
     effects = effectsWithProperty(effects, property, keyframedPropertyValue(clip, property, playheadMs));
   }
   const fade = clipFadeFactor(clip, playheadMs);
-  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects, frameWidth, frameHeight);
+  // A panel row owns its placement, and the export skips camera moves for it too.
+  const { motionIn: _in, motionOut: _out, motionPreset: _preset, ...still } = effects;
+  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects.panel ? still : effects, frameWidth, frameHeight);
   const isNeutral =
     fade === 1 &&
     motion.scaleMultiplier === 1 &&
@@ -181,6 +186,7 @@ function audioPanGains(volume: number, mix: AudioTrackMix): Pick<ProgramMonitorA
 export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview {
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]));
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
+  const otherVisualLayers: ProgramMonitorVisualLayer[] = [];
   const audioLayers: ProgramMonitorAudioLayer[] = [];
 
   for (const track of input.timeline.tracks) {
@@ -203,17 +209,18 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
     const sourceTimeMs = sourceTimeForClip(activeClip, input.playheadMs);
 
     switch (track.kind) {
-      case 'video':
-        if (primaryVisualLayer === null) {
-          primaryVisualLayer = {
-            asset: activeAsset,
-            clip: activeClip,
-            effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs),
-            sourceTimeMs,
-            trackId: track.id
-          };
-        }
+      case 'video': {
+        const layer: ProgramMonitorVisualLayer = {
+          asset: activeAsset,
+          clip: activeClip,
+          effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs),
+          sourceTimeMs,
+          trackId: track.id
+        };
+        if (primaryVisualLayer === null) primaryVisualLayer = layer;
+        else if (primaryVisualLayer.clip.effects.panel) otherVisualLayers.push(layer);
         break;
+      }
       case 'audio': {
         const gains = audioPanGains(effects.volume, track.mix ?? DEFAULT_AUDIO_TRACK_MIX);
         audioLayers.push({
@@ -238,6 +245,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
     blackOpacity: dipToBlackOpacityAt(input.timeline, input.playheadMs),
     meterLeft: clamp(audioLayers.reduce((total, layer) => total + layer.leftGain, 0), 0, 1),
     meterRight: clamp(audioLayers.reduce((total, layer) => total + layer.rightGain, 0), 0, 1),
-    primaryVisualLayer
+    primaryVisualLayer,
+    otherVisualLayers
   };
 }

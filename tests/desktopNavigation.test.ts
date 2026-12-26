@@ -13,6 +13,10 @@ const tabsPath = '../src/renderer/src/EditVersionTabs';
 const { EditVersionTabs } = await import(tabsPath);
 const shellPath = '../src/renderer/src/AppShell';
 const { AppShell } = await import(shellPath);
+const i18nPath = '../src/renderer/src/i18n';
+const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
 
 it('keeps the natural chat draft mounted but hides chat and its toggle in detail modes', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

@@ -24,7 +24,7 @@ export function VisualEffectsInspector({ editor }: { readonly editor: TimelineEd
   const effects: Partial<ClipEffects> = selectedClip?.clip.effects ?? {};
   const selected = selectedVisualEffect(effects);
   return <section aria-label="Visual effects">
-    {selectedClip && (
+    {selectedClip && effects.panel === undefined && (
       <ClipMotionControls
         effects={effects}
         durationMs={clipDurationMs(selectedClip.clip)}

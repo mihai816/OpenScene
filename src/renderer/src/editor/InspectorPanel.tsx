@@ -1,4 +1,5 @@
 import { ClipFadeControls } from './ClipFadeControls';
+import { ClipPanelControls } from './ClipPanelControls';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
 import { TypographyInspector } from './TypographyInspector';
 import { VisualEffectsInspector } from './VisualEffectsInspector';
@@ -236,7 +237,9 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
             </PropertyRow>
           </PropertyGroup>
 
-          <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
+          <ClipPanelControls panel={effects.panel} onChange={panel => editor.updateSelectedClipEffects({ panel })} />
+
+          {effects.panel === undefined && <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
             <PropertyRow label="Position">
               <span className="property-axis-label" aria-hidden="true">X</span>
               <input
@@ -286,7 +289,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
               </span>
               <span className="property-value-chip">{effects.rotation}°</span>
             </PropertyRow>
-          </PropertyGroup>
+          </PropertyGroup>}
 
           <PropertyGroup title="Opacity" onReset={() => editor.updateSelectedClipEffects({ opacity: 1 })}>
             <PropertyRow label="Opacity">

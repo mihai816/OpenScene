@@ -2,7 +2,7 @@ import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
-import { effectCssFilter, effectCssTransform } from './clipEffectControls';
+import { effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle } from './clipEffectControls';
 import { buildTimelineView } from './editorTimelineView';
 import {
   programMonitorPreviewLoadState,
@@ -16,6 +16,7 @@ import {
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
+import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
@@ -104,7 +105,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
   const activeVideoStyle: CSSProperties | undefined = activeClipEffects === null ? undefined : {
     opacity: activeClipEffects.opacity,
-    transform: effectCssTransform(activeClipEffects),
+    ...(activeClipEffects.panel ? panelPictureStyle(activeClipEffects.panel) : { transform: effectCssTransform(activeClipEffects) }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
     filter: effectCssFilter(activeClipEffects)
@@ -309,6 +310,12 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
     }
   }
 
+  // Rows below the first are drawn first, so the top track stays on top as it does in the export.
+  const otherPictures = projectId === null || titleReferenceFrame === null ? [] : [...previewState?.otherVisualLayers ?? []].reverse();
+  if (activeClipEffects?.panel && titleReferenceFrame) {
+    preview = <div style={panelRowStyle(activeClipEffects.panel, titleReferenceFrame)}>{preview}</div>;
+  }
+
   return (
     <section className="program-monitor clip-controls" data-review-mode={reviewMode} aria-labelledby="program-monitor-title">
       <h2 id="program-monitor-title" className="visually-hidden">{t('Program Monitor')}</h2>
@@ -326,6 +333,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             aria-label="Selected asset and active clip preview"
             style={{ '--program-frame-ratio': titleReferenceFrame === null ? 16 / 9 : titleReferenceFrame.width / titleReferenceFrame.height } as CSSProperties}
           >
+            {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (
+              <ProgramMonitorPicture key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
+                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={previewMuted} />
+            ))}
             {preview}
             {blackOverlayStyle === undefined ? null : <div aria-hidden="true" style={blackOverlayStyle} />}
             {/*

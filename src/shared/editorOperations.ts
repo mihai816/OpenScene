@@ -188,8 +188,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (track.kind !== 'video') badField('Only a picture clip can fill a panel row.', 'clipId', 'clip on a video track');
             if (op.remove !== undefined) {
               if (op.remove !== true || Object.keys(op).length !== 3) badField('Send remove: true on its own to take the clip out of its row.', 'remove', 'true');
-              const { panel: _panel, ...effects } = clip.effects;
-              changed = { ...next, tracks: next.tracks.map(item => item.id === track.id ? { ...item, clips: item.clips.map(value => value.id === clip.id ? { ...value, effects } : value) } : item) as TimelineDocument['tracks'] }; break;
+              changed = updateClipEffects(next, { clipId: clip.id, effects: { panel: undefined } }); break;
             }
             const panel = parseClipPanel({ ...clip.effects.panel, ...Object.fromEntries(['row', 'rows', 'focusX', 'focusY', 'zoom'].filter(key => op[key] !== undefined).map(key => [key, op[key]])) });
             if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');

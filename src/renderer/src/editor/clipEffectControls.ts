@@ -1,6 +1,8 @@
 import { CLIP_EFFECT_RANGES } from '../../../shared/timelineTypes';
 import { clipColour, isGraded } from '../../../shared/clipColour';
 import type { ClipEffects } from '../../../shared/timelineTypes';
+import { clipPanelRect, type ClipPanel } from '../../../shared/clipPanel';
+import type { CSSProperties } from 'react';
 
 const PERCENT_SCALE = 100;
 
@@ -32,6 +34,27 @@ export function effectDbToVolume(db: number): ClipEffects['volume'] {
 
 export function effectCssTransform(effects: ClipEffects): string {
   return `translate(${effects.positionX}px, ${effects.positionY}px) scale(${effects.scale}) rotate(${effects.rotation}deg)`;
+}
+
+/** The row's place in the frame. Percentages of the export frame, so the pane can be any size. */
+export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number; readonly height: number }): CSSProperties {
+  const row = clipPanelRect(panel, frame);
+  return { position: 'absolute', left: 0, width: '100%', top: `${row.y / frame.height * 100}%`, height: `${row.height / frame.height * 100}%`, overflow: 'hidden' };
+}
+
+/**
+ * The picture inside its row, cropped the way the export crops it.
+ *
+ * The box is the row enlarged by `zoom`; `cover` fills that box. Offsetting both
+ * by the same focus gives (picture - row) * focus, which is FFmpeg's crop offset.
+ */
+export function panelPictureStyle(panel: ClipPanel): CSSProperties {
+  const focusX = `${panel.focusX * 100}%`, focusY = `${panel.focusY * 100}%`;
+  return {
+    position: 'absolute', width: `${panel.zoom * 100}%`, height: `${panel.zoom * 100}%`, maxWidth: 'none', maxHeight: 'none',
+    left: `${(1 - panel.zoom) * panel.focusX * 100}%`, top: `${(1 - panel.zoom) * panel.focusY * 100}%`,
+    objectFit: 'cover', objectPosition: `${focusX} ${focusY}`
+  };
 }
 
 /**
