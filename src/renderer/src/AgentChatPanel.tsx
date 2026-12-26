@@ -70,6 +70,11 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const {
     approvalMode,
     setApprovalMode,
+    interactionMode,
+    setInteractionMode,
+    editDraft,
+    hasUnsavedTimeline,
+    applyEditDraft,
     activity,
     modelReady,
     localChatRuntime,
@@ -145,7 +150,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     group: t('Project files'),
     label: asset.displayName,
     description: t({ video: 'Video', audio: 'Audio', image: 'Image' }[asset.kind]),
-    prompt: projectAssetReference(asset) + ' ',
+    prompt: projectAssetReference(asset, t) + ' ',
     file: true
   })) : [];
   const query = slashMatch?.query.toLocaleLowerCase() ?? '';
@@ -251,6 +256,15 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               })}
             </AgentChatShortsReviewContext.Provider>
 
+            {editDraft && activeProject?.projectId === editDraft.projectId && !queueing && (
+              <section className="agent-chat-approval" aria-label={t('Edit proposal')}>
+                {hasUnsavedTimeline && <p>{t('This proposal uses the last saved timeline. Discard unsaved changes to apply it, or save and request a new proposal.')}</p>}
+                <Button type="button" size="sm" disabled={hasUnsavedTimeline} onClick={() => { void applyEditDraft(t('Apply proposal')); }}>
+                  {t('Apply proposal')}
+                </Button>
+              </section>
+            )}
+
             {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
               const approvalGroupLabel =
                 pendingApproval.approvalGroup === 'transcription'
@@ -326,7 +340,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               );
             })()}
 
-            {error && <div className="agent-chat-error" role="alert"><p>{error}</p></div>}
+            {error && <div className="agent-chat-error" role="alert"><p>{t(error)}</p></div>}
             <div ref={listEndRef} />
           </div>
         </div>
@@ -445,6 +459,11 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               emptyLabel={t(isMention ? (projectAssets.length === 0 ? 'No files in this project.' : 'No matching project files.') : 'No matching commands.')}
               onActive={setActiveIndex} onChoose={chooseSlashItem} />}
             <div className="agent-chat-prompt-card__toolbar">
+              <Button type="button" variant={interactionMode === 'proposal-only' ? 'default' : 'ghost'} size="sm"
+                aria-pressed={interactionMode === 'proposal-only'}
+                onClick={() => setInteractionMode(interactionMode === 'proposal-only' ? 'project-tools' : 'proposal-only')}>
+                {t('Proposal only')}
+              </Button>
               {!localChatRuntime && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger"

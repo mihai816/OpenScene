@@ -4,7 +4,10 @@ import { SidebarIcon } from './SidebarIcon';
 import { AgentChatSessionPicker } from './AgentChatSessionPicker';
 import type { VideoChatTab, VideoChatTreeNode } from './agentChatSessions';
 import type { ProjectEditVersion } from '../../shared/timelineTypes';
-import { Button, Input, Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui';
+import {
+  Button, Input, Dialog, DialogContent, DialogTitle, DialogDescription,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger
+} from '../components/ui';
 
 type Project = { readonly id: string; readonly name: string; readonly storage?: string; readonly editVersion?: ProjectEditVersion };
 type Props = {
@@ -62,9 +65,11 @@ export function ProjectSidebar(props: Props): ReactElement {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const restoreFocus = useRef<HTMLElement | null>(null);
+  const menuTriggers = useRef(new Map<string, HTMLElement>());
+  const menuOpensDialog = useRef(false);
   const busy = props.busy || pending;
   const openAction = (next: Action, trigger?: HTMLElement): void => {
-    restoreFocus.current = trigger?.closest('details')?.querySelector('summary') ?? trigger ?? null;
+    restoreFocus.current = trigger ?? null;
     setError(''); setName(next.kind === 'rename' ? next.project.name : t('새 프로젝트')); setAction(next);
   };
   const submit = async (): Promise<void> => {
@@ -78,23 +83,40 @@ export function ProjectSidebar(props: Props): ReactElement {
     } catch { setError('프로젝트 작업을 완료하지 못했습니다. 다시 시도하세요.'); }
     finally { setPending(false); }
   };
-  const renderProjectMenu = (project: Project, videoOnly = false): ReactElement => <details className="desktop-project-row__menu"><summary aria-label={t('{project} 프로젝트 메뉴', { project: project.name })} title={t('프로젝트 메뉴')}>⋯</summary><div>
-            {props.onOpenVideo && ([
-              ['timeline', 'Open in editor'], ['canvas', 'Open in nodes'], ['shorts', 'Open video chat']
-            ] as const).map(([view, label]) => <button key={view} type="button" disabled={busy || props.editTabPending} onClick={event => {
-              event.currentTarget.closest('details')!.open = false;
-              props.onOpenVideo?.(project.id, view);
-            }}>{t(label)}</button>)}
-            {props.onExportVideo && <button type="button" disabled={busy || props.editTabPending} onClick={event => {
-              event.currentTarget.closest('details')!.open = false;
-              props.onExportVideo?.(project.id);
-            }}>{t('Export video')}</button>}
-            {!videoOnly && <>
-            <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; openAction({ kind: 'rename', project }, event.currentTarget); }}>{t("이름 변경")}</button>
-            <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; props.onCloseProject(project.id); }}>{t("닫기")}</button>
-            <button type="button" disabled={busy} onClick={event => { event.currentTarget.closest('details')!.open = false; openAction({ kind: 'delete', project }, event.currentTarget); }}>{t("삭제")}</button>
-          </>}
-          </div></details>;
+  const renderProjectMenu = (project: Project, videoOnly = false): ReactElement => {
+    const openDialog = (kind: 'rename' | 'delete'): void => {
+      menuOpensDialog.current = true;
+      openAction({ kind, project }, menuTriggers.current.get(`${project.id}:${videoOnly}`));
+    };
+    return <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="desktop-icon-button desktop-project-row__menu"
+          ref={element => {
+            const key = `${project.id}:${videoOnly}`;
+            if (element) menuTriggers.current.set(key, element); else menuTriggers.current.delete(key);
+          }}
+          aria-label={t(videoOnly ? '{project} 영상 메뉴' : '{project} 프로젝트 메뉴', { project: project.name })} title={t(videoOnly ? '영상 메뉴' : '프로젝트 메뉴')}>⋯</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" onCloseAutoFocus={event => {
+        // A dialog opened from an item takes focus; do not pull it back to the trigger.
+        if (menuOpensDialog.current) event.preventDefault();
+        menuOpensDialog.current = false;
+      }}>
+        {props.onOpenVideo && ([
+          ['timeline', 'Open in editor'], ['canvas', 'Open in nodes'], ['shorts', 'Open video chat']
+        ] as const).map(([view, label]) => <DropdownMenuItem key={view} disabled={busy || props.editTabPending === true}
+          onSelect={() => props.onOpenVideo?.(project.id, view)}>{t(label)}</DropdownMenuItem>)}
+        {props.onExportVideo && <DropdownMenuItem disabled={busy || props.editTabPending === true}
+          onSelect={() => props.onExportVideo?.(project.id)}>{t('Export video')}</DropdownMenuItem>}
+        {!videoOnly && <>
+          {(props.onOpenVideo || props.onExportVideo) && <DropdownMenuSeparator />}
+          <DropdownMenuItem disabled={busy} onSelect={() => openDialog('rename')}>{t('이름 변경')}</DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onSelect={() => props.onCloseProject(project.id)}>{t('닫기')}</DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => openDialog('delete')}>{t('삭제')}</DropdownMenuItem>
+        </>}
+      </DropdownMenuContent>
+    </DropdownMenu>;
+  };
   const external = action?.kind === 'delete' && action.project.storage === 'external';
   return <section className="desktop-projects" aria-label={t("프로젝트 목록")}>
     <div className="desktop-projects__heading"><span>{t("프로젝트")}</span><div className="desktop-projects__actions">
@@ -120,7 +142,7 @@ export function ProjectSidebar(props: Props): ReactElement {
     <Dialog open={action !== null} onOpenChange={open => { if (!open && !pending) setAction(null); }}>
       <DialogContent closeLabel={t("프로젝트 작업 닫기")} onCloseAutoFocus={event => { event.preventDefault(); restoreFocus.current?.focus(); }}>
         <DialogTitle>{action?.kind === 'delete' ? t("프로젝트 삭제") : action?.kind === 'rename' ? t("프로젝트 이름 변경") : t("새 프로젝트")}</DialogTitle>
-        <DialogDescription>{action?.kind === 'delete' ? external ? '목록에서 제거합니다. 폴더와 파일은 보존됩니다.' : '앱 저장소의 프로젝트와 복사된 자산을 삭제합니다. 되돌릴 수 없습니다. 외부 원본 파일은 보존됩니다.' : t("프로젝트 이름을 입력하세요.")}</DialogDescription>
+        <DialogDescription>{action?.kind === 'delete' ? external ? t('목록에서 제거합니다. 폴더와 파일은 보존됩니다.') : t('앱 저장소의 프로젝트와 복사된 자산을 삭제합니다. 되돌릴 수 없습니다. 외부 원본 파일은 보존됩니다.') : t("프로젝트 이름을 입력하세요.")}</DialogDescription>
         <form className="desktop-projects__form" onSubmit={event => { event.preventDefault(); void submit(); }}>
           {action?.kind !== 'delete' && <label>{t("이름")}<Input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={busy} /></label>}
           {action?.kind === 'delete' && <strong>{action.project.name}</strong>}

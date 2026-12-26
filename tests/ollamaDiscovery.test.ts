@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { discoverOllama, discoveredOllamaModel } from '../src/main/ollamaDiscovery';
+import { discoverOllama, discoveredOllamaModel, isLocalOllamaEditModel } from '../src/main/ollamaDiscovery';
 
 it('returns only declared model capabilities and no server modelfile/path fields', async () => {
   const fetcher = vi.fn(async (url: string | URL | Request, _options?: RequestInit) => new Response(JSON.stringify(String(url).endsWith('/api/tags') ? { models: [{ name: 'team/qwen:tag', details: { quantization_level: 'Q4' } }] } : { capabilities: ['completion', 'tools', 'vision'], model_info: { 'qwen.context_length': 32768 }, modelfile: 'FROM /private/model', secret: 'fixture' })));
@@ -28,4 +28,23 @@ it('rejects a late snapshot after a failed refresh and reconnect', async () => {
   release(new Response(JSON.stringify({ models: [{ name: 'stale:latest' }] })));
   await late;
   expect(discoveredOllamaModel('local_ollama/stale:latest', baseUrl)).toBeUndefined();
+});
+
+it('allows recovery only for listed loopback models without known cloud aliases or remote metadata', async () => {
+  const baseUrl = 'http://127.0.0.1:11438';
+  const allows = (name: string) => isLocalOllamaEditModel(`local_ollama/${name}`, baseUrl, undefined);
+  expect(allows('fixture')).toBe(false);
+  const result = await discoverOllama({ baseUrl }, async (url, options) => {
+    if (String(url).endsWith('/api/tags')) return Response.json({ models: [
+      { name: 'fixture:latest' }, { name: 'fixture:cloud' }, { name: 'tag-remote:latest', remote_host: 'https://remote.example' },
+      { name: 'show-remote:latest' }
+    ] });
+    const show = JSON.parse(String(options?.body));
+    return Response.json({ capabilities: ['tools'], ...(show.model === 'show-remote:latest' ? { remote_model: 'remote-model' } : {}) });
+  });
+  expect(result.ok).toBe(true);
+  expect(JSON.stringify(result)).not.toContain('remote.example');
+  expect(allows('fixture')).toBe(true);
+  for (const name of ['fixture:cloud', 'tag-remote', 'show-remote', 'unlisted']) expect(allows(name)).toBe(false);
+  expect(isLocalOllamaEditModel('local_ollama/fixture', baseUrl, 'chatgpt')).toBe(false);
 });

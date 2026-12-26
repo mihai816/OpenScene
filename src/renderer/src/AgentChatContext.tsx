@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import type { AgentChatApprovalMode, AgentChatToolActivity } from '../../shared/agentChat';
+import type { AgentChatApprovalMode, AgentChatEditDraft, AgentChatToolActivity } from '../../shared/agentChat';
 import type { AgentChatContextUsage, AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStatus, AgentToolApprovalDecision, AgentToolCallProposal, AgentChatInteractionMode } from '../../shared/agentChat';
-import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
+import { LOCAL_CHAT_MODEL_IDS, prepareProjectForAgentApproval, prepareProjectForAgentSend, resolveAgentChatInteractionMode, type LocalChatModel, type LocalChatRuntime } from '../../shared/agentChat';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AiDomainModelConfig } from '../../shared/aiDomainModels';
 import { isProviderConnected } from '../../shared/llmProviders';
@@ -26,13 +26,18 @@ function createConversationId(): string {
   return `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-type QueuedMessage = { readonly id: string; readonly text: string };
+type QueuedMessage = { readonly id: string; readonly text: string; readonly mode: AgentChatInteractionMode };
+type TurnScope = { readonly projectId: string | null; readonly conversationId: string; readonly mode: AgentChatInteractionMode };
 
 interface AgentChatController {
   readonly approvalMode: AgentChatApprovalMode;
   readonly activity: AgentChatToolActivity | null;
   readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
   readonly interactionMode: AgentChatInteractionMode;
+  readonly setInteractionMode: (mode: AgentChatInteractionMode) => void;
+  readonly editDraft: AgentChatEditDraft | null;
+  readonly hasUnsavedTimeline: boolean;
+  readonly applyEditDraft: (label: string) => Promise<void>;
   readonly selectedModel: AiDomainModelConfig;
   readonly isLocalModel: boolean;
   readonly hasConnectedProvider: boolean;
@@ -116,11 +121,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
   const [messages, setMessages] = useState<readonly AgentChatDisplayMessage[]>([]);
   const [pendingApproval, setPendingApprovalState] = useState<AgentToolCallProposal | null>(null);
+  const [editDraft, setEditDraft] = useState<AgentChatEditDraft | null>(null);
   const activeChatProjectIdRef = useRef<string | null>(null);
   activeChatProjectIdRef.current = projectId;
-  const approvalScopeRef = useRef<{ projectId: string | null; conversationId: string } | null>(null);
-  const setPendingApproval = (proposal: AgentToolCallProposal | null, scope = {
-    projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current
+  const approvalScopeRef = useRef<TurnScope | null>(null);
+  const setPendingApproval = (proposal: AgentToolCallProposal | null, scope: TurnScope = {
+    projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current, mode: 'project-tools'
   }): void => {
     approvalScopeRef.current = proposal === null ? null : scope;
     setPendingApprovalState(proposal);
@@ -192,11 +198,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     contextUsage: AgentChatContextUsage | undefined;
   }>());
 
-  const activateSession = (conversationId: string, transcript: readonly AgentChatDisplayMessage[] | null, draft = ''): void => {
+  const activateSession = (conversationId: string, transcript: readonly AgentChatDisplayMessage[] | null, draft = '', preserveInteractionMode = false): void => {
     conversationIdRef.current = conversationId;
     setActiveConversationId(conversationId);
     restoredSeedRef.current = transcript;
-    setInteractionMode('project-tools');
+    if (!preserveInteractionMode) setInteractionMode('project-tools');
+    setEditDraft(null);
     setMessages(transcript ?? []);
     setPendingApproval(null);
     setStatus('idle');
@@ -269,7 +276,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setError(response.ok ? 'That conversation is no longer in this project.' : response.error.message);
         return;
       }
-      activateSession(conversationId, response.value.messages, preserveDraft ? input : '');
+      // Automatic hydration belongs to the current composer, including a mode selected during the lookup.
+      activateSession(conversationId, response.value.messages, preserveDraft ? input : '', preserveDraft);
     } catch (cause) {
       if (activeSessionKeyRef.current === sessionKey && conversationIdRef.current === previousConversationId) {
         setStatus('error');
@@ -299,11 +307,11 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       }
     });
 
-  const sendTurn = async (text: string, clearDraft: boolean): Promise<void> => {
-    if (turnInFlight.current || cancelInFlightRef.current || pendingApproval || !modelReady || renderedSessionKey !== sessionKey) return;
+  const sendTurn = async (text: string, clearDraft: boolean, mode: AgentChatInteractionMode, applyEditDraftId?: string): Promise<void> => {
+    if (turnInFlight.current || cancelInFlightRef.current || pendingApproval || (!modelReady && !applyEditDraftId) || renderedSessionKey !== sessionKey) return;
     turnInFlight.current = true;
     const revision = ++turnRevision.current;
-    const requestScope = { projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current };
+    const requestScope = { projectId: activeChatProjectIdRef.current, conversationId: conversationIdRef.current, mode };
     const isCurrent = () => revision === turnRevision.current &&
       activeChatProjectIdRef.current === requestScope.projectId && conversationIdRef.current === requestScope.conversationId;
 
@@ -321,11 +329,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
 
 
     setStatus('thinking');
+    setEditDraft(null);
     if (clearDraft) setInput('');
 
     let unsubscribe: (() => void) | undefined;
     try {
-      if (activeProject !== null && !await prepareProjectForAgentSend(interactionMode, prepareProject)) {
+      if (!applyEditDraftId && activeProject !== null && !await prepareProjectForAgentSend(mode, prepareProject)) {
         throw new Error('Save the open timeline before asking the agent to edit it.');
       }
       if (!isCurrent()) return;
@@ -335,7 +344,8 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         text,
         approvalMode,
         modelId: localModelId ?? selectedModel.id,
-        interactionMode,
+        interactionMode: mode,
+        ...(applyEditDraftId === undefined ? {} : { applyEditDraftId }),
         hasUnsavedTimeline,
         ollamaBaseUrl: providerConfig.ollamaBaseUrl,
         activeProject: activeProject ?? undefined,
@@ -358,6 +368,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
         setContextUsage(response.value.contextUsage);
         setHistoryRevision((revision) => revision + 1);
         setPendingApproval(response.value.pendingApproval, requestScope);
+        setEditDraft(response.value.editDraft ?? null);
         setStatus(response.value.status);
         setError(response.value.error);
 
@@ -399,7 +410,14 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     let unsubscribe: (() => void) | undefined;
     try {
       assertApprovalScope();
-      if (activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, interactionMode)) {
+      if (proposal.editCorrection && decision !== 'deny' && hasUnsavedTimeline) {
+        await cancelConversation();
+        if (conversationIdRef.current === scope!.conversationId && activeChatProjectIdRef.current === scope!.projectId) {
+          setError('Save or discard your timeline changes manually, then request a fresh edit.');
+        }
+        return;
+      }
+      if (!proposal.editCorrection && activeProject !== null && !await prepareProjectForAgentApproval(proposal.toolName, decision, prepareProject, scope?.mode)) {
         throw new Error('Save the open timeline before approving the agent edit.');
       }
       if (revision !== turnRevision.current) return;
@@ -444,6 +462,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     if (cancelInFlightRef.current !== null) return cancelInFlightRef.current;
     const conversationId = conversationIdRef.current;
     ++turnRevision.current;
+    setEditDraft(null);
     setIsCancelling(true);
     const promise = Promise.resolve().then(async () => {
       try {
@@ -489,9 +508,10 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
   const enqueue = (text: string, first = false): boolean => {
     if (!text.trim() || !modelReady || renderedSessionKey !== sessionKey) return false;
-    const entry = { id: createConversationId(), text };
+    const entry = { id: createConversationId(), text, mode: resolveAgentChatInteractionMode(interactionMode, text) };
     updateQueue(conversationIdRef.current, queue => first ? [entry, ...queue] : [...queue, entry]);
     setInput('');
+    setInteractionMode('project-tools');
     return true;
   };
   const sendMessage = async (text: string): Promise<void> => {
@@ -501,7 +521,15 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       return;
     }
     pausedQueues.current.delete(conversationIdRef.current);
-    await sendTurn(text, true);
+    const mode = resolveAgentChatInteractionMode(interactionMode, text);
+    setInteractionMode('project-tools');
+    await sendTurn(text, true, mode);
+  };
+
+  const applyEditDraft = async (label: string): Promise<void> => {
+    if (!editDraft || activeProject?.projectId !== editDraft.projectId || hasUnsavedTimeline ||
+        queuedMessages.length > 0 || !label.trim()) return;
+    await sendTurn(label, false, 'project-tools', editDraft.id);
   };
   const unblockQueue = (): void => {
     pausedQueues.current.delete(conversationIdRef.current);
@@ -525,7 +553,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     if (!next || isBusy || turnInFlight.current || isCancelling || pendingApproval || status === 'error' ||
       !modelReady || renderedSessionKey !== sessionKey || pausedQueues.current.has(conversationId)) return;
     updateQueue(conversationId, queue => queue.filter(item => item.id !== next.id));
-    void sendTurn(next.text, false);
+    void sendTurn(next.text, false, next.mode);
   }, [queues, activeConversationId, isBusy, isCancelling, pendingApproval, status, modelReady, renderedSessionKey, sessionKey]);
 
   const compactConversation = async (): Promise<void> => {
@@ -580,6 +608,7 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       pausedQueues.current.delete(conversationId);
       setMessages([]);
       setPendingApproval(null);
+      setEditDraft(null);
       setStatus('idle');
       setError(undefined);
 
@@ -599,6 +628,10 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     activity,
     setApprovalMode: mode => setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null),
     interactionMode,
+    setInteractionMode,
+    editDraft,
+    hasUnsavedTimeline,
+    applyEditDraft,
     selectedModel,
     hasConnectedProvider,
     isLocalModel,

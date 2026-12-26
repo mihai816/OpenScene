@@ -17,6 +17,7 @@ import {
 } from './googleFlowVideo';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
+import type { AgentChatInteractionMode } from '../shared/agentChat';
 
 /**
  * The tools that read and change nothing.
@@ -54,6 +55,17 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   GOOGLE_FLOW_STATUS_TOOL,
   'getSpeechGenerationOptions'
 ]);
+
+export function toolsForAgentInteractionMode<T extends { readonly name: string }>(
+  tools: readonly T[], mode: AgentChatInteractionMode
+): readonly T[] {
+  return mode === 'proposal-only' ? tools.filter(tool => isAgentProposalTool(tool.name)) : tools;
+}
+
+export function isAgentProposalTool(name: string): boolean {
+  // These read-only tools query external provider account data.
+  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions';
+}
 
 /**
  * Everything the agent can call that is not on that list.
@@ -115,7 +127,12 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   });
   const createEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
-    return JSON.stringify(await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
+    const revision = config?.configurable?.projectEditExpectedRevision;
+    const rejected = config?.configurable?.onProjectEditPreWriteRejection;
+    const result = await instance.createProjectEdit(args, config?.signal, percent => report?.({ stage: 'copying-media', percent }),
+      typeof revision === 'string' ? revision : undefined);
+    if (!result.success && result.validation?.phase === 'pre-write' && typeof rejected === 'function') rejected();
+    return JSON.stringify(result);
   }, { name: 'createProjectEdit',
     description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });

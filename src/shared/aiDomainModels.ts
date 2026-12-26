@@ -5,6 +5,7 @@ import {
   AGENT_ROUTER_PROVIDER_ID
 } from './agentRouter';
 import { LLM_CATALOG } from './llmCatalog.generated';
+import { isOpenAiCodexModelKey } from './openAiAuth';
 
 export type AiDomain = 'edit-agent';
 export type AiRuntime = 'desktop' | 'mobile';
@@ -23,6 +24,7 @@ export const AI_DOMAIN_PROVIDERS: readonly AiDomainProvider[] = [
 export type AiDomainModelConfig = {
   readonly id: string;
   readonly openAiAuthMode?: 'chatgpt';
+  readonly connection?: AiDomainModelConnection;
   readonly providerId: string;
   readonly label: string;
   readonly providerLabel: string;
@@ -42,6 +44,47 @@ export type AiDomainModelConfig = {
   /** Effort levels this model accepts (its "variants"). */
   readonly efforts?: readonly string[];
 };
+
+export type AiDomainModelConnection = {
+  readonly id: string;
+  readonly route: 'api-key' | 'codex-device' | 'ollama';
+  readonly allowsLegacySelection: boolean;
+};
+
+/** The picker and preferences use this key. Provider requests still use the model ID. */
+export function aiDomainModelSelectionKey(model: AiDomainModelConfig): string {
+  const connection = model.connection;
+  return connection === undefined
+    ? model.id
+    : JSON.stringify([model.providerId, connection.route, connection.id, model.id]);
+}
+
+export function resolveAiDomainModelPreference(
+  models: readonly AiDomainModelConfig[],
+  preference: string
+): AiDomainModelConfig | undefined {
+  if (!preference) return undefined;
+  if (preference.startsWith('[')) {
+    return models.find(model => model.available && aiDomainModelSelectionKey(model) === preference);
+  }
+
+  const hasCodexHint = preference.startsWith('openai-codex/');
+  const nativeOllamaId = ollamaNativeModelId(preference);
+  const modelId = hasCodexHint
+    ? `openai/${preference.slice('openai-codex/'.length)}`
+    : nativeOllamaId === null ? preference : `local_ollama/${nativeOllamaId}`;
+  const candidates = models.filter(model => model.available && model.id === modelId
+    && (!hasCodexHint || model.connection?.route === 'codex-device'));
+  if (candidates.length !== 1) return undefined;
+  const candidate = candidates[0];
+  if (candidate?.connection?.allowsLegacySelection !== true) return undefined;
+  const mayUseCodex = candidate.providerId === 'openai'
+    && (isOpenAiCodexModelKey(modelId) || getDomainModel('edit-agent', modelId) === undefined);
+  if (!hasCodexHint && (candidate.connection.route === 'codex-device' || mayUseCodex)) {
+    return undefined;
+  }
+  return candidate;
+}
 
 export type AiDomainModelPreferences = Record<AiDomain, string>;
 

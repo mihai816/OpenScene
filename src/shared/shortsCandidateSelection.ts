@@ -30,6 +30,24 @@ function integer(value: unknown): value is number { return typeof value === 'num
 function aborted(): Error { const error = new Error('Shorts selection cancelled.'); error.name = 'AbortError'; return error; }
 function checkAbort(signal: AbortSignal): void { if (signal.aborted) throw aborted(); }
 
+/** A compact planning hint for the validated transcript snapshot passed to the selector. */
+export function exactTranscriptWindows(input: ShortsSelectionInput): readonly {
+  firstEvidenceId: string; lastEvidenceId: string;
+}[] | undefined {
+  const duration = input.minDurationMs;
+  if (!integer(duration) || duration === 0 || duration !== input.maxDurationMs || input.sceneClues.length > 0) return undefined;
+  const byEnd = new Map(input.transcript.map(cue => [cue.endMs, cue]));
+  const windows: { firstEvidenceId: string; lastEvidenceId: string }[] = [];
+  for (const first of input.transcript) {
+    const last = byEnd.get(first.startMs + duration);
+    if (!last || last.startMs < first.startMs) continue;
+    windows.push({ firstEvidenceId: first.id, lastEvidenceId: last.id });
+    // Omit the hint when the full set would be too large. Normal selection still sees all evidence.
+    if (windows.length > 32) return undefined;
+  }
+  return windows;
+}
+
 export async function selectShortsCandidates(
   input: ShortsSelectionInput, provider: ShortsSelectionProvider, signal: AbortSignal
 ): Promise<ShortsSelectionResult> {

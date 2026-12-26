@@ -7,6 +7,7 @@ import { CHATGPT_CODEX_ENDPOINT_METADATA, chatGptCodexClientHeaders } from './ch
 export const CODEX_MODEL_CATALOG_CLIENT_VERSION = '0.173.0';
 
 const discovered = new Map<string, readonly AiDomainModelConfig[]>();
+const activeDiscoveries = new Map<string, symbol>();
 
 export function discoveredCodexModel(id: string): boolean {
   return discovered.get('chatgpt')?.some(model => model.id === id) === true;
@@ -40,6 +41,8 @@ export async function discoverProviderModels(
   codex?: { accessToken: string; accountId: string }
 ): Promise<readonly AiDomainModelConfig[]> {
   const source = codex ? 'chatgpt' : provider.id;
+  const discovery = Symbol(source);
+  activeDiscoveries.set(source, discovery);
   const gemini = provider.adapter === 'gemini';
   const anthropic = provider.adapter === 'anthropic';
   const baseUrl = codex ? CHATGPT_CODEX_ENDPOINT_METADATA.baseUrl
@@ -97,6 +100,6 @@ export async function discoverProviderModels(
   const result = [...models.values()];
   if (codex) result.sort((left, right) =>
     (priorities.get(left.id) ?? Infinity) - (priorities.get(right.id) ?? Infinity));
-  discovered.set(source, result);
+  if (activeDiscoveries.get(source) === discovery) discovered.set(source, result);
   return result;
 }

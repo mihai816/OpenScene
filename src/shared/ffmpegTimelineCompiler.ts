@@ -435,8 +435,8 @@ export function escapeDrawtext(text: string): string {
   return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
-/** Up to but not including the end, so back-to-back captions never share a frame. */
-function titleWindow(title: TimelineTitle): string {
+function titleEnableExpression(title: TimelineTitle): string {
+  // Match the editor's half-open title interval, including at a shared boundary.
   return `gte(t,${seconds(title.timelineStartMs)})*lt(t,${seconds(title.timelineEndMs)})`;
 }
 
@@ -474,7 +474,7 @@ function titleFilter(
     `boxborderw=${Math.round(style.paddingPx)}`,
     `x=${x}`,
     `y=${y}`,
-    `enable='${titleWindow(title)}'[${outputLabel}]`
+    `enable='${titleEnableExpression(title)}'[${outputLabel}]`
   ].join(':');
 }
 
@@ -731,7 +731,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
         const width = Math.ceil(layout.blockWidthPx + 2 * style.paddingPx);
         const height = Math.ceil(layout.lines.length * layout.lineHeightPx + 2 * style.paddingPx);
         const background = `${next}-box`;
-        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='${titleWindow(title)}'[${background}]`);
+        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='${titleEnableExpression(title)}'[${background}]`);
         lineInput = background;
       }
       if (moving) {

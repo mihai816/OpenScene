@@ -15,6 +15,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
+- [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.
 
 - [Desktop-first scope](desktop-focus.md): mobile suspension and restoration boundary.
