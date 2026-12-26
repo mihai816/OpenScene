@@ -18,7 +18,7 @@ export function ClipPanelControls({ panel, onChange }: {
   return (
     <PropertyGroup title="Panel" {...(panel ? { onReset: () => onChange({ ...panel, focusX: 0.5, focusY: 0.5, zoom: 1 }) } : {})}>
       <PropertyRow label="Layout">
-        <select className="property-number-input" aria-label="Panel layout" value={panel?.rows ?? 0}
+        <select className="os-ui-input" aria-label="Panel layout" value={panel?.rows ?? 0}
           onChange={event => {
             const rows = Number(event.currentTarget.value);
             onChange(rows === 0 ? undefined : { ...start, rows, row: Math.min(start.row, rows) });
@@ -29,7 +29,7 @@ export function ClipPanelControls({ panel, onChange }: {
       </PropertyRow>
       {panel && <>
         <PropertyRow label="Row">
-          <select className="property-number-input" aria-label="Panel row" value={panel.row} onChange={event => onChange({ ...panel, row: Number(event.currentTarget.value) })}>
+          <select className="os-ui-input" aria-label="Panel row" value={panel.row} onChange={event => onChange({ ...panel, row: Number(event.currentTarget.value) })}>
             {Array.from({ length: panel.rows }, (_, index) => index + 1).map(row => (
               <option key={row} value={row}>{row === 1 ? 'Top' : row === panel.rows ? 'Bottom' : panel.rows === 3 ? 'Middle' : `Row ${row}`}</option>
             ))}
