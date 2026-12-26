@@ -1,3 +1,4 @@
+import { repairProjectId } from '../shared/projectEditBatch';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -74,7 +75,8 @@ export class ReelService {
       signal.throwIfAborted();
       const project = await this.deps.projects.open(input.projectId);
       if (!project) throw new ReelError('Open the project first.');
-      const videos = project.assets.filter(asset => asset.kind === 'video' && (!input.videoIds?.length || input.videoIds.includes(asset.id))).slice(0, 4);
+      const all = project.assets.filter(asset => asset.kind === 'video'), wanted = this.videoIds(all, input.videoIds);
+      const videos = all.filter(asset => !wanted || wanted.includes(asset.id)).slice(0, 4);
       if (videos.length === 0) throw new ReelError('Choose an imported video from this project.');
       const listed = [];
       onProgress?.('analyzing-footage', 0);
@@ -167,19 +169,35 @@ export class ReelService {
     return project.assets.find(asset => asset.id === assetId)?.displayName ?? 'the video';
   }
 
+  /**
+   * Small models name videos by file name or position, or guess IDs without looking them up. Each is matched only when it can mean one video.
+   * If every ID is a guess and there are as many as videos, the user meant the project's videos. The plan names the files before anything is saved.
+   */
+  private videoIds(videos: readonly { readonly id: string; readonly displayName: string }[], given: readonly string[] | undefined): readonly string[] | undefined {
+    if (!given?.length) return undefined;
+    const plain = (name: string) => name.trim().toLowerCase().replace(/\.[a-z0-9]{2,4}$/u, '');
+    const only = (matches: readonly { readonly id: string }[]) => matches.length === 1 ? matches[0]!.id : undefined;
+    const found = given.map(id => videos.find(video => video.id === id)?.id
+      ?? only(videos.filter(video => repairProjectId(id, video.id)))
+      ?? only(videos.filter(video => plain(video.displayName) === plain(id)))
+      ?? videos[Number(/^(?:video|asset|clip)?[-_ ]?([1-9])$/iu.exec(id.trim())?.[1] ?? 0) - 1]?.id);
+    if (found.every(id => id !== undefined)) return found as string[];
+    if (found.every(id => id === undefined) && given.length === videos.length) return undefined;
+    throw new ReelError(`videoIds must be imported video IDs from this project: ${videos.map(video => `${video.id} (${video.displayName})`).join(', ')}.`);
+  }
+
   /** Turn the request into rows with exact lengths before any analysis starts. */
   private target(project: LocalProjectSnapshot, input: PlanReelInput) {
     const zoom = input.zoom ?? 1;
     if (!Number.isFinite(zoom) || zoom < CLIP_PANEL_RANGES.zoom.min || zoom > CLIP_PANEL_RANGES.zoom.max) throw new ReelError(`Use a zoom from ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`);
     const videos = project.assets.filter(asset => asset.kind === 'video');
     if (videos.length === 0) throw new ReelError('Import at least one video first.');
-    const unknown = input.videoIds?.find(id => !videos.some(asset => asset.id === id));
-    if (unknown !== undefined) throw new ReelError(`videoIds must be imported video IDs from this project: ${videos.map(asset => `${asset.id} (${asset.displayName})`).join(', ')}.`);
+    const videoIds = this.videoIds(videos, input.videoIds);
     if (input.onlyPanel !== undefined) {
       const clips = clipsInPanelRow(project.timeline, input.onlyPanel);
       if (clips.length === 0) throw new ReelError('No clip fills that panel in this version. Open the reel first; panel 1 is the top.');
       if (clips.some(item => (item.clip.effects.speed ?? 1) !== 1)) throw new ReelError('That panel has a speed change. Reset its speed before replacing it.');
-      const assetId = input.videoIds?.[0] ?? clips[0]!.clip.assetId, panels = clips[0]!.panel.rows;
+      const assetId = videoIds?.[0] ?? clips[0]!.clip.assetId, panels = clips[0]!.panel.rows;
       const audible = [1, 2, 3, 4].find(row => clipsInPanelRow(project.timeline, row).some(item => item.clip.effects.volume > 0)) ?? null;
       const shown = new Map<string, SourceRange[]>([[assetId, project.timeline.tracks.flatMap(track => track.clips).filter(clip => clip.assetId === assetId).map(clip => ({ startMs: clip.sourceStartMs, endMs: clip.sourceEndMs }))]]);
       return { panels, durationMs: timelineDurationMs(project.timeline), audioRow: audible, used: shown,
@@ -190,7 +208,7 @@ export class ReelService {
     const durationMs = Math.round((input.durationSeconds ?? 15) * 1000), panels = input.panels ?? 3;
     if (!(durationMs >= REEL_LIMITS.minDurationMs && durationMs <= REEL_LIMITS.maxDurationMs)) throw new ReelError(`Choose a length from ${REEL_LIMITS.minDurationMs / 1000} to ${REEL_LIMITS.maxDurationMs / 1000} seconds.`);
     if (!Number.isInteger(panels) || panels < CLIP_PANEL_RANGES.rows.min || panels > CLIP_PANEL_RANGES.rows.max) throw new ReelError(`Choose ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max} panels.`);
-    const chosen = input.videoIds?.length ? input.videoIds : videos.map(asset => asset.id);
+    const chosen = videoIds ?? videos.map(asset => asset.id);
     const assetIds = Array.from({ length: panels }, (_, index) => chosen[index % chosen.length]!);
     const audioRow = input.audioPanel === 0 ? null : input.audioPanel ?? 1;
     if (audioRow !== null && (!Number.isInteger(audioRow) || audioRow < 1 || audioRow > panels)) throw new ReelError('audioPanel is the panel to hear, counted from 1 at the top. Use 0 for no sound.');

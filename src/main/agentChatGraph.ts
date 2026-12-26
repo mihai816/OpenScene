@@ -22,7 +22,7 @@ import type { AgentChatToolActivity, AgentChatToolProgress } from '../shared/age
 import { parseEditAgentProjectContext, type EditAgentContextAsset, type EditAgentProjectContext } from '../shared/editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { getLlmModel } from '../shared/llmModels';
-import { projectEditInput } from '../shared/projectEditBatch';
+import { projectEditInput, repairProjectId } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
 import { REPLACES_REPLY_METADATA_KEY, agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
@@ -168,8 +168,9 @@ function buildWatchFramesMessage(toolName: string, payload: WatchFramesPayload):
         type: 'text',
         text: `[OpenScene] Visual evidence from ${toolName}. ${payload.summary} Inspect each image together with its source timestamp.`
       },
-      ...payload.frames.flatMap((frame) => [
-        { type: 'text' as const, text: `Source timestamp: ${frame.timeMs} ms` },
+      // Ollama receives every part as its own message, so each label has to say which image it belongs to.
+      ...payload.frames.flatMap((frame, index) => [
+        { type: 'text' as const, text: `Source timestamp: ${frame.timeMs} ms. This is frame ${index + 1} of ${payload.frames.length}, the image directly after this line.` },
         { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${frame.jpegBase64}` } }
       ])
     ]
@@ -370,6 +371,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         return new AIMessage(fallback);
       });
       config.signal?.throwIfAborted();
+      for (const call of response.tool_calls ?? []) {
+        const projectId = repairProjectId(call.args?.projectId, activeContext?.projectId);
+        if (projectId) call.args = { ...call.args, projectId };
+      }
       if (rejected && recoveryService) {
         const [call] = response.tool_calls ?? [];
         const parsed = projectEditInput.safeParse(call?.args);

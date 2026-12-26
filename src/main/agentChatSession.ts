@@ -25,7 +25,7 @@ import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
 import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
-import { projectEditInput, resolveEditRanges } from '../shared/projectEditBatch';
+import { projectEditInput, repairProjectId, resolveEditRanges } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, REPLACES_REPLY_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
@@ -207,9 +207,11 @@ export class AgentChatSessionManager {
           payload = readEditDraftPayload(reply.text) ?? null;
         }
         if (payload === undefined) return turn;
-        if (payload?.ranges?.some(range => 'aroundMs' in range) && durationMs !== null) {
+        const repairedId = repairProjectId(payload?.projectId, sourceProjectId);
+        const moment = durationMs !== null && payload?.ranges?.some(range => 'aroundMs' in range);
+        if (payload && (repairedId || moment)) {
           try {
-            payload = { ...payload, ranges: resolveEditRanges(payload.ranges, durationMs) };
+            payload = { ...payload, ...(repairedId ? { projectId: repairedId } : {}), ...(moment ? { ranges: resolveEditRanges(payload.ranges!, durationMs) } : {}) };
           } catch (error) {
             return { ...turn, error: `${(error as Error).message} Nothing was changed.` };
           }

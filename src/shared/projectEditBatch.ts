@@ -21,6 +21,13 @@ export const projectEditInput = z.object({
 export type ProjectAssetImport = z.infer<typeof projectAssetImport>;
 export type ProjectEditRange = z.infer<typeof keptRange> | z.infer<typeof keptMoment>;
 
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
+/** Small models sometimes drop or swap characters when they copy a long ID. Only a damaged copy of the open project's ID is repaired; a well-formed ID is never changed. */
+export function repairProjectId(given: unknown, activeProjectId: string | undefined): string | null {
+  return typeof given === 'string' && activeProjectId !== undefined && UUID.test(activeProjectId) && !UUID.test(given)
+    && given.slice(0, 8).toLowerCase() === activeProjectId.slice(0, 8).toLowerCase() ? activeProjectId : null;
+}
+
 /** Exact times for every range. A moment sits in the middle, or as near to it as the timeline allows. */
 export function resolveEditRanges(ranges: readonly ProjectEditRange[], timelineDurationMs: number): z.infer<typeof keptRange>[] {
   const end = Math.floor(timelineDurationMs);

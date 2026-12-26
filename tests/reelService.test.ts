@@ -176,6 +176,22 @@ describe('one request to one draft', () => {
     }
   });
 
+  it('understands videos given by name, position, damaged ID or a guess that matches the count', async () => {
+    const [first, second, third] = await importVideos(3) as [string, string, string];
+    const names = project.assets.filter(asset => asset.kind === 'video').map(asset => asset.displayName);
+    const damaged = (id: string) => id.slice(0, 20) + id.slice(24);
+    const listed = async (videoIds: readonly string[]) => {
+      const result = await service().moments({ projectId: project.id, videoIds }, sensible, live());
+      return result.success ? result.videos.map(video => video.assetId) : result.error;
+    };
+    expect(await listed([names[1]!.toUpperCase()])).toEqual([second]);
+    expect(await listed(['video 3', '1'])).toEqual([first, third]);
+    expect(await listed([damaged(second)])).toEqual([second]);
+    expect(await listed(['top-clip', 'middle-clip', 'bottom-clip'])).toEqual([first, second, third]);
+    expect(await listed([first, 'holiday'])).toContain('videoIds must be');
+    expect(await listed(['video 9'])).toContain('videoIds must be');
+  });
+
   it('acts only on the open project and only with a permitted local model', async () => {
     await importVideos(3);
     const context = (projectId: string) => ({ configurable: { modelId: 'cloud/x', editProjectContext: JSON.stringify({ projectId, name: 'Footage', assetCount: 3, trackCount: 2 }) } });

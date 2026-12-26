@@ -1,3 +1,4 @@
+import { repairProjectId } from '../src/shared/projectEditBatch';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -333,6 +334,25 @@ it.each([
     expect(invoke).toHaveBeenCalledOnce();
     const child = await projects.open((await projects.list()).find(item => item.id !== source.id)!.id);
     expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: startMs, sourceEndMs: endMs });
+  });
+});
+
+it('repairs a damaged copy of the open project ID but never a well-formed one', async () => {
+  const active = '44eb2adc-8aac-49bf-9c1f-ebbd44f252e9';
+  expect(repairProjectId('44eb2adc-8aac-49bf-ebbd44f252e9', active)).toBe(active);
+  for (const other of [active, '44eb2adc-8aac-49bf-9c1f-ebbd44f252e0', '55eb2adc-8aac-49bf-ebbd44f252e9', '', undefined]) expect(repairProjectId(other, active)).toBeNull();
+  expect(repairProjectId('44eb2adc', undefined)).toBeNull();
+  await withProposalProject(async (projects, server, source) => {
+    const parts = source.id.split('-'), damaged = [...parts.slice(0, 3), parts[4]].join('-');
+    const { session, invoke } = proposalSession(server, replyWithDraft({ projectId: damaged, ranges: [{ aroundMs: 12_000, lengthMs: 15_000 }] }));
+    invoke.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [{ id: 'look', name: 'getProjectTimeline', args: { projectId: damaged } }] }));
+    const draft = await session.sendMessage({ conversationId: 'damaged', text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } });
+    expect(draft.error).toBeUndefined();
+    expect(draft.editDraft).toEqual({ id: expect.any(String), projectId: source.id });
+    const asked = invoke.mock.calls[1]![0].flatMap(message => (message as AIMessage).tool_calls ?? []);
+    expect(asked).toMatchObject([{ name: 'getProjectTimeline', args: { projectId: source.id } }]);
+    expect(draft.messages.at(-1)?.text).not.toContain(damaged);
+    expect(await projects.list()).toHaveLength(1);
   });
 });
 
