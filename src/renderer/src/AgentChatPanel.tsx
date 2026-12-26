@@ -383,7 +383,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               </li>)}
             </ol>
           </details>}
-          <div className="agent-chat-prompt-card" onDragOver={(event) => {
+          <div className="agent-chat-prompt-card" data-guide="composer" onDragOver={(event) => {
             if (onDropAsset && event.dataTransfer.types.includes(TIMELINE_MEDIA_DRAG_TYPE)) {
               event.preventDefault();
               event.dataTransfer.dropEffect = 'copy';
@@ -469,7 +469,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               </Button>
               {!localChatRuntime && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger"
+                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger" data-guide="approval"
                     disabled={isBusy || pendingApproval !== null} aria-label={t('Agent permissions')}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 21s7-3.5 7-10V5l-7-2-7 2v6c0 6.5 7 10 7 10Z" /><path d="m9 12 2 2 4-4" />
@@ -492,7 +492,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               </DropdownMenu>}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger agent-chat-focus-trigger"
+                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger agent-chat-focus-trigger" data-guide="focus"
                     data-scoped={editFocus === 'everything' ? undefined : ''} disabled={queueing}
                     aria-label={t('Agent focus: {focus}', { focus: t(AGENT_EDIT_FOCUS_LABELS[editFocus].label) })}
                     title={t('Choose what the agent may change')}>
@@ -512,7 +512,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
-              <div className="agent-chat-prompt-card__meta">
+              <div className="agent-chat-prompt-card__meta" data-guide="model">
                 <AgentModelPicker reasoningEffort={reasoningEffort} onReasoningEffortChange={setReasoningEffort} onOpenSettings={onOpenSettings}
                   localChatRuntime={localChatRuntime} localChatModel={localChatModel} onLocalChatRuntimeChange={setLocalChatRuntime} runtimeLocked={queueing} />
               </div>

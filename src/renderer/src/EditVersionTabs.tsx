@@ -21,7 +21,7 @@ export function EditVersionTabs({ versions, activeId, closedIds, busy, onSelect,
   const visible = versions.filter(version => !hidden.includes(version));
   const labelFor = (name: string): string => localizedVideoTabLabel(name, t);
   return (
-    <nav className="edit-version-tabs" aria-label={t("영상 편집본")}>
+    <nav className="edit-version-tabs" data-guide="versions" aria-label={t("영상 편집본")}>
       <div className="edit-version-tabs__list">
         {visible.map(version => (
           <div className="edit-version-tabs__tab" key={version.id} data-active={version.id === activeId}>
