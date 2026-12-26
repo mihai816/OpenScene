@@ -305,7 +305,7 @@ export function createAgentChatModel(
         // including body consumption, and isolate clients between invocations.
         const invocationSignal = options?.signal;
         const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
-          ...(format ? { think: false, format } : {}), fetch: (url, init) => {
+          ...(format ? { think: false, format } : options?.localOllamaThink === false ? { think: false } : {}), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
           return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });

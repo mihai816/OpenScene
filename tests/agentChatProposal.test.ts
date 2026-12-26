@@ -228,10 +228,34 @@ it('nudges a model that stops without a word, then reports it if it keeps happen
     const input = { ...correctionInput(source), approvalMode: 'full-access' as const };
     expect((await session.sendMessage(input)).messages.at(-1)?.text).toBe('Done.');
     expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('Your last reply was empty');
+    expect(invoke.mock.calls.map(([, options]) => options?.localOllamaThink)).toEqual([undefined, false, undefined]);
     expect(await projects.list()).toHaveLength(2);
     expect((await session.sendMessage({ ...input, text: 'Again.' })).messages.at(-1)?.text).toContain('stopped several times');
     expect(invoke).toHaveBeenCalledTimes(8);
     expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it('reports a saved edit itself when the model finishes without a word, and never asks for another', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session, invoke } = await correctionSession(server, editReply(editCall('right', source.id)), new AIMessage(''), editReply(editCall('extra', source.id, { ...correctedTrim, atMs: 9000 })));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
+    expect(result.messages.at(-1)?.text).toMatch(/^Saved as ".+", 20\.0 seconds long\. The original is unchanged\.$/u);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(await projects.list()).toHaveLength(2);
+  });
+});
+
+it.each(['calls the tool', 'only shows it'] as const)('asks once for a real call when an edit arrives as text, and the model %s', async outcome => {
+  await withProposalProject(async (projects, server, source) => {
+    const shown = replyWithDraft({ projectId: source.id, operations: [correctedTrim] }, 'json');
+    const { session, invoke } = await correctionSession(server, shown,
+      ...(outcome === 'calls the tool' ? [editReply(editCall('right', source.id)), new AIMessage('Done.')] : [shown]));
+    const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
+    expect(result.status).toBe('idle');
+    expect(result.messages.at(-1)?.text).toBe(outcome === 'calls the tool' ? 'Done.' : shown.content);
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('wrote an edit out as JSON text');
+    expect(await projects.list()).toHaveLength(outcome === 'calls the tool' ? 2 : 1);
   });
 });
 
