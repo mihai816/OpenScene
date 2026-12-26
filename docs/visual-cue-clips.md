@@ -22,7 +22,8 @@ Each clip becomes an editable version with an MP4, like other shorts. Leave the 
 2. The local model looks at one frame every 4 seconds, up to 240, plus up to 24 at the busiest moments of a recording longer than about 24 minutes. For each one it says whether it shows what you asked for.
 3. Frames that fit are joined into parts. A pause of up to 10 seconds stays inside a part; a longer one separates two.
 4. The model looks closer around the start and end of each part, to about a second.
-5. A part longer than the limit keeps its busiest stretch. Movement also decides which parts come first when there are more than you asked for.
+5. The model is asked again, in different words, about up to 8 frames of each part. A part that fewer than half of them confirm is dropped, and the result says where it was.
+6. A part longer than the limit keeps its busiest stretch. Movement also decides which parts come first when there are more than you asked for.
 
 The model only answers whether a frame fits. The app works out every time, so a clip cannot lie outside the video.
 

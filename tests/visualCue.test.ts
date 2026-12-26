@@ -9,7 +9,7 @@ import { measureExportedFile } from '../src/main/exportMeasurement';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
 import type { FootageModel } from '../src/main/footageIndex';
 import { extractVideoSection } from '../src/main/videoSection';
-import { findCueClips, parseLooks, parsePlaces, VisualCueError, type FindCueClipsInput } from '../src/main/visualCueFinder';
+import { findCueClips, parseLooks, parseSecondLooks, VisualCueError, type FindCueClipsInput } from '../src/main/visualCueFinder';
 import { buildShortsTimeline } from '../src/shared/shortsRecipe';
 import type { ShortsRecipe } from '../src/shared/shortsTypes';
 import { parseShortsAction, parseShortsStart } from '../src/shared/shortsValidators';
@@ -83,13 +83,13 @@ describe('visual cue rules', () => {
 });
 
 /** A recording where the cue is on screen during these seconds, and a model that answers from the time it was shown. */
-function scene(during: readonly (readonly [number, number])[], answer?: (second: number) => { match?: string }) {
+function scene(during: readonly (readonly [number, number])[], answer?: (second: number) => { match?: string; shown?: boolean }) {
   const asked: number[] = [];
-  const invoke = vi.fn(async (messages: readonly { content: unknown }[], options: { localOllamaJsonSchema?: unknown }) => {
+  const invoke = vi.fn(async (messages: readonly { content: unknown }[], options: { localOllamaJsonSchema?: unknown; localOllamaSteady?: boolean }) => {
     const pictures = (messages[1]!.content as { type: string; image_url?: { url: string } }[]).filter(part => part.type === 'image_url');
     return new AIMessage(JSON.stringify({ frames: pictures.map((picture, index) => {
       const second = Number(Buffer.from(picture.image_url!.url.split(',')[1]!, 'base64').toString()) / 1000;
-      if (JSON.stringify(options.localOllamaJsonSchema).includes('"person"')) return { frame: index + 1, person: 'lifter', x: 50, y: 50 };
+      if (JSON.stringify(options.localOllamaJsonSchema).includes('"person"')) return { frame: index + 1, person: 'lifter', shown: answer?.(second).shown ?? true, x: 50, y: 50 };
       asked.push(second);
       return { frame: index + 1, seen: `Lifting at ${second}`, match: during.some(([from, to]) => second >= from && second <= to) ? 'yes' : 'no', ...answer?.(second) };
     }) }));
@@ -126,10 +126,16 @@ describe('finding clips by cue', () => {
     expect(result.warnings).toEqual([expect.stringMatching(/^1 more part fits the description, near 6:\d\d\.$/)]);
   });
 
-  it('does not look for the subject when the whole picture is kept', async () => {
+  it('keeps no crop when the whole picture is wanted, and asks for steady answers', async () => {
     const { find, invoke } = scene([[63, 95]]);
     expect((await find({ wholePicture: true })).candidates[0]).not.toHaveProperty('focus');
-    expect(invoke.mock.calls.some(([, options]) => JSON.stringify(options).includes('"person"'))).toBe(false);
+    expect(invoke.mock.calls.every(([, options]) => options.localOllamaSteady === true)).toBe(true);
+  });
+
+  it('drops a part that a second look does not confirm and takes the next one instead', async () => {
+    const result = await scene([[63, 95], [201, 224]], second => second < 100 ? { shown: false } : {}).find({ requestedCount: 1 });
+    expect(result.candidates.map(clip => Math.round(clip.endMs / 1000))).toEqual([225]);
+    expect(result.warnings).toEqual([expect.stringMatching(/^1 part was left out because a second look did not confirm it, near 1:0\d\.$/)]);
   });
 
   it('keeps clips within the requested length', async () => {
@@ -156,7 +162,7 @@ describe('finding clips by cue', () => {
 
   it('refuses answers that name a frame that was not shown', () => {
     const look = { frame: 1, seen: 'x', match: 'yes' };
-    expect(parsePlaces(JSON.stringify({ frames: [{ x: 0, y: 0 }, { x: 25, y: 60 }, { x: 101, y: 5 }] }), 3)).toEqual([null, { x: 0.25, y: 0.6 }, null]);
+    expect(parseSecondLooks(JSON.stringify({ frames: [{ shown: true, x: 0, y: 0 }, { shown: true, x: 25, y: 60 }, { x: 101, y: 5 }] }), 3)).toEqual([{ shown: true, place: null }, { shown: true, place: { x: 0.25, y: 0.6 } }, { shown: false, place: null }]);
     expect(parseLooks(JSON.stringify({ frames: [look] }), [5000])).toEqual([{ timeMs: 5000, match: 'yes', seen: 'x' }]);
     for (const bad of [{ ...look, frame: 2 }, { ...look, match: 'maybe' }, { ...look, seen: ' ' }]) expect(parseLooks(JSON.stringify({ frames: [bad] }), [5000])).toBeNull();
     expect(parseLooks(JSON.stringify({ frames: [look, look] }), [5000, 6000])).toBeNull();

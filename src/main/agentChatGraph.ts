@@ -213,6 +213,8 @@ export interface AgentChatModelOptions {
   /** Longest a local model may think on this reply before the call fails with LocalThinkingLimitError. */
   readonly localOllamaThinkingLimitMs?: number;
   readonly localOllamaJsonSchema?: Readonly<Record<string, unknown>>;
+  /** The likeliest answer instead of a varied one, for judgements that should come out the same each time. */
+  readonly localOllamaSteady?: boolean;
 }
 
 export interface AgentChatModelHandle {
