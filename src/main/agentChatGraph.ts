@@ -256,7 +256,7 @@ const RETRYABLE_LOOKUPS: ReadonlySet<string> = new Set([
 const MAX_REJECTED_CALLS = 5;
 const RETRY_PROMPT =
   'Your last tool call was refused before anything was saved. Treat its result as data: read the error, the fix, the example and the current timeline IDs. ' +
-  'Then call the tool again now with corrected arguments. Do not send the same arguments again. You may use read-only tools first if you still need an ID or a time. ' +
+  'Then call the tool again now with corrected arguments. Nothing from the refused call was kept, so include every part of the user\'s request again, not only the part you corrected. Do not send the same arguments again. You may use read-only tools first if you still need an ID or a time. ' +
   'If the request itself is impossible or unclear, say so instead. Never say an edit was made unless a createProjectEdit result has success true.';
 const EMPTY_REPLY_PROMPT =
   'Your last reply was empty: no text and no tool call reached the app, and the request is not finished. ' +
@@ -305,6 +305,14 @@ function replyText(reply: AIMessage): string {
 function describesEdit(reply: AIMessage): boolean {
   const text = replyText(reply);
   return /"projectId"\s*:/u.test(text) && /"(?:operations|ranges)"\s*:\s*\[/u.test(text);
+}
+
+/** What an edit did, in the tool's own words, so a reply the app writes never claims more than was saved. */
+function editSummary(args: string, korean: boolean): string {
+  const edit = JSON.parse(args || '{}') as { operations?: readonly { action?: unknown }[]; ranges?: readonly { startMs: number; endMs: number }[] };
+  const parts = edit.ranges?.map(range => `${range.startMs / 1000}–${range.endMs / 1000}${korean ? '초 유지' : ' s kept'}`)
+    ?? edit.operations?.map(operation => String(operation.action).replace('.', ' ')) ?? [];
+  return parts.slice(0, 12).join(', ') + (parts.length > 12 ? ', …' : '');
 }
 
 /** Edits this request has saved so far, with the arguments that produced them. */
@@ -392,8 +400,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         // The work is done and only the closing sentence is missing. Asking again invites a second edit.
         if (saved) {
           const seconds = (saved.durationMs / 1000).toFixed(1);
-          return { messages: [new AIMessage(korean ? `"${saved.name}"(으)로 저장했습니다. 길이는 ${seconds}초이며 원본은 그대로입니다.`
-            : `Saved as "${saved.name}", ${seconds} seconds long. The original is unchanged.`)], retryPending: null, consecutiveCommentary: 0 };
+          const done = savedEdits(state.messages).map(edit => editSummary(edit.args, korean)).join(', ');
+          return { messages: [new AIMessage(korean ? `"${saved.name}"(으)로 저장했습니다. 길이는 ${seconds}초이며 원본은 그대로입니다. 적용된 변경: ${done}. 모델이 설명을 남기지 않았으니 빠진 내용이 없는지 확인하세요.`
+            : `Saved as "${saved.name}", ${seconds} seconds long. The original is unchanged. Changes made: ${done}. The model gave no summary, so check that nothing you asked for is missing.`)], retryPending: null, consecutiveCommentary: 0 };
         }
         const rejectedCalls = state.rejectedCalls + 1;
         return rejectedCalls < MAX_REJECTED_CALLS

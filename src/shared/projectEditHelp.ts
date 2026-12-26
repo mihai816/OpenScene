@@ -49,6 +49,13 @@ function operationExample(name: OperationName | undefined): Readonly<Record<stri
     ?? { action: name, ...Object.fromEntries(EDITOR_OPERATION_FIELDS[name].map(field => [field, `<${field}>`])) };
 }
 
+/** Example fields the operation left out. Models often forget the new ID, and "use a unique id" alone does not say it is missing. */
+function missingFields(operation: Readonly<Record<string, unknown>> | undefined): string {
+  const name = operationName(operation);
+  const missing = name && EDITOR_OPERATION_EXAMPLES[name] ? Object.keys(EDITOR_OPERATION_EXAMPLES[name]).filter(key => operation![key] === undefined) : [];
+  return missing.length ? ` This operation has no ${missing.join(' or ')}; the example shows ${missing.length > 1 ? 'them' : 'it'}.` : '';
+}
+
 function fixFor(error: string, issue: EditorOperationIssue | undefined, operation: Readonly<Record<string, unknown>> | undefined): string {
   const name = operationName(operation);
   switch (issue?.code) {
@@ -61,9 +68,9 @@ function fixFor(error: string, issue: EditorOperationIssue | undefined, operatio
       return `Remove ${extra.join(', ')} from this operation. "${name}" accepts only: ${issue.allowed?.join(', ')}.`;
     }
     case 'invalid_field':
-      return `Correct ${issue.path}.${issue.allowed ? ` Allowed values: ${issue.allowed.join(', ')}.` : ''}${issue.expected ? ` Expected: ${issue.expected}.` : ''}`;
+      return `Correct ${issue.path}.${issue.allowed ? ` Allowed values: ${issue.allowed.join(', ')}.` : ''}${issue.expected ? ` Expected: ${issue.expected}.` : ''}${missingFields(operation)}`;
     default:
-      return `${error} Use IDs and times from the timeline below. Times are milliseconds on the timeline.`;
+      return `${error}${missingFields(operation)} Use IDs and times from the timeline below. Times are milliseconds on the timeline.`;
   }
 }
 
@@ -97,7 +104,8 @@ export function rejectedProjectEdit(input: {
     validation: { phase: 'pre-write', ...(issue ? { issue } : {}) },
     help: {
       ...(input.ranges ? fixForRanges(error, input.ranges, timelineDurationMs(input.timeline))
-        : { fix: fixFor(error, issue, operation), example: operationExample(operationName(operation)) }),
+        : { fix: fixFor(error, issue, operation) + (operations && operations.length > 1
+            ? ` None of the ${operations.length} operations were saved. Send all of them again together, with this one corrected.` : ''), example: operationExample(operationName(operation)) }),
       timeline: timelineOutline(input.timeline)
     }
   };

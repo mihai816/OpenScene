@@ -217,6 +217,14 @@ it('offers a range that fits when a cut runs past the end of the timeline', asyn
   });
 });
 
+it('asks for every operation again and names a field that was left out', async () => {
+  await withProposalProject(async (_projects, server, source) => {
+    const rejection = await server.checkProjectEdit(source.id, { projectId: source.id, operations: [correctedTrim, { action: 'title.add', atMs: 2000, text: 'Hello' }] });
+    expect(rejection?.help.fix).toContain('This operation has no id; the example shows it.');
+    expect(rejection?.help.fix).toContain('None of the 2 operations were saved. Send all of them again together');
+  });
+});
+
 it('gives up after five refused edits and explains the last one', async () => {
   await withProposalProject(async (projects, server, source) => {
     const wrong = [0, 1, 2, 3, 4].map(index => editReply(editCall(`wrong-${index}`, source.id, { ...correctedTrim, clipId: `clip-${index}` })));
@@ -251,7 +259,7 @@ it('reports a saved edit itself when the model finishes without a word, and neve
   await withProposalProject(async (projects, server, source) => {
     const { session, invoke } = await correctionSession(server, editReply(editCall('right', source.id)), new AIMessage(''), editReply(editCall('extra', source.id, { ...correctedTrim, atMs: 9000 })));
     const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
-    expect(result.messages.at(-1)?.text).toMatch(/^Saved as ".+", 20\.0 seconds long\. The original is unchanged\.$/u);
+    expect(result.messages.at(-1)?.text).toMatch(/^Saved as ".+", 20\.0 seconds long\. The original is unchanged\. Changes made: clip trim\. The model gave no summary, so check that nothing you asked for is missing\.$/u);
     expect(invoke).toHaveBeenCalledTimes(2);
     expect(await projects.list()).toHaveLength(2);
   });
