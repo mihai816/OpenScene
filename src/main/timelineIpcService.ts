@@ -7,6 +7,7 @@ import type { ApiResponse } from '../shared/models';
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  DeleteProjectEditsResult,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,

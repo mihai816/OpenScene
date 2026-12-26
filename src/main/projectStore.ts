@@ -10,9 +10,12 @@ import { createInitialTimeline } from '../shared/timelineLogic';
 import { PROJECT_SCHEMA_VERSION, resultAssetOriginKey } from '../shared/timelineTypes';
 import type {
   CreateProjectInput,
+  DeleteProjectEditsResult,
+  GroupProjectEditsInput,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,
+  ProjectEditVersion,
   TimelineDocument,
   UpdateAssetMetadataInput
 } from '../shared/timelineTypes';

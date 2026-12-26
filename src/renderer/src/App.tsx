@@ -348,6 +348,21 @@ export function App(): ReactElement {
     return true;
   };
 
+  const removeEdits = async (rootId: string, ids: readonly string[]): Promise<boolean> => {
+    let removed = false;
+    await withEditTabNavigation(async () => {
+      // Leave an open edit before its files go, so nothing saves to it or holds its media.
+      if (projectId !== null && ids.includes(projectId) && !await openEditTab(rootId)) return;
+      const response = await window.videoTool.deleteProjectEdits({ rootProjectId: rootId, projectIds: ids });
+      await editor.refreshProjects();
+      if (!response.ok) return;
+      const { deletedIds, failedIds } = response.value;
+      setClosedEditTabs(current => current.filter(closed => !deletedIds.includes(closed)));
+      removed = failedIds.length === 0;
+    });
+    return removed;
+  };
+
   const openVideoWorkspace = (id: string, view: EditorViewMode): void => {
     void withEditTabNavigation(async () => {
       if (await openEditTab(id)) {
@@ -433,7 +448,9 @@ export function App(): ReactElement {
             onOpenChat={() => { setProductionMode(null); setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
-            onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject} />
+            onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject}
+            onRemoveEdits={removeEdits}
+            onGroupEdits={async input => { const response = await window.videoTool.groupProjectEdits(input); await editor.refreshProjects(); return response.ok; }} />
           {editor.project && (
             <RequestedShortsWorkflow
               editor={editor}
