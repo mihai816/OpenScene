@@ -17,6 +17,8 @@ All source/caption/candidate times are exact safe integer milliseconds, with `0 
 | `shortsMaterialize` | `{jobId,candidateIds}` | Updated job; explicit approval of candidate ranges and transcript captions |
 | `shortsExport` | `{jobId,resultProjectIds}` | A **new** export run with `parentJobId`, including on retry |
 
+With `visualCue`, clips are chosen from the picture instead and other limits apply; see [clips from footage without speech](visual-cue-clips.md). The rest of this section describes selection from speech.
+
 Default requested count is four (one to five), with 15–60 second candidates. Tests may override duration limits for short synthetic sources. The provider chooses existing evidence boundary IDs, never numeric timestamps. The core derives ranges, rejects unknown citations and malformed output, suppresses duplicate/overlapping passages and omits incomplete thoughts. Insufficient evidence is a normal review result with fewer or zero candidates. Invalid provider output, provider failure, missing configuration and cancellation are distinct outcomes.
 
 The MVP assembles transcript evidence. It reuses the source project's transcript if present, otherwise automatically starts the existing local whisper.cpp job. Progress is exposed under `transcription`; missing runtime produces `transcription_not_configured`, and transcription failure produces `transcription_failed`. No transcript is fabricated for silent or non-speech video. The core accepts scene clues for a future measured adapter, but this desktop orchestration does not invent or auto-generate scene descriptions.

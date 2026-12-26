@@ -14,6 +14,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [In-app guide](in-app-guide.md): the overlay that teaches the editor, and the advice it gives.
 - [Agent focus and skills](agent-focus-and-skills.md): limiting the agent to one aspect, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
+- [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Publishing from the agent](agent-publishing.md): uploads with approval, and reading a video's numbers.
 - [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
