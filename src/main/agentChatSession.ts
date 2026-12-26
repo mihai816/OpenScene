@@ -27,7 +27,7 @@ import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
 import { projectEditInput } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
-import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
+import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
   readonly familyRootId: string | null;
@@ -89,6 +89,17 @@ function draftRejection(payload: EditDraft['payload'] | null, durationMs: number
   return overrun && durationMs
     ? `The proposed range ${seconds(overrun.startMs)} to ${seconds(overrun.endMs)} runs past the end of the saved timeline, which is ${seconds(durationMs)} long. Nothing was changed. Ask for a range that ends by ${seconds(durationMs)}.`
     : 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.';
+}
+
+/** The ranges that do fit. The model still decides which one the user meant. */
+function overrunCorrection(payload: EditDraft['payload'] | null, durationMs: number | null): string | null {
+  const range = payload?.ranges?.length === 1 ? payload.ranges[0]! : undefined;
+  if (!range || !durationMs || range.endMs <= durationMs || range.startMs >= durationMs) return null;
+  const end = Math.floor(durationMs), lengthMs = range.endMs - range.startMs;
+  return `[OpenScene check] The range ${range.startMs} to ${range.endMs} ms does not fit: the saved timeline ends at ${end} ms. ` +
+    (lengthMs <= end ? `If the user asked for a fixed length, use startMs ${end - lengthMs} and endMs ${end}. ` : '') +
+    `If the user named the start time, use startMs ${range.startMs} and endMs ${end}. ` +
+    'Say in one sentence what changed and show the corrected openscene-edit-draft JSON block. Do not call tools.';
 }
 
 export class AgentChatSessionManager {
@@ -172,10 +183,19 @@ export class AgentChatSessionManager {
         { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
         config
       );
-      const turn = await this.toTurnState(input.conversationId, result);
-      const reply = turn.messages.at(-1);
+      let turn = await this.toTurnState(input.conversationId, result);
+      let reply = turn.messages.at(-1);
       if (mode === 'proposal-only' && turn.status === 'idle' && reply?.role === 'assistant') {
-        const payload = readEditDraftPayload(reply.text);
+        let payload = readEditDraftPayload(reply.text);
+        // One chance to correct itself. Still a proposal: nothing is saved either way.
+        const correction = overrunCorrection(payload ?? null, durationMs);
+        if (correction) {
+          turn = await this.toTurnState(input.conversationId, await this.graph.invoke(
+            { messages: [new HumanMessage({ content: correction, additional_kwargs: { [EDITOR_CHECK_METADATA_KEY]: true } })], consecutiveCommentary: 0, childEditRecovery: null }, config));
+          reply = turn.messages.at(-1);
+          if (turn.status !== 'idle' || reply?.role !== 'assistant') return turn;
+          payload = readEditDraftPayload(reply.text) ?? null;
+        }
         if (payload === undefined) return turn;
         if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
             await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal)) {
@@ -528,7 +548,7 @@ function transcriptForSummary(messages: readonly BaseMessage[]): string {
     .map((message) => {
       const text = contentToText(message.content).trim();
       if (text.length === 0) return '';
-      const role = readRestoredEditResult(message) ? 'tool' : isInternalVisualEvidence(message) ? 'visual evidence' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
+      const role = readRestoredEditResult(message) ? 'tool' : isInternalVisualEvidence(message) ? 'visual evidence' : isEditorCheck(message) ? 'editor check' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
       // Tool payloads are the bulk of a long session and the least reusable.
       const body = role === 'tool' && text.length > 500 ? `${text.slice(0, 500)}\n[truncated]` : text;
       return `${role}: ${body}`;
@@ -558,7 +578,7 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
   const display: AgentChatDisplayMessage[] = [];
 
   messages.forEach((message, index) => {
-    if (isInternalVisualEvidence(message)) return;
+    if (isInternalVisualEvidence(message) || isEditorCheck(message)) return;
     const reference = readRestoredEditResult(message);
     if (reference) { display.push({ id: `msg-${index}`, role: 'tool', ...reference }); return; }
     if (isHumanMessage(message)) {

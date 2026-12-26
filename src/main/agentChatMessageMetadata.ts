@@ -7,6 +7,13 @@ export function isInternalVisualEvidence(message: BaseMessage): boolean {
   return isHumanMessage(message) && message.additional_kwargs[VISUAL_EVIDENCE_METADATA_KEY] === true;
 }
 
+export const EDITOR_CHECK_METADATA_KEY = 'openSceneEditorCheck';
+
+/** A note from the editor's own validation. The user did not write it and does not see it. */
+export function isEditorCheck(message: BaseMessage): boolean {
+  return isHumanMessage(message) && message.additional_kwargs[EDITOR_CHECK_METADATA_KEY] === true;
+}
+
 /** Read provider metadata, never infer lifecycle from the response's wording. */
 export function agentAssistantPhase(message: BaseMessage): AgentChatMessagePhase | undefined {
   if (!isAIMessage(message)) return undefined;

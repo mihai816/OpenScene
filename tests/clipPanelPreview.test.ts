@@ -34,7 +34,7 @@ describe('stacked preview', () => {
     for (const source of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }, { width: 1000, height: 1000 }]) {
       for (const value of [panel(2), panel(2, { focusX: 0.2, zoom: 1.5 }), panel(3, { focusY: 0.9, zoom: 3 })]) {
         const row = clipPanelRect(value, frame);
-        const style = panelPictureStyle(value), percent = (text: unknown) => Number.parseFloat(String(text)) / 100;
+        const style = panelPictureStyle(value), percent = (text: unknown) => Number.parseFloat(String(text).replace('calc(', '')) / 100;
         const place = panelRowStyle(value, frame);
         expect(percent(place.top) * frame.height).toBeCloseTo(row.y, 5);
         expect(percent(place.height) * frame.height).toBeCloseTo(row.height, 5);

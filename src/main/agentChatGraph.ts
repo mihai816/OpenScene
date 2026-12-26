@@ -24,7 +24,7 @@ import { getLlmModel } from '../shared/llmModels';
 import { projectEditInput } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
-import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
+import { agentAssistantPhase, isEditorCheck, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
 import { isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
@@ -337,7 +337,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         return { messages: [new AIMessage(CHILD_EDIT_RECOVERY_FAILED)], toolFailure: null,
           childEditRecovery: { phase: 'settled' } as const, consecutiveCommentary: 0 };
       }
-      const latestUser = state.messages.slice().reverse().find(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !readRestoredEditResult(message));
+      const latestUser = state.messages.slice().reverse().find(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !isEditorCheck(message) && !readRestoredEditResult(message));
       const korean = /[가-힣]/.test(typeof latestUser?.content === 'string' ? latestUser.content : '');
       const fallback = korean ? `작업 도중 오류가 발생했습니다. ${failure}` : `The operation could not finish. ${failure}`;
       const guidance = rejected

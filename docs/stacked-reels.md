@@ -19,7 +19,7 @@ With fewer videos than panels, a video is used again with different moments. The
 - "Move the middle panel slightly left" moves the framing of that row only. A picture with nothing hidden on that side is enlarged just enough to move.
 - "Replace only the bottom panel with a closer shot" picks new moments for that row and keeps everything else.
 
-By hand, select a clip and use **Panel** in the inspector: layout, row, framing and zoom.
+By hand, select a clip, open **Video** in its properties and use **Panel**: layout, row, framing and zoom.
 
 ## How moments are found
 

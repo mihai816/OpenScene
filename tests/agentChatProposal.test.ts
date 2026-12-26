@@ -328,6 +328,31 @@ it('names the real limit when a proposed range runs past the saved timeline', as
   });
 });
 
+it('lets the model correct one range that runs past the end, without saving or showing the note', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const input = { text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    const over = replyWithDraft({ projectId: source.id, ranges: [{ startMs: 17_167, endMs: 32_167 }] });
+    const { session, invoke } = proposalSession(server, over);
+    invoke.mockResolvedValueOnce(over).mockResolvedValueOnce(replyWithDraft({ projectId: source.id, ranges: [{ startMs: 15_000, endMs: 30_000 }] }));
+    const draft = await session.sendMessage({ ...input, conversationId: 'corrected' });
+    const note = String(invoke.mock.calls[1]![0].at(-1)!.content);
+    expect(note).toContain('use startMs 15000 and endMs 30000');
+    expect(note).toContain('use startMs 17167 and endMs 30000');
+    expect(draft.editDraft).toBeDefined();
+    expect(draft.error).toBeUndefined();
+    expect(draft.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual([request]);
+    expect(JSON.stringify(draft.messages)).not.toContain('[OpenScene check]');
+    expect(await projects.list()).toHaveLength(1);
+    // A range that starts after the end, or a second mistake, is reported instead of argued about.
+    const stubborn = proposalSession(server, over);
+    expect((await stubborn.session.sendMessage({ ...input, conversationId: 'stubborn' })).error).toContain('runs past the end');
+    expect(stubborn.invoke).toHaveBeenCalledTimes(2);
+    const lost = proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [{ startMs: 40_000, endMs: 55_000 }] }));
+    expect((await lost.session.sendMessage({ ...input, conversationId: 'lost' })).editDraft).toBeUndefined();
+    expect(lost.invoke).toHaveBeenCalledTimes(1);
+  });
+});
+
 it('rejects malformed, unsupported and stale drafts without creating an edit', async () => {
   await withProposalProject(async (projects, server, source) => {
     const input = { conversationId: 'invalid-proposal', text: request, modelId, activeProject: {

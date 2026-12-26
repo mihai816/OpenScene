@@ -36,10 +36,10 @@ export function effectCssTransform(effects: ClipEffects): string {
   return `translate(${effects.positionX}px, ${effects.positionY}px) scale(${effects.scale}) rotate(${effects.rotation}deg)`;
 }
 
-/** The row's place in the frame. Percentages of the export frame, so the pane can be any size. */
+/** The row's place in the frame. Percentages of the export frame, so the pane can be any size; the half pixel closes the seam a fractional edge leaves. */
 export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number; readonly height: number }): CSSProperties {
   const row = clipPanelRect(panel, frame);
-  return { position: 'absolute', left: 0, width: '100%', top: `${row.y / frame.height * 100}%`, height: `${row.height / frame.height * 100}%`, overflow: 'hidden' };
+  return { position: 'absolute', left: 0, width: '100%', top: `${row.y / frame.height * 100}%`, height: `calc(${row.height / frame.height * 100}% + 0.5px)`, overflow: 'hidden' };
 }
 
 /**
