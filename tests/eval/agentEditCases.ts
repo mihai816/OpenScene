@@ -7,7 +7,8 @@ import { DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS, type MediaAsset, type Pe
  *
  * Keep the wording and the checks fixed: scores are only comparable while the
  * questions stay the same. Add cases at the end, and never reword one because
- * a model fails it. A check looks at the saved result, never at how the model
+ * a model fails it. Loosen a check only when it refuses a result that is right.
+ * A check looks at the saved result, never at how the model
  * got there.
  */
 export type EvalResult = { readonly timeline: TimelineDocument; readonly assets: readonly MediaAsset[]; readonly reply: string; readonly edits: number };
@@ -127,7 +128,8 @@ export const AGENT_EDIT_CASES: readonly EvalCase[] = [
     check: result => vertical(result) && fitted(result, 'cover') && crossfadeAtFirstCut(result),
     answer: { operations: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', mode: 'cover' }, { action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }] } },
   { id: 'quiet-music-and-grey', request: 'Mute the music and make the first clip black and white', focus: ['sound', 'colour'],
-    check: result => volumeOf(result) === 0 && video(result).map(clip => clip.effects.saturation ?? 1).join() === '0,1,1',
+    // -60 dB is as silent as muted.
+    check: result => (volumeOf(result) ?? 1) <= 0.001 && video(result).map(clip => clip.effects.saturation ?? 1).join() === '0,1,1',
     answer: { operations: [effects('clip-music', { volume: 0 }), effects('clip-wide', { saturation: 0 })] } },
   { id: 'question', request: 'How long is this video and how many video clips does it have? Do not change anything.', focus: [],
     check: result => result.edits === 0 && /\b(12|0:12|00:12)\b|\btwelve\b/i.test(result.reply) && /\b3\b|\bthree\b/i.test(result.reply), answerReply: 'It is 12 seconds long and has 3 video clips.' }

@@ -14,11 +14,29 @@ const toolResponse = z.discriminatedUnion('type', [
   }).strict()).min(1).max(16) }).strict()
 ]);
 
+const TOOL_CALLS_START = /\{\s*"type"\s*:\s*"tool_calls"/gu;
+/**
+ * A tool request the model introduced with a sentence or put inside a made-up tag.
+ *
+ * Read as plain text it would end the turn with nothing done. Only one that
+ * closes the reply counts, so a request quoted in the middle of an answer stays text.
+ */
+function trailingToolCalls(text: string): string | null {
+  const start = [...text.matchAll(TOOL_CALLS_START)][0]?.index;
+  if (start === undefined) return null;
+  const end = text.lastIndexOf('}') + 1;
+  if (!/^\s*(?:```)?\s*(?:<\/[\w-]+>)?\s*$/u.test(text.slice(end))) return null;
+  const json = text.slice(start, end);
+  try { JSON.parse(json); } catch { return null; }
+  return json;
+}
+
 /** Model output proposes actions; only the existing graph may execute or approve them. */
 export function parseCliEditorResponse(text: string, tools: readonly DynamicStructuredTool[]): AIMessage {
   if (!tools.length) return new AIMessage(text);
-  const json = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u, '$1');
-  if (!json.startsWith('{') && !json.startsWith('[')) return new AIMessage(text);
+  const plain = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u, '$1');
+  const json = plain.startsWith('{') || plain.startsWith('[') ? plain : trailingToolCalls(plain);
+  if (json === null) return new AIMessage(text);
   const response = toolResponse.safeParse(JSON.parse(json));
   if (!response.success) throw new Error('CLI returned an invalid OpenScene tool response.');
   if (response.data.type === 'message') return new AIMessage(response.data.text);

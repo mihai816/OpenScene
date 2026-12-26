@@ -76,6 +76,14 @@ describe('CLI project editor protocol', () => {
   it('retains final-answer text and leaves plain JSON utility output unchanged when no tools are bound', () => {
     expect(parseCliEditorResponse('{"type":"message","text":"Checked 9 seconds."}', tools).content).toBe('Checked 9 seconds.');
     expect(parseCliEditorResponse('Checked 9 seconds.', tools).content).toBe('Checked 9 seconds.');
+    // Shapes Claude Haiku really sent. Each used to end the turn as text.
+    const wrapped = '{"type":"tool_calls","text":"Reading the timeline.","calls":[{"name":"getProjectTimeline","args":{"projectId":"project-1"}}]}';
+    for (const reply of [`<invoke_tool>\n${wrapped}\n</invoke_tool>`, `<invoke_json>\n${wrapped}`, `I'll check the clip first.\n\n\`\`\`json\n${wrapped}\n\`\`\``]) {
+      expect(parseCliEditorResponse(reply, tools).tool_calls).toMatchObject([{ name: 'getProjectTimeline', args: { projectId: 'project-1' } }]);
+    }
+    for (const answer of [`The subtitle says ${wrapped} and I left it alone.`, 'Broken: {"type":"tool_calls","calls":[', `Two: ${wrapped} ${wrapped}`]) {
+      expect(parseCliEditorResponse(answer, tools)).toMatchObject({ content: answer, tool_calls: [] });
+    }
     expect(parseCliEditorResponse('{"candidates":[]}', []).content).toBe('{"candidates":[]}');
   });
 });

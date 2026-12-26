@@ -116,6 +116,7 @@ async function askModel(entry: EvalCase, directory: string, media: (name: string
     ...createSpeechGenerationTools(absent, projects), createSubtitleExportTool(absent, absent, absent), createHyperframesTool(absent, projects),
     createCozyStudioTool(join(root, 'studio')), ...createReelTools(absent, () => 'Watching whole recordings is not available in this test.')];
   let calls = 0, largestInput = 0;
+  const sent: unknown[] = [];
   const createModel = createAgentChatModel(tools);
   const signal = AbortSignal.timeout(LIMIT_MS);
   const session = new AgentChatSessionManager(buildAgentChatGraph({
@@ -127,6 +128,7 @@ async function askModel(entry: EvalCase, directory: string, media: (name: string
       return { invoke: async (messages: BaseMessage[], options) => {
         const reply = await handle.invoke(messages, { ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal });
         calls++;
+        sent.push(...('tool_calls' in reply ? reply.tool_calls as { name: string; args: unknown }[] : []).filter(call => CHILD_EDIT_TOOL_NAMES.has(call.name)).map(call => call.args));
         largestInput = Math.max(largestInput, (reply as unknown as { readonly usage_metadata?: { readonly input_tokens?: number } }).usage_metadata?.input_tokens ?? 0);
         return reply;
       } };
@@ -149,5 +151,8 @@ async function askModel(entry: EvalCase, directory: string, media: (name: string
   const reply = turn.messages.at(-1)?.text ?? '';
   const passed = entry.check({ timeline: latest.timeline, assets: latest.assets, reply, edits: saved.length - 1 });
   await rm(root, { recursive: true, force: true });
-  return { passed, calls, largestInput, ms, areas: turn.focusAreas?.join('+') ?? '', edits: saved.length - 1, detail: `${turn.error ?? ''} ${reply}`.replace(/\s+/g, ' ').trim().slice(0, 160) };
+  return { passed, calls, largestInput, ms, areas: turn.focusAreas?.join('+') ?? '', edits: saved.length - 1,
+    // What was asked of the editor, so a failure can be judged afterwards.
+    sent: JSON.stringify(sent).slice(0, 1500),
+    detail: `${turn.error ?? ''} ${reply}`.replace(/\s+/g, ' ').trim().slice(0, 160) };
 }

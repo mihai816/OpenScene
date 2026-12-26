@@ -82,6 +82,24 @@ It needs FFmpeg and the model, and uses the agent loop, tools and saved projects
 
 The ordinary test run needs no model. It checks that every case accepts a correct answer and rejects an unchanged project.
 
+### Results on 2026-12-26
+
+Requests with the right saved result. These were scripted conversations with real models and tools, not the app window.
+
+| Model | Everything | Auto |
+| --- | --- | --- |
+| Qwen3.5 9B, revision `0962191`, one round | 12 of 24 | 22 of 24 |
+| Qwen3.5 9B, revision `0590ddc` | 12 of 24, then 7 of 10 | 20 and 21 of 24 |
+| Claude Haiku, `0590ddc`, one round | 18 of 24 | 23 of 24 |
+| Claude Code default model (Opus 5.6), `0590ddc`, one round | 24 of 24 | 23 of 24 |
+
+- Average time per request fell from 32 to 24 seconds with Haiku and from 34 to 19 with the default model.
+- All six Haiku misses with Everything were tool requests wrapped in extra text, which the app took for a final answer. The app now reads those; Haiku has not been scored again since.
+- The one miss of the default model with Auto, a fade-out, was not inspected: the test did not record edits then. It does now.
+- One Qwen miss with Auto had set the music to -60 dB instead of muting it. The check refused that and has since been loosened.
+- Qwen with Auto got the Korean request to move a clip wrong in both later rounds, after picking Framing for it.
+- The last Qwen round with Everything stopped after ten requests because the graphics driver failed.
+
 ## Checked with local models
 
 On 2026-12-26, Qwen3.5 9B in Ollama received three plain requests, three times each, on a project of three mixed-size test clips. Every proposed edit was approved, and the saved timeline was checked. These were scripted conversations with the real model and tools, not the app window.
