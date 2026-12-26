@@ -29,6 +29,7 @@ export type EditorMediaLibraryProps = {
   readonly selectedAssetId: string;
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
   readonly onImport: () => void;
+  readonly onDropFiles?: (files: readonly File[]) => void;
   readonly onImportReference?: () => void;
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
@@ -70,6 +71,7 @@ export function EditorMediaLibrary({
   selectedAssetId,
   onFiltersChange,
   onImport,
+  onDropFiles,
   onImportReference,
   onSelect,
   onPlace,
@@ -91,7 +93,16 @@ export function EditorMediaLibrary({
   const canPlaceSelected = hasProject && !busy && selectedAsset !== null && (selectedAsset.ready || allowUnreadyPlacement);
 
   return (
-    <section className="asset-bin" aria-label={title}>
+    <section className="asset-bin" aria-label={title}
+      onDragOver={event => {
+        if (onDropFiles && !busy && event.dataTransfer.types.includes('Files')) event.preventDefault();
+      }}
+      onDrop={event => {
+        const files = [...event.dataTransfer.files];
+        if (!onDropFiles || busy || files.length === 0) return;
+        event.preventDefault();
+        onDropFiles(files);
+      }}>
       <div className="panel-heading asset-bin__header">
         <h2 className="asset-bin__title">{title}</h2>
         <LibraryViewToggle mode={viewMode} onChange={setViewMode} />

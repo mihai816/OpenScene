@@ -26,6 +26,7 @@ export const IPC_CHANNELS = {
   projectsDelete: 'projects:delete',
   projectsRename: 'projects:rename',
   projectAssetsImport: 'project-assets:import',
+  projectAssetsImportDropped: 'project-assets:import-dropped',
   projectRecordingResultImport: 'project-assets:import-recording-result',
   projectAssetMetadataUpdate: 'project-assets:update-metadata',
   projectAssetRemove: 'project-assets:remove',

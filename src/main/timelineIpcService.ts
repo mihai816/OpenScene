@@ -7,6 +7,7 @@ import type { ApiResponse } from '../shared/models';
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  ImportProjectAssetsInput,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,
@@ -189,10 +190,26 @@ export class TimelineIpcService {
       if (selectedFiles.canceled) {
         return ok({ assets: [] });
       }
-      assertAssetSelectionCount(selectedFiles.filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
-      const imports = selectedFiles.filePaths.map((sourcePath) =>
-        this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath)
-      );
+      return await this.importSelectedFiles(input, selectedFiles.filePaths);
+    } catch (error: unknown) {
+      return safeProjectError(error, 'FILE_WRITE_FAILED', 'Selected media could not be imported.');
+    }
+  }
+
+  /** Files dropped from the system's file manager. The preload reads their paths; the page never sees them. */
+  async importDroppedAssets(payload: unknown): Promise<ApiResponse<ImportProjectAssetsResult>> {
+    const { filePaths, ...request } = (typeof payload === 'object' && payload !== null ? payload : {}) as { readonly filePaths?: unknown };
+    const input = parseImportProjectAssetsInput(request);
+    if (input === null || !Array.isArray(filePaths) || !filePaths.every((path): path is string => typeof path === 'string' && path.length > 0)) {
+      return fail('INVALID_INPUT', 'Only files from this computer can be dropped here.');
+    }
+    return this.importSelectedFiles(input, filePaths);
+  }
+
+  private async importSelectedFiles(input: ImportProjectAssetsInput, filePaths: readonly string[]): Promise<ApiResponse<ImportProjectAssetsResult>> {
+    try {
+      assertAssetSelectionCount(filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
+      const imports = filePaths.map((sourcePath) => this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath));
       return ok({ assets: await this.dependencies.assets.importMany(imports) });
     } catch (error: unknown) {
       if (error instanceof AssetImportValidationError) {

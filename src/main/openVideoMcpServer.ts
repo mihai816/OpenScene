@@ -73,6 +73,7 @@ import type { TranscriptionService } from './transcriptionService';
 import type { ShortsService } from './shortsService';
 import type { ShortsStartInput, ShortsJob } from '../shared/shortsTypes';
 import type { ApiResponse } from '../shared/models';
+import { heardTimeline } from '../shared/trackSound';
 import { fail } from './ipcResponses';
 import {
   extractVideoFrames,
@@ -401,7 +402,8 @@ export class OpenVideoMcpServer {
               id: track.id,
               kind: track.kind,
               name: track.name,
-              ...(track.kind === 'audio' ? { mix: track.mix } : {}),
+              ...(track.kind === 'audio' ? { mix: track.mix } : track.muted ? { muted: true } : {}),
+              ...(track.solo ? { solo: true } : {}),
               clips: track.clips.map((clip) => ({
                 id: clip.id,
                 assetId: clip.assetId,
@@ -1288,7 +1290,7 @@ export class OpenVideoMcpServer {
       const ffmpeg = await discoverFfmpeg();
       if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
       const music = new Set(project.timeline.tracks.filter(track => track.kind === 'audio' && (track.mix.duckDb ?? 0) > 0).map(track => track.id));
-      const voices = project.timeline.tracks.filter(track => !music.has(track.id) && (track.kind === 'video' || !track.mix.muted))
+      const voices = heardTimeline(project.timeline).tracks.filter(track => !music.has(track.id) && (track.kind === 'video' || !track.mix.muted))
         .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume')
           && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image'
           && (params.assetIds === undefined || params.assetIds.includes(clip.assetId)));
@@ -1473,7 +1475,7 @@ export class OpenVideoMcpServer {
     try {
       const project = await this.projectStore.open(params.projectId);
       if (!project) return { success: false, error: 'Project not found.' };
-      const heard = project.timeline.tracks.filter(track => track.kind === 'video' || !track.mix.muted)
+      const heard = heardTimeline(project.timeline).tracks.filter(track => track.kind === 'video' || !track.mix.muted)
         .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume') && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image');
       const assetIds = [...new Set(heard.map(clip => clip.assetId))].filter(id => params.assetIds === undefined || params.assetIds.includes(id));
       if (assetIds.length === 0) return { success: false, error: 'No audible clip on this timeline matches.' };

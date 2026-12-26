@@ -44,7 +44,7 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
     setProject((current) => current === null || current.id !== projectId ? current : { ...current, assets: mergeImportedAssets(current.assets, importedAssets) });
   }, [setProject]);
 
-  const importAssets = useCallback(async (acceptedKinds?: readonly MediaKind[], options?: { readonly placeFirstVideo?: boolean }) => {
+  const importAssets = useCallback(async (acceptedKinds?: readonly MediaKind[], options?: { readonly placeFirstVideo?: boolean; readonly files?: readonly File[] }) => {
     const targetProject = project ?? await createProjectForImport?.();
     if (targetProject == null) return;
     const projectId = targetProject.id;
@@ -52,7 +52,7 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
     const input = acceptedKinds === undefined ? { projectId } : { projectId, acceptedKinds };
     let response: Awaited<ReturnType<typeof window.videoTool.importProjectAssets>>;
     try {
-      response = await window.videoTool.importProjectAssets(input);
+      response = await (options?.files ? window.videoTool.importDroppedAssets(projectId, options.files) : window.videoTool.importProjectAssets(input));
     } catch (error: unknown) {
       presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: projectAssetImportFailureMessage(error) } });
       return;

@@ -1,4 +1,5 @@
 import { clipSpeed } from './timelineClipGeometry';
+import { heardTimeline } from './trackSound';
 import { DEFAULT_CLIP_EFFECTS, type ClipEffects, type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
 
 /**
@@ -7,7 +8,8 @@ import { DEFAULT_CLIP_EFFECTS, type ClipEffects, type PersistedTimelineClip, typ
  * A media element can only be made quieter. Everything else the export does to
  * sound has to be rendered to be heard.
  */
-export function needsFinishedSound({ tracks, loudnessLufs }: TimelineDocument): boolean {
+export function needsFinishedSound(timeline: TimelineDocument): boolean {
+  const { tracks, loudnessLufs } = heardTimeline(timeline);
   const sounding = tracks.filter((track) => track.clips.length > 0);
   if (sounding.length === 0) return false;
   return loudnessLufs !== undefined || sounding.some((track) =>
@@ -18,7 +20,8 @@ export function needsFinishedSound({ tracks, loudnessLufs }: TimelineDocument): 
 const SOUND_EFFECTS = ['volume', 'speed', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing'] as const satisfies readonly (keyof ClipEffects)[];
 
 /** The edit with everything that cannot be heard left out, so a change to the picture alone keeps the same sound. */
-export function finishedSoundTimeline({ schemaVersion, tracks, loudnessLufs }: TimelineDocument): TimelineDocument {
+export function finishedSoundTimeline(timeline: TimelineDocument): TimelineDocument {
+  const { schemaVersion, tracks, loudnessLufs } = heardTimeline(timeline);
   const heard = <Clip extends PersistedTimelineClip>(clip: Clip): Clip => ({
     ...clip,
     effects: { ...DEFAULT_CLIP_EFFECTS, ...Object.fromEntries(SOUND_EFFECTS.flatMap((name) => clip.effects[name] === undefined ? [] : [[name, clip.effects[name]]])) },

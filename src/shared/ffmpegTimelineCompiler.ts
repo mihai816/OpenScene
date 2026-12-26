@@ -27,6 +27,7 @@ import type {
 } from './timelineTypes';
 import { resolvedTitleStyle, titleOutputPosition } from './captionStyle';
 import type { TitleFontKey } from './titleTypography';
+import { heardTimeline } from './trackSound';
 import { DEFAULT_METADATA_PRIVACY_MODE, ffmpegMetadataPrivacyArgs, type MetadataPrivacyMode } from './metadataPrivacy';
 
 export type CompileFfmpegTimelineInput = {
@@ -613,7 +614,8 @@ function snapToFrame(atMs: number, frameRate: number, durationMs: number): numbe
   return Math.max(0, frame) * 1_000 / frameRate;
 }
 
-export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): CompiledFfmpegTimeline {
+export function compileFfmpegTimeline(request: CompileFfmpegTimelineInput): CompiledFfmpegTimeline {
+  const input: CompileFfmpegTimelineInput = { ...request, timeline: heardTimeline(request.timeline) };
   const durationMs = timelineDurationMs(input.timeline);
   if (durationMs <= 0) {
     throw new FfmpegTimelineError('Timeline has no media to export.');

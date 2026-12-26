@@ -214,10 +214,14 @@ type TimelineTrackBase = {
   readonly id: string;
   readonly name: string;
   readonly clips: readonly PersistedTimelineClip[];
+  /** While any track is solo, only solo tracks are heard. Absent is off. */
+  readonly solo?: boolean;
 };
 
 export type VideoTimelineTrack = TimelineTrackBase & {
   readonly kind: 'video';
+  /** Silences the sound of its clips and keeps their picture. Absent is heard. */
+  readonly muted?: boolean;
 };
 
 export type AudioTimelineTrack = TimelineTrackBase & {

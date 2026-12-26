@@ -1,3 +1,4 @@
+import { heardTimeline } from '../../../shared/trackSound';
 import { clipFadeFactor } from '../../../shared/clipFades';
 import { keyframedValue } from '../../../shared/clipKeyframes';
 import { evaluateClipMotion } from '../../../shared/clipMotion';
@@ -203,7 +204,8 @@ function audioPanGains(volume: number, mix: AudioTrackMix): Pick<ProgramMonitorA
   };
 }
 
-export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview {
+export function buildProgramMonitorPreview(request: ProgramMonitorPreviewInput): ProgramMonitorPreview {
+  const input: ProgramMonitorPreviewInput = { ...request, timeline: heardTimeline(request.timeline) };
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]));
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
   const otherVisualLayers: ProgramMonitorVisualLayer[] = [];

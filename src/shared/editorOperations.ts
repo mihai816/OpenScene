@@ -5,6 +5,7 @@ import { parseTimelineDocument } from './timelineDocumentValidators';
 import { addTrack, removeTrack, renameTrack } from './timelineLogic';
 import { deleteClip, moveClip, placeClip, reorderClips, splitClip, trimClipLeft, trimClipRight, updateClipEffects } from './timelineClipLogic';
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
+import { setTrackSound } from './trackSound';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
 import { CAPTION_ANIMATIONS, applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
@@ -37,7 +38,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.mask': ['clipId', 'shape', 'focusX', 'focusY', 'size', 'corner', 'width'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
-  'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
+  'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.sound': ['trackId', 'muted', 'solo'], 'track.reorder': ['trackIds'],
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
   'audio.loudness': ['lufs'],
   'transition.set': ['atMs', 'type', 'durationMs'], 'transition.remove': ['atMs']
@@ -419,6 +420,10 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           case 'track.remove': changed = removeTrack(next, id(op.trackId)); break;
           case 'track.rename': { if (typeof op.name !== 'string') throw new Error('A track name is required.'); changed = renameTrack(next, id(op.trackId), op.name); break; }
           case 'track.mix': changed = updateAudioTrackMix(next, { trackId: id(op.trackId), mix: record(op.mix) }); break;
+          case 'track.sound': {
+            if ((op.muted === undefined && op.solo === undefined) || [op.muted, op.solo].some(value => value !== undefined && typeof value !== 'boolean')) throw new Error('Send muted or solo as true or false.');
+            changed = setTrackSound(next, id(op.trackId), { ...(op.muted === undefined ? {} : { muted: op.muted as boolean }), ...(op.solo === undefined ? {} : { solo: op.solo as boolean }) }); break;
+          }
           case 'track.reorder': {
             if (!Array.isArray(op.trackIds) || op.trackIds.length !== next.tracks.length || new Set(op.trackIds).size !== next.tracks.length || op.trackIds.some(value => !next.tracks.some(track => track.id === value))) throw new Error('List every track id exactly once.');
             changed = { ...next, tracks: op.trackIds.map(value => next.tracks.find(track => track.id === value)!) }; break;
@@ -485,7 +490,7 @@ export function editingCapabilities() {
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement, fontFamily. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
-      audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off.',
+      audio: 'track.sound with muted or solo silences whole tracks, video tracks included, and keeps their picture; while any track is solo only solo tracks are heard. track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off.',
       masks: 'clip.mask cuts a clip to a circle or rounded square around focusX, focusY of its own picture, such as a face; size (0.1-1) is how much of the short side it takes. corner (topLeft, topRight, bottomLeft, bottomRight) and width (share of the frame, default 0.32) then place it, clear of app buttons. For a face camera, put that clip on a video track above the footage it covers. shape none brings back the whole picture.',
       panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },

@@ -3282,6 +3282,18 @@ button {
   background: transparent;
 }
 
+.timeline-stack-button { gap: var(--space-1); }
+
+.timeline-title-input {
+  position: absolute;
+  inset-block: 2px;
+  z-index: 6;
+  inline-size: 180px;
+  min-block-size: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-caption);
+}
+
 .button-hint {
   position: fixed;
   pointer-events: none;

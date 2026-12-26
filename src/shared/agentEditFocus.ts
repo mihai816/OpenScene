@@ -80,11 +80,11 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }]
   },
   sound: {
-    operations: ['clip.effects', 'track.mix', 'audio.loudness', 'track.add', 'clip.add', 'clip.move', 'clip.trim', 'clip.split', 'clip.delete', ...KEYFRAMES],
+    operations: ['clip.effects', 'track.mix', 'track.sound', 'audio.loudness', 'track.add', 'clip.add', 'clip.move', 'clip.trim', 'clip.split', 'clip.delete', ...KEYFRAMES],
     effects: ['volume', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing'],
     tools: ['transcribeProjectVideoRange', 'measureProjectEdit', 'getSpeechGenerationOptions', 'generateProjectSpeech', 'saveGeneratedProjectSpeech'], imports: true,
     limit: 'On video clips change only volume and denoise. On audio clips you may also add, move, trim, split, delete and fade.',
-    guidance: 'volume 1 is normal and 0 is silent; it works on audio clips and on the sound of video clips. Start denoise near 0.4. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
+    guidance: 'volume 1 is normal and 0 is silent; it works on audio clips and on the sound of video clips. Start denoise near 0.4. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. track.sound with muted true or false silences any whole track, video tracks included, and solo true leaves only solo tracks heard. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.3 } }]
   },
   titles: {

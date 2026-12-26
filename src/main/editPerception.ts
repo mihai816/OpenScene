@@ -22,6 +22,7 @@ import { confinedAssetPaths } from './editedFrameRenderer';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { moveLongFilterToScript } from './ffmpegFilterScript';
+import { heardTimeline } from '../shared/trackSound';
 import { compileFfmpegTimeline } from './ffmpegTimelineCompiler';
 import { localProcesses } from './localProcesses';
 import { prepareTimelineTitleFonts } from './timelineTitleFonts';
@@ -210,7 +211,7 @@ export class EditPerception {
   }
 
   private measureSound(project: LocalProjectSnapshot, musicTrackIds: readonly string[] | undefined, signal?: AbortSignal): Promise<SoundReview | null> {
-    const { timeline } = project;
+    const timeline = heardTimeline(project.timeline);
     const unknown = musicTrackIds?.find((id) => !timeline.tracks.some((track) => track.id === id && track.kind === 'audio'));
     if (unknown !== undefined) throw new PerceptionError(`${unknown} is not an audio track of this edit.`);
     return this.withSoundRenderer(project, signal, async (render, ffmpegPath, paths, audible) => {
