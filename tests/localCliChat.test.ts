@@ -52,6 +52,10 @@ vi.mock('node:child_process', async importOriginal => {
             emit({event: 'result', result: {status: 'SUCCESS', response: 'Try a tighter cut.'}});
             return;
           }
+          if (process.argv[1] === 'structured') {
+            emit({type: 'result', subtype: 'success', result: 'Here it is.', structured_output: {frames: [1]}});
+            return;
+          }
           if (process.argv[1] === 'auth-error') {
             emit({type: 'result', subtype: 'error', is_error: true, result: 'Not logged in'});
             process.exitCode = 1;
@@ -116,6 +120,15 @@ describe('Local CLI chat runtimes', () => {
     expect(onText.mock.calls).toEqual([['Try '], ['Try a tighter cut.']]);
     expect(fixture.args).toContain('--strict-mcp-config');
     expect(fixture.args.slice(fixture.args.indexOf('--tools'), fixture.args.indexOf('--tools') + 2)).toEqual(['--tools', '']);
+  });
+
+  it('returns the structured answer when a shape was asked for', async () => {
+    fixture.mode = 'structured';
+    const jsonSchema = { type: 'object' };
+    expect((await invokeLocalChat('claude-code', [new HumanMessage('Shorten this')], { jsonSchema })).content).toBe('{"frames":[1]}');
+    expect(fixture.args.slice(fixture.args.indexOf('--json-schema')).slice(0, 2)).toEqual(['--json-schema', '{"type":"object"}']);
+    expect((await invokeLocalChat('claude-code', [new HumanMessage('Shorten this')])).content).toBe('Here it is.');
+    expect(fixture.args).not.toContain('--json-schema');
   });
 
   it('surfaces a useful login error from the official CLI', async () => {

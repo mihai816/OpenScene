@@ -287,7 +287,7 @@ export class ShortsService {
         } catch (error) {
           signal.throwIfAborted();
           await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'visual_cue_failed',
-            error: error instanceof VisualCueError ? error.message : 'The footage could not be looked at. Check that Ollama is running with a vision model and that FFmpeg is ready.' });
+            error: error instanceof VisualCueError ? error.message : 'The footage could not be looked at. Check that the selected model is available and can see images, and that FFmpeg is ready.' });
           return;
         }
       }

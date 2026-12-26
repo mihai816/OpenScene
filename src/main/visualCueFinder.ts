@@ -129,7 +129,7 @@ export async function findCueClips(input: FindCueClipsInput, deps: FindCueClipsD
 
   let frames = await look(planCueLooks(durationMs, activity), fraction => onProgress?.(0.1 + 0.65 * fraction));
   if (asked === 0) throw new VisualCueError('No pictures could be read from this video. Check that it plays, or import it again.');
-  if (answered * 2 < asked) throw new VisualCueError('The local model could not describe most of this video. Check that Ollama is running, or choose another local model with vision, such as qwen3.5.');
+  if (answered * 2 < asked) throw new VisualCueError('The model could not describe most of this video. Check that it is running or signed in, or choose another one that can see images, such as the local qwen3.5.');
 
   const found = rankCueRuns(findCueRuns(frames, durationMs), activity);
   const clips: { readonly run: CueRun; readonly range: CueRange; readonly places: readonly SubjectPlace[] }[] = [];
@@ -188,8 +188,9 @@ async function ask<T>(model: FootageModel, task: string, cue: string, frames: re
       ], { signal: AbortSignal.any([signal, AbortSignal.timeout(LOOK_TIMEOUT_MS)]), localOllamaJsonSchema: schema, localOllamaSteady: attempt === 0 });
       const answer = parse(response.content);
       if (answer) return answer;
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof VisualCueError) throw error;
     }
   }
   return null;

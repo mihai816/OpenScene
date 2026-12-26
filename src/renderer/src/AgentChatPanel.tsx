@@ -343,7 +343,9 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                 )}
                 {pendingApproval.toolName === 'createAutoClipShorts' && (
                   <p className="agent-chat-approval__description">{t(pendingApproval.args.visualCue
-                    ? "AutoClip looks at the footage with the local model and picks the parts that fit your description. It ignores speech and music, adds child edits, and saves MP4s in the project folder."
+                    ? localChatRuntime === 'claude-code'
+                      ? "AutoClip sends still pictures from the footage to Claude and picks the parts that fit your description. It ignores speech and music, adds child edits, and saves MP4s in the project folder."
+                      : "AutoClip looks at the footage with the local model and picks the parts that fit your description. It ignores speech and music, adds child edits, and saves MP4s in the project folder."
                     : "AutoClip uses the current timeline and its audio. It sends transcribed text to the selected model, adds child edits, and saves MP4s in the project folder.")}</p>
                 )}
                 <details className="agent-chat-approval__details"><summary>{t("요청 상세 보기")}</summary>

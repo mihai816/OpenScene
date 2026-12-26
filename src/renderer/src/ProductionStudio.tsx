@@ -3,6 +3,7 @@ import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import type { ShortsJob } from '../../shared/shortsTypes';
 import { CUE_CLIP_LIMITS } from '../../shared/visualCue';
 import { useAgentChat } from './AgentChatContext';
+import { ClaudeFootageConsent } from './ClaudeFootageConsent';
 import { useLlmModel } from './LlmProviderContext';
 import { ShortsReferencePicker } from './ProductionReferences';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
@@ -146,7 +147,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
             placeholder={t('For example: every working set, skip the rest periods.')} />
         </label>
         {cue.trim() && <>
-          <p>{t('Clips are picked from the picture, not from speech or music. This needs a local model that can see images.')}</p>
+          <p>{t('Clips are picked from the picture, not from speech or music. This needs a local model that can see images, or Claude Code.')}</p>
+          {localChatRuntime === 'claude-code' && <ClaudeFootageConsent />}
           <label className="production-studio__check"><input type="checkbox" checked={wholePicture} onChange={event => setWholePicture(event.target.checked)} />{t('Show the whole picture instead of filling the frame')}</label>
         </>}
         <label>{t('Reference video (optional)')}

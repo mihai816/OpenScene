@@ -1,5 +1,6 @@
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
+import { ClaudeFootageConsent } from './ClaudeFootageConsent';
 import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
@@ -482,6 +483,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
           <>
             <MetadataList items={[{ term: t('Projects'), description: t('Stored under local Electron user data.') }, { term: t('Exports'), description: t('Opened and revealed through main-process actions only.') }, { term: t('Provider secrets'), description: t('Sent to main-process safe storage instead of plain localStorage.') }]} />
             <StatusCard tone="success">{t('No account system, analytics, crash reporting, cloud upload, or hidden provider network work is implemented.')}</StatusCard>
+            <ClaudeFootageConsent />
             <Button variant="default" onClick={onReplayFirstRunOnboarding}>{t("Replay setup")}</Button>
           </>
         );
