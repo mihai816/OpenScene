@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { unsupportedFontCharacters } from '../../../shared/fontGlyphCoverage';
 import type { TimelineTitle } from '../../../shared/timelineTypes';
-import { titleFontCssFamily, type TitleFontKey, type TitleFontRequest } from '../../../shared/titleTypography';
+import { isCustomTitleFont, titleFontCssFamily, type TitleFontKey, type TitleFontRequest } from '../../../shared/titleTypography';
+import { TITLE_FONTS_CHANGED } from './useCustomTitleFonts';
 
 const fontBytes = new Map<TitleFontKey, Uint8Array>();
 const faces = new Map<TitleFontKey, Promise<Uint8Array>>();
@@ -26,6 +27,12 @@ export function useTitleFontFaces(titles: readonly TimelineTitle[]): { readonly 
   const key = JSON.stringify(titles.map(title => [title.text, resolvedTitleStyle(title).fontFamily ?? 'sans', resolvedTitleStyle(title).fontWeight]));
   const [loaded, setLoaded] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const retry = (): void => setAttempt(value => value + 1);
+    window.addEventListener(TITLE_FONTS_CHANGED, retry);
+    return () => window.removeEventListener(TITLE_FONTS_CHANGED, retry);
+  }, []);
   useEffect(() => {
     let current = true;
     setError(null);
@@ -33,11 +40,12 @@ export function useTitleFontFaces(titles: readonly TimelineTitle[]): { readonly 
       const style = resolvedTitleStyle(title);
       const bytes = await loadFace({ family: style.fontFamily ?? 'sans', weight: style.fontWeight });
       const missing = unsupportedFontCharacters(bytes, title.text);
-      if (missing === null || missing.length) throw new Error('The selected font cannot render all title characters. Try Korean sans for Hangul.');
+      if (missing === null || missing.length) throw new Error(isCustomTitleFont(style.fontFamily) && missing?.length
+        ? `The added font has no ${missing.slice(0, 5).join(' ')}. Choose another font for this text.` : 'The selected font cannot render all title characters. Try Korean sans for Hangul.');
     }))
       .then(() => { if (current) setLoaded(key); })
       .catch((reason: unknown) => { if (current) setError(reason instanceof Error ? reason.message : 'Title font could not be loaded.'); });
     return () => { current = false; };
-  }, [key]);
+  }, [key, attempt]);
   return { ready: key === loaded && error === null, error, fonts: fontBytes };
 }

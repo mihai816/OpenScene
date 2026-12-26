@@ -1,15 +1,17 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { applyCaptionPreset, CAPTION_ANIMATIONS, CAPTION_FONT_WEIGHTS, CAPTION_PLACEMENTS, CAPTION_STYLE_PRESETS, isAutomaticCaptionId, isSubtitleCaptionId, resolvedTitleStyle, type CaptionAnimation } from '../../../shared/captionStyle';
 import { DEFAULT_TITLE, type TimelineTitleStyle } from '../../../shared/timelineTypes';
-import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES, TITLE_FONT_LABELS, type TitleFontFamily } from '../../../shared/titleTypography';
+import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES, TITLE_FONT_LABELS, isCustomTitleFont, type TitleFontFamily } from '../../../shared/titleTypography';
 import { Button } from '../ui';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
+import { useCustomTitleFonts } from './useCustomTitleFonts';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 const ANIMATION_LABELS: Readonly<Record<CaptionAnimation, string>> = { none: 'None', pop: 'Pop', fade: 'Fade', slideUp: 'Slide up' };
 
 export function TypographyInspector({ editor }: { readonly editor: TimelineEditorController }): ReactElement {
   const [selectedId, setSelectedId] = useState('');
+  const added = useCustomTitleFonts();
   const titles = editor.project?.timeline.titles ?? [];
   const title = titles.find(entry => entry.id === selectedId) ?? editor.titleAtPlayhead;
   const style = title ? resolvedTitleStyle(title) : null;
@@ -47,10 +49,14 @@ export function TypographyInspector({ editor }: { readonly editor: TimelineEdito
           <PropertyRow label="Font"><select className="property-text-input" aria-label="Title font family" value={style.fontFamily ?? 'sans'}
             onChange={event => changeStyle({ fontFamily: event.currentTarget.value as TitleFontFamily })}>
             {TITLE_FONT_FAMILIES.map(family => <option key={family} value={family}>{TITLE_FONT_LABELS[family]}</option>)}
+            {added.fonts.map(font => <option key={font.family} value={font.family}>{font.label}</option>)}
+            {isCustomTitleFont(style.fontFamily) && !added.fonts.some(font => font.family === style.fontFamily) && <option value={style.fontFamily}>Font not on this computer</option>}
           </select></PropertyRow>
+          <Button className="inspector-action" onClick={() => void added.add().then(font => { if (font) changeStyle({ fontFamily: font.family }); })}>Add a font file…</Button>
+          {added.error && <p className="inspector-help" role="alert">{added.error}</p>}
           <PropertyRow label="Size (px)"><input className="property-number-input" type="number" aria-label="Title size" value={title.sizePx} min={8} max={512}
             onChange={event => editor.editTitle(title.id, { sizePx: Number(event.currentTarget.value) })} /></PropertyRow>
-          <PropertyRow label="Weight"><select className="property-text-input" aria-label="Title font weight" value={style.fontWeight}
+          <PropertyRow label="Weight"><select className="property-text-input" aria-label="Title font weight" value={style.fontWeight} disabled={isCustomTitleFont(style.fontFamily)} title={isCustomTitleFont(style.fontFamily) ? 'An added font file has one weight.' : undefined}
             onChange={event => changeStyle({ fontWeight: event.currentTarget.value as TimelineTitleStyle['fontWeight'] })}>
             {CAPTION_FONT_WEIGHTS.map(weight => <option key={weight} value={weight}>{weight === 'bold' ? 'Bold' : 'Regular'}</option>)}
           </select></PropertyRow>

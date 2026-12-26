@@ -70,7 +70,7 @@ Side effects of a permitted edit still happen: shortening or deleting a clip can
 
 ## The fixed agent test
 
-`tests/eval/agentEditCases.ts` holds 24 plain requests on one small project, each with a check of the saved result. Use it before and after adding a tool, an operation or a sentence of instructions, and keep the change only if the score holds.
+`tests/eval/agentEditCases.ts` holds 26 plain requests on one small project, each with a check of the saved result. Use it before and after adding a tool, an operation or a sentence of instructions, and keep the change only if the score holds.
 
 ```sh
 OPENSCENE_EVAL_MODEL=qwen3.5:9b npm run eval:agent
@@ -83,6 +83,8 @@ It needs FFmpeg and the model, and uses the agent loop, tools and saved projects
 The ordinary test run needs no model. It checks that every case accepts a correct answer and rejects an unchanged project.
 
 ### Results on 2026-12-26
+
+These used the first 24 requests; the two about fonts came later.
 
 Requests with the right saved result. These were scripted conversations with real models and tools, not the app window.
 

@@ -52,6 +52,8 @@ const music = (result: EvalResult) => {
   const track = result.timeline.tracks.find(entry => entry.kind === 'audio');
   return track?.kind === 'audio' ? { mix: track.mix ?? DEFAULT_AUDIO_TRACK_MIX, clips: track.clips } : null;
 };
+/** A font the user has added. Only its name matters here; nothing is drawn. */
+export const ADDED_FONT = { family: 'custom-beast-bold-1a2b3c4d', label: 'Beast Bold' } as const;
 const titles = (result: EvalResult) => result.timeline.titles ?? [];
 const fitted = (result: EvalResult, mode: 'cover' | 'contain') => {
   const output = result.timeline.output;
@@ -118,6 +120,12 @@ export const AGENT_EDIT_CASES: readonly EvalCase[] = [
   { id: 'change-title', request: 'Change the title to "Thanks for watching" and make it yellow', focus: ['titles'],
     check: result => { const [title, ...others] = titles(result), hex = title?.color.toLowerCase() ?? ''; return others.length === 0 && title?.text === 'Thanks for watching' && /^#[ef][0-9a-f][c-f][0-9a-f][0-7][0-9a-f]$/.test(hex); },
     answer: { operations: [{ action: 'title.update', titleId: 'title-1', changes: { text: 'Thanks for watching', color: '#ffff00' } }] } },
+  { id: 'serif-title', request: 'Give the title a serif font', focus: ['titles'],
+    check: result => titles(result).length === 1 && titles(result)[0]!.text === 'Old title' && titles(result)[0]!.style?.fontFamily === 'serif',
+    answer: { operations: [{ action: 'title.update', titleId: 'title-1', changes: { style: { fontFamily: 'serif' } } }] } },
+  { id: 'added-font-title', request: 'Use my Beast Bold font for the title', focus: ['titles'],
+    check: result => titles(result).length === 1 && titles(result)[0]!.text === 'Old title' && titles(result)[0]!.style?.fontFamily === ADDED_FONT.family,
+    answer: { operations: [{ action: 'title.update', titleId: 'title-1', changes: { style: { fontFamily: ADDED_FONT.family } } }] } },
   { id: 'remove-title', request: 'Remove the title', focus: ['titles'], check: result => titles(result).length === 0 && video(result).length === 3, answer: { operations: [{ action: 'title.remove', titleId: 'title-1' }] } },
   { id: 'black-and-white', request: 'Make every clip black and white', focus: ['colour'],
     check: result => video(result).length === 3 && video(result).every(clip => clip.effects.saturation === 0), answer: { operations: EVERY_CLIP.map(id => effects(id, { saturation: 0 })) } },

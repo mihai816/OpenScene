@@ -26,7 +26,7 @@ export function supportsDrawtext(filterListing: string): boolean {
  * in turn and takes the first that exists; none existing is a refusal, not a
  * silent skip.
  */
-export function fontCandidates(platform: string, weight: 'regular' | 'bold' = 'regular', family: import('./titleTypography').TitleFontFamily = 'sans'): readonly string[] {
+export function fontCandidates(platform: string, weight: 'regular' | 'bold' = 'regular', family: import('./titleTypography').BuiltInTitleFont = 'sans'): readonly string[] {
   if (family === 'korean') {
     if (platform === 'win32') return [weight === 'bold' ? 'C:\\Windows\\Fonts\\malgunbd.ttf' : 'C:\\Windows\\Fonts\\malgun.ttf'];
     if (platform === 'darwin') return ['/System/Library/Fonts/AppleSDGothicNeo.ttc'];
@@ -60,8 +60,9 @@ export function fontCandidates(platform: string, weight: 'regular' | 'bold' = 'r
 /**
  * FFmpeg reads the font path out of a filter string, where a backslash escapes
  * and a colon ends an option — so a Windows path has to be spelled for that
- * parser rather than for the filesystem.
+ * parser rather than for the filesystem. The path goes inside single quotes, so
+ * an apostrophe, as in a user name, has to step outside them.
  */
 export function escapeFontPath(path: string): string {
-  return path.replace(/\\/g, '/').replace(/:/g, '\\:');
+  return path.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'\\''");
 }

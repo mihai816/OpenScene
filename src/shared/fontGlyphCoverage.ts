@@ -58,6 +58,46 @@ export function unsupportedFontCharacters(bytes: Uint8Array, text: string): read
   } catch { return null; }
 }
 
+/** The full name saved in the font, such as "Anton Regular", preferring English. */
+function fontName({ view, tables }: FontReader): string {
+  const table = tables.get('name');
+  if (table === undefined) return '';
+  const strings = table + view.getUint16(table + 4);
+  let name = '', best = 0;
+  for (let index = 0; index < Math.min(view.getUint16(table + 2), 1024); index++) {
+    const at = table + 6 + index * 12, platform = view.getUint16(at), nameId = view.getUint16(at + 6);
+    if ((nameId !== 4 && nameId !== 1) || (platform !== 1 && platform !== 3)) continue;
+    const rank = (nameId === 4 ? 4 : 0) + (platform === 3 ? 2 : 1) + (view.getUint16(at + 4) === (platform === 3 ? 0x409 : 0) ? 1 : 0);
+    if (rank <= best) continue;
+    const length = view.getUint16(at + 8), start = strings + view.getUint16(at + 10);
+    let text = '';
+    for (let offset = 0; offset + (platform === 3 ? 1 : 0) < Math.min(length, 400); offset += platform === 3 ? 2 : 1) {
+      text += String.fromCharCode(platform === 3 ? view.getUint16(start + offset) : view.getUint8(start + offset));
+    }
+    text = text.replace(/[\p{C}"<>]/gu, '').replace(/ Regular$/u, '').trim().slice(0, 80);
+    if (text) { name = text; best = rank; }
+  }
+  return name;
+}
+
+export type TitleFontInspection = { readonly ok: true; readonly name: string; readonly outlines: 'ttf' | 'otf' } | { readonly ok: false; readonly reason: string };
+
+/** Whether the preview and FFmpeg would both draw this file, and draw it the same. */
+export function inspectTitleFont(bytes: Uint8Array): TitleFontInspection {
+  const refuse = (reason: string): TitleFontInspection => ({ ok: false, reason });
+  const kind = String.fromCharCode(...bytes.subarray(0, 4));
+  if (kind === 'ttcf') return refuse('This file holds several fonts. Choose a single TTF or OTF file.');
+  if (kind === 'wOFF' || kind === 'wOF2') return refuse('This is a web font. Download the TTF or OTF version.');
+  if (kind !== '\0\x01\0\0' && kind !== 'OTTO' && kind !== 'true') return refuse('This is not a TTF or OTF font file.');
+  try {
+    const font = readFont(bytes);
+    // The browser would pick a weight and FFmpeg the file's default, often the thinnest.
+    if (font.tables.has('fvar')) return refuse('This is a variable font, which can look different in the exported video. Choose a file for one weight, often in the "static" folder of the download.');
+    if ((!font.tables.has('glyf') && !font.tables.has('CFF ')) || !createFontTextMeasurer(bytes)) return refuse('This font has no outlines that captions can use.');
+    return { ok: true, name: fontName(font), outlines: font.tables.has('CFF ') ? 'otf' : 'ttf' };
+  } catch { return refuse('This font file is damaged or not supported.'); }
+}
+
 export type MeasureFontText = (text: string, sizePx: number) => number;
 /** Identical advance widths for preview and FFmpeg. A small layout reserve covers shaping/ink overhang. */
 export function createFontTextMeasurer(bytes: Uint8Array): MeasureFontText | null {

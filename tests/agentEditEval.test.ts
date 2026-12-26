@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,6 +11,7 @@ import { createAgentChatModel } from '../src/main/agentChatModel';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
+import { customTitleFonts } from '../src/main/customTitleFonts';
 import { createCozyStudioTool } from '../src/main/cozyStudio';
 import { createHyperframesTool } from '../src/main/hyperframesTool';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
@@ -25,7 +26,7 @@ import type { AgentFocusChoice } from '../src/shared/agentEditFocus';
 import { applyEditorOperations } from '../src/shared/editorOperations';
 import { retainTimelineRanges } from '../src/shared/retainTimelineRanges';
 import type { MediaAsset, TimelineDocument } from '../src/shared/timelineTypes';
-import { AGENT_EDIT_CASES, CLIP_MS, FIXTURE_CLIPS, fixtureTimeline, type EvalCase, type EvalResult } from './eval/agentEditCases';
+import { ADDED_FONT, AGENT_EDIT_CASES, CLIP_MS, FIXTURE_CLIPS, fixtureTimeline, type EvalCase, type EvalResult } from './eval/agentEditCases';
 
 const at = '2026-12-26T00:00:00.000Z';
 const fixtureAssets: readonly MediaAsset[] = [...Object.entries(FIXTURE_CLIPS).map(([id, [width, height]]) => ({ id, width, height, kind: 'video' as const })), { id: 'music', width: undefined, height: undefined, kind: 'audio' as const }]
@@ -75,6 +76,10 @@ describe.skipIf(!model)(`agent edits with ${model}`, () => {
           '-f', 'lavfi', '-i', `sine=frequency=440:duration=${CLIP_MS / 1000}`, '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', '-c:a', 'aac', media(name)])),
         run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=220:duration=${3 * CLIP_MS / 1000}`, media('music')])
       ]);
+      const fonts = join(directory, 'title-fonts');
+      await mkdir(fonts);
+      await writeFile(join(fonts, 'fonts.json'), JSON.stringify({ fonts: [{ ...ADDED_FONT, file: `${ADDED_FONT.family}.ttf` }] }));
+      await customTitleFonts.load(fonts);
       const queue = Array.from({ length: Number(env.OPENSCENE_EVAL_ROUNDS ?? 1) }, (_, round) => AGENT_EDIT_CASES.filter(candidate => !only || only.includes(candidate.id)).map(entry => ({ entry, round }))).flat();
       await Promise.all(Array.from({ length: Number(env.OPENSCENE_EVAL_PARALLEL ?? 1) }, async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
@@ -122,7 +127,7 @@ async function askModel(entry: EvalCase, directory: string, media: (name: string
   const session = new AgentChatSessionManager(buildAgentChatGraph({
     tools, mutatingToolNames: agentChatMutatingToolNames(tools), spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projects, activeId, targetId),
-    resolveProjectFamily: id => getSavedProjectFamily(projects, id), projectEditCheck: server,
+    resolveProjectFamily: id => getSavedProjectFamily(projects, id), projectEditCheck: server, customTitleFonts: () => customTitleFonts.list(),
     createModel: config => {
       const handle = createModel(config);
       return { invoke: async (messages: BaseMessage[], options) => {

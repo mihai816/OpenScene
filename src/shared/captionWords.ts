@@ -1,4 +1,5 @@
 import { applyCaptionPreset, CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, CAPTION_STYLE_PRESETS, isSubtitleCaptionId, parseTimelineTitleStyle, resolvedTitleStyle, type CaptionPresetId } from './captionStyle';
+import { isTitleFontFamily, UNKNOWN_TITLE_FONT } from './titleTypography';
 import type { CaptionWord, TimelineDocument, TimelineTitle, TimelineTitleStyle } from './timelineTypes';
 
 /** How long a caption takes to arrive. Short enough to land with the first word. */
@@ -127,8 +128,9 @@ export type RestyleCaptionsInput = {
   readonly uppercase?: boolean | undefined;
   readonly sizePx?: number | undefined;
   readonly placement?: TimelineTitleStyle['placement'] | undefined;
+  readonly fontFamily?: TimelineTitleStyle['fontFamily'];
 };
-export const RESTYLE_CAPTION_FIELDS = ['titleIds', 'preset', 'maxWords', 'highlightColor', 'animation', 'uppercase', 'sizePx', 'placement'] as const;
+export const RESTYLE_CAPTION_FIELDS = ['titleIds', 'preset', 'maxWords', 'highlightColor', 'animation', 'uppercase', 'sizePx', 'placement', 'fontFamily'] as const;
 
 function groupWords(words: readonly CaptionWord[], maxWords: number): readonly (readonly CaptionWord[])[] {
   const groups: CaptionWord[][] = [];
@@ -176,6 +178,7 @@ export function restyleCaptions(timeline: TimelineDocument, input: RestyleCaptio
   if (input.placement !== undefined && !(CAPTION_PLACEMENTS as readonly string[]).includes(input.placement)) throw new Error('Choose a supported caption placement.');
   if (input.sizePx !== undefined && !(Number.isFinite(input.sizePx) && input.sizePx >= 8 && input.sizePx <= 400)) throw new Error('Use a caption size from 8 to 400 pixels.');
   if (input.uppercase !== undefined && typeof input.uppercase !== 'boolean') throw new Error('uppercase is true or false.');
+  if (input.fontFamily !== undefined && !isTitleFontFamily(input.fontFamily)) throw new Error(UNKNOWN_TITLE_FONT);
   const titles = timeline.titles ?? [];
   const chosen = input.titleIds === undefined ? null : new Set(input.titleIds);
   if (chosen !== null && [...chosen].some((id) => !titles.some((title) => title.id === id))) throw new Error('Choose existing captions.');
@@ -190,7 +193,8 @@ export function restyleCaptions(timeline: TimelineDocument, input: RestyleCaptio
     const style = parseTimelineTitleStyle({ ...rest,
       ...(highlight === undefined ? {} : { highlightColor: highlight }),
       ...(input.animation === undefined ? {} : { animation: input.animation }),
-      ...(input.placement === undefined ? {} : { placement: input.placement }) });
+      ...(input.placement === undefined ? {} : { placement: input.placement }),
+      ...(input.fontFamily === undefined ? {} : { fontFamily: input.fontFamily }) });
     if (style === null) throw new Error('Use a #rrggbb highlight colour.');
     title = { ...title, style, ...(input.sizePx === undefined ? {} : { sizePx: input.sizePx }) };
     if (input.uppercase === true) {

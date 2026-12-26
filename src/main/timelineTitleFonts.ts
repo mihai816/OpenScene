@@ -2,7 +2,7 @@ import { resolvedTitleStyle } from '../shared/captionStyle';
 import { unsupportedFontCharacters } from '../shared/fontGlyphCoverage';
 import type { TimelineTitle } from '../shared/timelineTypes';
 import { FILTER_LIST_ARGS, escapeFontPath, supportsDrawtext } from '../shared/titleFont';
-import type { TitleFontFamily, TitleFontKey } from '../shared/titleTypography';
+import { isCustomTitleFont, missingTitleFont, type TitleFontFamily, type TitleFontKey } from '../shared/titleTypography';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { runFfmpegPreparationProbe } from './ffmpegEncoders';
 import { readTitleFontFile } from './titleFontData';
@@ -32,7 +32,7 @@ export async function prepareTimelineTitleFonts(executablePath: string, titles: 
       const probe = await runFfmpegPreparationProbe(executablePath, FILTER_LIST_ARGS);
       if (!supportsDrawtext(probe.exitCode === 0 ? probe.stdout : '')) throw new ExportAssetStagingError(FFMPEG_CAPTION_UNAVAILABLE);
       const file = await readTitleFontFile({ family, weight: style.fontWeight });
-      if (!file) throw new ExportAssetStagingError(`No ${style.fontWeight} system font could be found on this machine to draw titles with.`);
+      if (!file) throw new ExportAssetStagingError(isCustomTitleFont(family) ? missingTitleFont(family) : `No ${style.fontWeight} system font could be found on this machine to draw titles with.`);
       titleFontPaths.set(key, escapeFontPath(file.path));
       titleFontBytes.set(key, file.bytes);
     }

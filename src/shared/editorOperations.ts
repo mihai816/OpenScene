@@ -21,7 +21,7 @@ import { rampClip } from './clipRetime';
 import { DEFAULT_PROGRESS_BAR, parseProgressBar, PROGRESS_BAR_HEIGHT } from './progressBar';
 import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, SHAKE_RANGES, shakeClip, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
-import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
+import { DEFAULT_TITLE_SHADOW, isTitleFontFamily, TITLE_FONT_FAMILIES, UNKNOWN_TITLE_FONT } from './titleTypography';
 import { CANVAS_LAYOUT_MODES, layoutCanvas, type CanvasLayoutMode } from './canvasLayout';
 
 export const EDITOR_OPERATION_FIELDS = {
@@ -128,6 +128,7 @@ function updateTitleChanges(timeline: TimelineDocument, titleId: string, raw: un
   if (!hasAllowedKeys(changes, ['text', 'timelineStartMs', 'timelineEndMs', 'sizePx', 'color', 'positionX', 'positionY', 'style'])) throw new Error('Unknown title setting.');
   if (changes.style !== undefined) {
     const incoming = record(changes.style), previous = resolvedTitleStyle(title);
+    if (incoming.fontFamily !== undefined && !isTitleFontFamily(incoming.fontFamily)) throw new Error(UNKNOWN_TITLE_FONT);
     const style = parseTimelineTitleStyle({ ...previous, ...incoming,
       ...(incoming.shadow === undefined ? {} : { shadow: { ...(previous.shadow ?? DEFAULT_TITLE_SHADOW), ...record(incoming.shadow) } }) });
     if (!style) throw new Error('Invalid typography settings.');
@@ -457,7 +458,7 @@ export function editingCapabilities() {
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
-      captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
+      captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement, fontFamily. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off. Ducking, denoise and loudness are heard in the exported video, not in the editor preview.',
       panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },

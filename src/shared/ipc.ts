@@ -53,6 +53,8 @@ export const IPC_CHANNELS = {
   windowMenuAction: 'window-menu:action',
   windowCaptionTheme: 'window-menu:caption-theme',
   getTitleFontData: 'title-font:data',
+  listTitleFonts: 'title-font:list',
+  addTitleFont: 'title-font:add',
   transcriptionRuntimeStatus: 'transcription:runtime-status',
   transcriptionStart: 'transcription:start',
   transcriptionGetJob: 'transcription:get-job',

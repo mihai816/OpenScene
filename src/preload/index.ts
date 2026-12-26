@@ -55,7 +55,7 @@ import type { ChatGptOAuthStatus, OpenAiAuthMode } from '../shared/openAiAuth';
 import type { TimelineMenuCommandId, TimelineMenuState } from '../shared/timelineMenuCommands';
 import { parseTimelineMenuCommandId } from '../shared/timelineMenuCommands';
 import type { WindowMenuAction } from '../shared/windowMenuActions';
-import type { TitleFontData, TitleFontRequest } from '../shared/titleTypography';
+import type { CustomTitleFont, TitleFontData, TitleFontRequest } from '../shared/titleTypography';
 import type {
   CreateProjectInput,
   CreateProjectResult,
@@ -125,6 +125,9 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   shortsMaterialize(input: ShortsMaterializeInput): Promise<ApiResponse<ShortsJob>>;
   shortsExport(input: ShortsExportInput): Promise<ApiResponse<ShortsJob>>;
   getTitleFontData(request: TitleFontRequest): Promise<ApiResponse<TitleFontData>>;
+  listTitleFonts(): Promise<ApiResponse<readonly CustomTitleFont[]>>;
+  /** Asks the user for a font file. Null when they cancel. */
+  addTitleFont(): Promise<ApiResponse<CustomTitleFont | null>>;
   performWindowMenuAction(action: WindowMenuAction): void;
   setWindowCaptionTheme(mode: 'light' | 'dark'): void;
   onTimelineMenuCommand(listener: (commandId: TimelineMenuCommandId) => void): () => void;
@@ -289,6 +292,8 @@ const videoTool: VideoToolApi = {
   shortsMaterialize: input => ipcRenderer.invoke(IPC_CHANNELS.shortsMaterialize, input) as Promise<ApiResponse<ShortsJob>>,
   shortsExport: input => ipcRenderer.invoke(IPC_CHANNELS.shortsExport, input) as Promise<ApiResponse<ShortsJob>>,
   getTitleFontData: request => ipcRenderer.invoke(IPC_CHANNELS.getTitleFontData, request) as Promise<ApiResponse<TitleFontData>>,
+  listTitleFonts: () => ipcRenderer.invoke(IPC_CHANNELS.listTitleFonts),
+  addTitleFont: () => ipcRenderer.invoke(IPC_CHANNELS.addTitleFont),
   performWindowMenuAction: (action) => ipcRenderer.send(IPC_CHANNELS.windowMenuAction, action),
   setWindowCaptionTheme: (mode) => ipcRenderer.send(IPC_CHANNELS.windowCaptionTheme, mode),
   onTimelineMenuCommand: (listener) => {

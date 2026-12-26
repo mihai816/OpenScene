@@ -46,6 +46,7 @@ import type { AppSettings, CaptureSource } from '../shared/models';
 import { SourceCatalog, type RawCaptureSource } from '../shared/sourceCatalog';
 import type { MediaKind } from '../shared/timelineTypes';
 import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
+import { customTitleFonts } from './customTitleFonts';
 import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
@@ -507,6 +508,11 @@ function installDisplayMediaHandler(): void {
 
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
+  ipcMain.handle(IPC_CHANNELS.listTitleFonts, () => ({ ok: true, value: customTitleFonts.list() }));
+  ipcMain.handle(IPC_CHANNELS.addTitleFont, async () => {
+    const chosen = await dialog.showOpenDialog({ title: 'Add a font', properties: ['openFile'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf'] }] });
+    return chosen.canceled || !chosen.filePaths[0] ? { ok: true, value: null } : customTitleFonts.add(chosen.filePaths[0]);
+  });
   registerCaptureIpcHandlers({
     ipcMain,
     shell,
@@ -762,6 +768,7 @@ async function installIpcHandlers(): Promise<void> {
     // approval by default rather than because someone remembered a list.
     mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
     spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
+    customTitleFonts: () => customTitleFonts.list(),
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
     describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId)
@@ -793,6 +800,7 @@ app.setAboutPanelOptions({
 app.whenReady().then(async () => {
   await jevConfigStore.load();
   await footageSharing.load();
+  await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));
   installApplicationMenu(() => {
     // The user asked, so an up-to-date or failed answer is reported here where
     // the startup path stays quiet about both.

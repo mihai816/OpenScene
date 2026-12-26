@@ -200,6 +200,7 @@ function installVideoToolMock(initialProject: LocalProjectSnapshot) {
   }));
 
   const videoTool = {
+    listTitleFonts: vi.fn(async () => ({ ok: true as const, value: [] })),
     listProjects: vi.fn(async () => ({
       ok: true as const,
       value: [{

@@ -18,6 +18,8 @@ import { isValidClipEffects } from '../shared/timelineEffects';
 import { addTitle, removeTitle, updateTitle } from '../shared/timelineTitleLogic';
 import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from '../shared/timelineTransitionLogic';
 import { CUE_CLIP_LIMITS } from '../shared/visualCue';
+import { isCustomTitleFont, UNKNOWN_TITLE_FONT } from '../shared/titleTypography';
+import { customTitleFonts } from './customTitleFonts';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from '../shared/clipMotion';
 import {
   CLIP_CONTINUOUS_MOTIONS,
@@ -95,6 +97,13 @@ class ProjectEditValidationError extends Error {
   constructor(readonly rejection: ProjectEditRejection) { super(rejection.error); }
 }
 
+/** An agent can misspell a font id. Fonts the project already used are left alone, even when they are missing here. */
+function unknownAddedFont(before: TimelineDocument, after: TimelineDocument): string | null {
+  const used = (timeline: TimelineDocument) => new Set((timeline.titles ?? []).map(title => title.style?.fontFamily).filter(isCustomTitleFont));
+  const known = used(before);
+  return [...used(after)].some(family => !known.has(family) && !customTitleFonts.has(family)) ? UNKNOWN_TITLE_FONT : null;
+}
+
 function applyProjectEditTimeline(
   source: LocalProjectSnapshot,
   edit: z.infer<typeof projectEditInput>,
@@ -116,6 +125,8 @@ function applyProjectEditTimeline(
   }
   const result = applyEditorOperations(source.timeline, operations, source.assets);
   if (!result.success) return reject(result.error, { operationIndex: result.operationIndex, issue: result.issue });
+  const font = unknownAddedFont(source.timeline, result.timeline);
+  if (font) return reject(font);
   const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
   return violation ? reject(violation) : result.timeline;
 }
@@ -1141,7 +1152,8 @@ export class OpenVideoMcpServer {
 
   @McpTool({ description: 'Discover every supported editing operation, canvas block, parameter and quick-start workflow. Read this before constructing an editProject batch. Read-only; never returns paths.', input: z.object({}) })
   async getEditingCapabilities() {
-    return { success: true, ...editingCapabilities(), blocks: CANVAS_BLOCK_CATALOG,
+    const addedFonts = customTitleFonts.list();
+    return { success: true, ...editingCapabilities(), ...(addedFonts.length ? { addedTitleFonts: addedFonts } : {}), blocks: CANVAS_BLOCK_CATALOG,
       childEditTool: 'createProjectEdit',
       composition: {
         imports: [{ sourceProjectId: 'rendered-edit-id', assetId: 'rendered-media-id', as: 'intro-media' }],
@@ -1485,6 +1497,8 @@ export class OpenVideoMcpServer {
       if (!project) return { success: false, error: 'Project not found.' };
       const result = applyEditorOperations(project.timeline, params.operations, project.assets);
       if (!result.success) return result;
+      const font = unknownAddedFont(project.timeline, result.timeline);
+      if (font) return { success: false, error: font };
       await this.projectStore.saveTimeline(project.id, result.timeline);
       this.notifyProjectTimelineChanged?.(project.id);
       return { success: true, projectId: project.id, appliedOperations: params.operations.length, outputIds: result.outputIds };
