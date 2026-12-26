@@ -96,7 +96,8 @@ Requests with the right saved result. These were scripted conversations with rea
 | Claude Code default model (Opus 5.6), `0590ddc`, one round | 24 of 24 | 23 of 24 |
 
 - Average time per request fell from 32 to 24 seconds with Haiku and from 34 to 19 with the default model.
-- All six Haiku misses with Everything were tool requests wrapped in extra text, which the app took for a final answer. The app now reads those; Haiku has not been scored again since.
+- All six Haiku misses with Everything were tool requests wrapped in extra text, which the app took for a final answer. The app now reads those.
+- Scored again at `deb69d7` with two font requests added, Haiku with Auto got 25 of 26, and 23 of the first 24. The miss was a tool request in broken JSON, which ended the turn. A CLI model is now told what was wrong and asked again, up to four times; it has not been scored since.
 - The one miss of the default model with Auto, a fade-out, was not inspected: the test did not record edits then. It does now.
 - One Qwen miss with Auto had set the music to -60 dB instead of muting it. The check refused that and has since been loosened.
 - Qwen with Auto got the Korean request to move a clip wrong in both later rounds, after picking Framing for it.

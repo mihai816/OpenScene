@@ -9,6 +9,7 @@ import {
 } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
+import { parseCliEditorResponse } from '../src/main/localCliEditorProtocol';
 import { isToolCallSyntaxError, LocalToolCallSyntaxError } from '../src/main/ollamaDiscovery';
 import { createReelTools, reelNextStep } from '../src/main/reelAgentTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
@@ -208,6 +209,30 @@ describe('agent chat graph', () => {
     expect(always.invoke).toHaveBeenCalledTimes(5);
     expect(isToolCallSyntaxError(new Error('XML syntax error on line 4: element <function> closed by </parameter>'))).toBe(true);
     expect(isToolCallSyntaxError(new Error('fetch failed'))).toBe(false);
+  });
+
+  it.each([
+    ['broken JSON', '{"type":"tool_calls","calls":[{"name":"getProjectTimeline","args":{"projectId":"p"}]}', 'Invalid JSON'],
+    ['a tool that does not exist', '{"type":"tool_calls","calls":[{"name":"shell","args":{}}]}', '"shell" is an unregistered tool'],
+    ['missing arguments', '{"type":"tool_calls","calls":[{"name":"getProjectTimeline","args":{}}]}', 'required property "projectId"'],
+    ['the wrong shape', '{"type":"tool_calls"}', 'documented shape']
+  ])('tells a CLI model what was wrong with %s and runs only the corrected call', async (_name, broken, reason) => {
+    const looked = vi.fn(async (_args: { projectId: string }) => JSON.stringify({ success: true }));
+    const look = tool(looked, { name: 'getProjectTimeline', description: 'Look', schema: z.object({ projectId: z.string() }) });
+    const start = (replies: string[]) => {
+      const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => parseCliEditorResponse(replies.length > 1 ? replies.shift()! : replies[0]!, [look]));
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [look], mutatingToolNames: new Set(), createModel: () => ({ invoke }) }));
+      return { invoke, send: () => session.sendMessage({ conversationId: 'cli', text: 'Go', modelId: 'local-cli:claude-code/haiku' }) };
+    };
+    const once = start([broken, '{"type":"tool_calls","calls":[{"name":"getProjectTimeline","args":{"projectId":"p"}}]}', 'Done.']);
+    expect((await once.send()).messages.at(-1)?.text).toBe('Done.');
+    expect(String(once.invoke.mock.calls[1]![0][0]!.content)).toContain(reason);
+    expect(String(once.invoke.mock.calls[2]![0][0]!.content)).not.toContain('What was wrong');
+    expect(looked).toHaveBeenCalledOnce();
+    const always = start([broken]);
+    expect(await always.send()).toMatchObject({ status: 'error', error: expect.stringContaining('could not be read') });
+    expect(always.invoke).toHaveBeenCalledTimes(5);
+    expect(looked).toHaveBeenCalledOnce();
   });
 
   it('fills in the open project, asks again after an empty reply, and never offers the edit it just saved', async () => {

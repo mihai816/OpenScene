@@ -14,6 +14,11 @@ const toolResponse = z.discriminatedUnion('type', [
   }).strict()).min(1).max(16) }).strict()
 ]);
 
+/** The model's tool request could not be used. It was never run, so the model can be asked for it again. */
+export class CliToolRequestError extends Error {
+  constructor(readonly reason: string) { super(`The model sent a tool request that could not be read. ${reason}`); this.name = 'CliToolRequestError'; }
+}
+
 const TOOL_CALLS_START = /\{\s*"type"\s*:\s*"tool_calls"/gu;
 /**
  * A tool request the model introduced with a sentence or put inside a made-up tag.
@@ -37,14 +42,18 @@ export function parseCliEditorResponse(text: string, tools: readonly DynamicStru
   const plain = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/u, '$1');
   const json = plain.startsWith('{') || plain.startsWith('[') ? plain : trailingToolCalls(plain);
   if (json === null) return new AIMessage(text);
-  const response = toolResponse.safeParse(JSON.parse(json));
-  if (!response.success) throw new Error('CLI returned an invalid OpenScene tool response.');
+  let parsed: unknown;
+  try { parsed = JSON.parse(json); } catch (error) { throw new CliToolRequestError(`Invalid JSON: ${(error as Error).message.slice(0, 200)}`); }
+  const response = toolResponse.safeParse(parsed);
+  if (!response.success) throw new CliToolRequestError('The JSON does not have the documented shape: {"type":"tool_calls","text":"...","calls":[{"name":"...","args":{}}]} or {"type":"message","text":"..."}.');
   if (response.data.type === 'message') return new AIMessage(response.data.text);
   const calls = response.data.calls.map(call => {
     const registered = tools.find(tool => tool.name === call.name);
-    if (!registered) throw new Error(`CLI requested an unregistered OpenScene tool: ${call.name}`);
-    if (!new Validator(toJsonSchema(registered.schema)).validate(call.args).valid) {
-      throw new Error(`CLI returned invalid arguments for ${call.name}.`);
+    if (!registered) throw new CliToolRequestError(`${JSON.stringify(call.name.slice(0, 80))} is an unregistered tool. Use only the tools listed for this request.`);
+    const checked = new Validator(toJsonSchema(registered.schema)).validate(call.args);
+    if (!checked.valid) {
+      const problems = checked.errors.slice(0, 4).map(({ instanceLocation, error }) => `${instanceLocation}: ${error}`).join(' ');
+      throw new CliToolRequestError(`Invalid arguments for ${call.name}. ${problems.slice(0, 400)}`);
     }
     return { ...call, id: randomUUID() };
   });
