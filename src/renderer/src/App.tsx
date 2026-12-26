@@ -12,6 +12,7 @@ import { EditVersionTabs } from './EditVersionTabs';
 import { Button } from '../components/ui';
 import type { RequestedShortsContext } from './editor/RequestedShortsReview';
 import { RequestedShortsWorkflow } from './editor/RequestedShortsWorkflow';
+import { offerEditorGuide } from './guide/editorGuidePreference';
 import { FirstRunOnboarding } from './FirstRunOnboarding';
 import { SettingsWorkspace, type SettingsSectionId } from './SettingsWorkspace';
 import { popPageHistory, pushPageHistory } from './appNavigationHistory';
@@ -199,6 +200,7 @@ export function App(): ReactElement {
   const completeFirstRunOnboarding = useCallback((): void => {
     writeFirstRunOnboardingCompletion(window.localStorage);
     setShowFirstRunOnboarding(false);
+    offerEditorGuide();
   }, []);
 
   const replayFirstRunOnboarding = useCallback((): void => {
@@ -400,7 +402,7 @@ export function App(): ReactElement {
                   }}>
                   <SidebarIcon name={icon} /><span>{t(label)}</span>
                 </Button>
-                {workspaceIsVisible && mode === null && productionMode === null && <div className="desktop-workspace-menu__children">
+                {workspaceIsVisible && mode === null && productionMode === null && <div className="desktop-workspace-menu__children" data-guide="views">
                   {EDITOR_MODES.map(({ view, label: viewLabel }) => (
                     <Button key={view} variant="navigation" size="sm" aria-pressed={editorView === view}
                       disabled={editor.isBusy} onClick={() => {
@@ -449,6 +451,11 @@ export function App(): ReactElement {
         inlineAgentChat={productionMode !== null || editorView === 'shorts'}
         productionLayout={productionMode !== null}
         nodeEditor={productionMode === null && editorView === 'canvas'}
+        onOpenEditorView={view => {
+          setProductionMode(null);
+          if (view === 'timeline') setSourcePreview(false);
+          setEditorView(view === 'chat' ? 'shorts' : view);
+        }}
         activePage={activePage}
         hasActiveProject={hasActiveProject}
         onPageChange={setActivePage}

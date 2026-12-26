@@ -1,0 +1,61 @@
+/* Sits above the workspace and below menus and dialogs, and never blocks the app around it. */
+.editor-guide__ring {
+  position: fixed; z-index: var(--os-z-guide); box-sizing: border-box; pointer-events: none;
+  border: 2px solid var(--os-ui-info); border-radius: var(--os-ui-radius-md);
+  outline: 4px solid var(--os-ui-info-border);
+}
+.editor-guide {
+  position: fixed; z-index: var(--os-z-guide); box-sizing: border-box;
+  display: flex; flex-direction: column;
+  inline-size: 300px; max-block-size: calc(100dvb - 90px);
+  border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md);
+  background: var(--os-ui-surface-elevated); color: var(--os-ui-fg);
+  box-shadow: var(--shadow-panel);
+  font-family: var(--os-font-sans); font-size: var(--os-font-size-body); line-height: 1.5;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+/* Fits over the resource sidebar at the minimum window width, clear of the message box and timeline. */
+@media (max-width: 1100px) { .editor-guide { inline-size: 260px; } }
+.editor-guide__header {
+  display: flex; align-items: center; gap: var(--os-space-1); flex: 0 0 auto;
+  padding: var(--os-space-1) var(--os-space-1) var(--os-space-1) var(--os-space-3);
+  border-block-end: 1px solid var(--os-ui-border); cursor: move; touch-action: none; user-select: none;
+}
+.editor-guide__chapter { flex: 1 1 0; min-inline-size: 0; color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.editor-guide__header .os-ui-button { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); font-variant-numeric: tabular-nums; }
+.editor-guide__header .os-ui-button--icon { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
+.editor-guide__header svg { inline-size: 14px; block-size: 14px; }
+.editor-guide__content { display: grid; gap: var(--os-space-3); min-block-size: 0; overflow-y: auto; padding: var(--os-space-3); }
+.editor-guide__content :is(h2, p, ol, figure) { margin: 0; }
+.editor-guide__content h2 { margin-block-end: var(--os-space-1); font-size: var(--os-font-size-body-lg); font-weight: 600; line-height: 1.35; }
+.editor-guide__content p { color: var(--os-ui-fg-secondary); }
+.editor-guide__done { margin-inline-start: var(--os-space-2); color: var(--os-ui-ok); font-size: var(--os-font-size-sm); font-weight: 500; white-space: nowrap; }
+.editor-guide__content .editor-guide__tip { padding-inline-start: var(--os-space-3); border-inline-start: 2px solid var(--os-ui-info); font-size: var(--os-font-size-sm); }
+.editor-guide__tip strong { color: var(--os-ui-info); font-weight: 600; }
+.editor-guide__elsewhere { display: flex; align-items: center; justify-content: space-between; gap: var(--os-space-2); font-size: var(--os-font-size-sm); }
+.editor-guide__content p.editor-guide__elsewhere { color: var(--os-ui-fg-muted); }
+.editor-guide__example { display: grid; gap: var(--os-space-2); padding: var(--os-space-2); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); background: var(--os-ui-composer-surface); }
+.editor-guide__content .editor-guide__prompt { color: var(--os-ui-fg); }
+.editor-guide__example-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.editor-guide__range { display: grid; gap: var(--os-space-1); }
+.editor-guide__track { position: relative; block-size: 20px; overflow: hidden; border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-xs); background: var(--os-ui-canvas); }
+.editor-guide__track span { position: absolute; inset-block: 0; min-inline-size: 3px; border-inline: 2px solid var(--os-ui-info); background: var(--os-ui-info-border); }
+.editor-guide__range figcaption { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.editor-guide__range strong { color: var(--os-ui-fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.editor-guide__stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, auto); grid-auto-flow: column; column-gap: var(--os-space-2); align-items: end; padding: 0; list-style: none; }
+.editor-guide__stages li { display: grid; min-inline-size: 0; }
+.editor-guide__stages .os-ui-button { justify-content: flex-start; gap: var(--os-space-2); }
+.editor-guide__stages .os-ui-button > span { color: var(--os-ui-fg-muted); font-variant-numeric: tabular-nums; }
+.editor-guide__group { padding-block-end: var(--os-space-1); color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); line-height: 1.3; }
+.editor-guide__footer { display: flex; justify-content: space-between; flex: 0 0 auto; padding: var(--os-space-2) var(--os-space-3); border-block-start: 1px solid var(--os-ui-border); }
+.editor-guide__menu { max-block-size: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
+.editor-guide__menu [aria-current='step'] { background: var(--os-ui-nav-selected); }
+
+.provider-usage-bar > .editor-guide-toggle { flex: 0 0 auto; min-block-size: 22px; block-size: 22px; margin-inline-start: auto; padding-inline: var(--os-space-2); gap: var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--type-micro); }
+.provider-usage-bar > .editor-guide-toggle:focus-visible { outline-offset: -2px; }
+.editor-guide-toggle[aria-checked='true'] { color: var(--os-ui-fg); }
+.editor-guide-toggle__track { position: relative; inline-size: 22px; block-size: 12px; border-radius: 6px; background: var(--os-ui-border-strong); }
+.editor-guide-toggle__track::after { content: ''; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--os-ui-bg); transition: transform var(--os-ui-control-motion); }
+.editor-guide-toggle[aria-checked='true'] .editor-guide-toggle__track { background: var(--os-ui-info); }
+.editor-guide-toggle[aria-checked='true'] .editor-guide-toggle__track::after { transform: translateX(10px); }
+@media (prefers-reduced-motion: reduce) { .editor-guide-toggle__track::after { transition: none; } }
