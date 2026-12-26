@@ -47,6 +47,8 @@ import { SourceCatalog, type RawCaptureSource } from '../shared/sourceCatalog';
 import type { MediaKind } from '../shared/timelineTypes';
 import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
 import { customTitleFonts } from './customTitleFonts';
+import { EditPerception } from './editPerception';
+import { FinishedSoundService } from './finishedSound';
 import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
@@ -163,6 +165,8 @@ const reaGeneration = new ReaGenerationService(credentialStore, reaGenerationJob
 }, reaGenerationSubmission, generationSourceIdentity, reaGenerationObserver);
 const jevService = createJevService({ store: credentialStore });
 const jevConfigStore = new JevConfigStore(app.getPath('userData'));
+const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
+  new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
 const footageSharing = new FootageSharingStore(app.getPath('userData'));
 let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
@@ -508,6 +512,7 @@ function installDisplayMediaHandler(): void {
 
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
+  ipcMain.handle(IPC_CHANNELS.prepareFinishedSound, (_event, input: unknown) => finishedSound.prepare(input));
   ipcMain.handle(IPC_CHANNELS.listTitleFonts, () => ({ ok: true, value: customTitleFonts.list() }));
   ipcMain.handle(IPC_CHANNELS.addTitleFont, async () => {
     const chosen = await dialog.showOpenDialog({ title: 'Add a font', properties: ['openFile'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf'] }] });
@@ -811,7 +816,8 @@ app.whenReady().then(async () => {
   installDisplayMediaHandler();
   registerTimelineAssetProtocol({
     openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
-    openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId)
+    openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId),
+    openFinishedSoundSource: id => finishedSound.open(id)
   });
   await installIpcHandlers();
   createWindow();
@@ -856,6 +862,7 @@ app.on('before-quit', event => {
   const cleanup = Promise.allSettled([
     activeAgentChatSessions?.shutdown(),
     speechGeneration.shutdown(),
+    finishedSound.dispose(),
     comfyShots.shutdown(),
     shortsService.shutdown(),
     exportIpcService.shutdown(),

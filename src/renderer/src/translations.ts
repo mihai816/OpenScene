@@ -1273,6 +1273,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "영상 메뉴": { ko: "영상 메뉴", en: "Video menu" },
   "Save": { ko: "저장", en: "Save" },
   "Saved": { ko: "저장됨", en: "Saved" },
+  "Preparing the finished sound…": { ko: "완성된 소리를 준비하는 중…", en: "Preparing the finished sound…" },
+  "Playing the original sound. The finished sound could not be prepared.": { ko: "원본 소리를 재생합니다. 완성된 소리를 준비하지 못했습니다.", en: "Playing the original sound. The finished sound could not be prepared." },
   "Saving…": { ko: "저장 중…", en: "Saving…" },
   "Save changes (Cmd/Ctrl+S)": { ko: "변경 사항 저장 (Cmd/Ctrl+S)", en: "Save changes (Cmd/Ctrl+S)" },
   "All changes are saved": { ko: "모든 변경 사항이 저장됨", en: "All changes are saved" },

@@ -363,14 +363,14 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
               <span className="property-value-chip">{volumeDb} dB</span>
             </PropertyRow>
             <PropertyRow label="Noise">
-              <input className="property-slider" type="range" aria-label="Noise reduction" title="Heard in the exported video"
+              <input className="property-slider" type="range" aria-label="Noise reduction" title="Heard after a moment in the preview, and in the exported video"
                 min={0} max={100} value={Math.round((effects.denoise ?? 0) * 100)}
                 onChange={(event) => editor.updateSelectedClipEffects({ denoise: Number(event.currentTarget.value) / 100 })} />
               <span className="property-value-chip">{Math.round((effects.denoise ?? 0) * 100)}%</span>
             </PropertyRow>
             {clip.track.kind === 'audio' && (
               <PropertyRow label="Duck">
-                <input className="property-slider" type="range" aria-label="Lower this track under speech" title="Lowers the whole track while other sound plays. Heard in the exported video"
+                <input className="property-slider" type="range" aria-label="Lower this track under speech" title="Lowers the whole track while other sound plays. Heard after a moment in the preview, and in the exported video"
                   min={AUDIO_TRACK_MIX_RANGES.duckDb.min} max={AUDIO_TRACK_MIX_RANGES.duckDb.max} value={clip.track.mix.duckDb ?? 0}
                   onChange={(event) => editor.setTrackDucking(clip.track.id, Number(event.currentTarget.value))} />
                 <span className="property-value-chip">{clip.track.mix.duckDb ? `−${clip.track.mix.duckDb} dB` : 'Off'}</span>

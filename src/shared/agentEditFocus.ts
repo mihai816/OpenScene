@@ -83,7 +83,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     effects: ['volume', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing'],
     tools: ['transcribeProjectVideoRange', 'measureProjectEdit', 'getSpeechGenerationOptions', 'generateProjectSpeech', 'saveGeneratedProjectSpeech'], imports: true,
     limit: 'On video clips change only volume and denoise. On audio clips you may also add, move, trim, split, delete and fade.',
-    guidance: 'volume 1 is normal and 0 is silent; it works on audio clips and on the sound of video clips. Start denoise near 0.4. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Ducking, denoise and loudness are heard only in the exported video. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
+    guidance: 'volume 1 is normal and 0 is silent; it works on audio clips and on the sound of video clips. Start denoise near 0.4. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.3 } }]
   },
   titles: {

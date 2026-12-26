@@ -817,17 +817,20 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   });
   const mixed = (labels: readonly string[]): string => `${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0`;
   if (ducked.size > 0 && audioLabels.length > 0) {
-    // The compressor stops when either side does, so the voice is padded to the
-    // end. `mix` sets the floor: however hard it squeezes, the untouched share
+    // The compressor stops when either side does and drops what the other still
+    // had queued, so which one is read faster would decide where the music ends.
+    // Neither side ends here: both are padded, and the result is cut to length.
+    // `mix` sets the floor: however hard it squeezes, the untouched share
     // keeps the music from dropping further than asked.
     const groups = [...ducked.values()];
-    filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad=whole_dur=${seconds(durationMs)},asplit=${groups.length + 1}[voice]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
+    filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad,asplit=${groups.length + 1}[voice-padded]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
+    filters.push(`[voice-padded]atrim=end=${seconds(durationMs)}[voice]`);
     if (input.soundOnly === 'ducked') filters.push('[voice]anullsink');
     else audioLabels.push('[voice]');
     groups.forEach(({ duckDb, labels }, index) => {
       const mix = Number((1 - 10 ** (-duckDb / 20)).toFixed(4));
-      filters.push(`${mixed(labels)},${MIX_FORMAT}[bed-${index}]`,
-        `[bed-${index}][voice-key-${index}]sidechaincompress=threshold=0.01:ratio=20:attack=40:release=500:mix=${mix}[ducked-${index}]`);
+      filters.push(`${mixed(labels)},${MIX_FORMAT},apad[bed-${index}]`,
+        `[bed-${index}][voice-key-${index}]sidechaincompress=threshold=0.01:ratio=20:attack=40:release=500:mix=${mix},atrim=end=${seconds(durationMs)}[ducked-${index}]`);
       audioLabels.push(`[ducked-${index}]`);
     });
   } else {

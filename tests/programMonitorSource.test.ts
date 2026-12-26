@@ -10,7 +10,9 @@ describe('program monitor source regressions', () => {
 
     expect(source).not.toContain('muted={activePlaybackClip !== null}');
     expect(source).toContain('const [previewMuted, setPreviewMuted] = useState(false)');
-    expect(source).toMatch(/<video[^>]*muted=\{previewMuted\}/s);
+    expect(source).toMatch(/<video[^>]*muted=\{clipsMuted\}/s);
+    // Quiet only by choice, or while the finished sound plays in their place.
+    expect(source).toContain("const clipsMuted = previewMuted || finishedSound.status === 'ready' || finishedSound.status === 'silent'");
     expect(source).toContain('syncTimelineMediaVolume({ media: mediaRef.current, volume: mediaVolume })');
   });
 

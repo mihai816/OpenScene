@@ -156,6 +156,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
+  /** The sound of this edit as the export will carry it. Null when it has none. */
+  prepareFinishedSound(input: { readonly projectId: string; readonly timeline: import('../shared/timelineTypes').TimelineDocument }): Promise<ApiResponse<{ readonly url: string } | null>>;
   removeProjectAsset(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   listProjectSubtitles(projectId: string): Promise<ApiResponse<readonly { id: string; name: string }[]>>;
   revealProjectSubtitle(projectId: string, id: string): Promise<ApiResponse<true>>;
@@ -353,6 +355,7 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetMetadataUpdate, input) as Promise<ApiResponse<MediaAsset>>,
   detachVideoAudio: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetDetachAudio, input) as Promise<ApiResponse<DetachVideoAudioResult>>,
+  prepareFinishedSound: (input) => ipcRenderer.invoke(IPC_CHANNELS.prepareFinishedSound, input),
   getAssetPlaybackUrl: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetPlaybackUrl, input) as Promise<ApiResponse<AssetPlaybackUrl>>,
   saveTimeline: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectTimelineSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,

@@ -36,6 +36,7 @@ export const IPC_CHANNELS = {
   projectSubtitleRemove: 'project-subtitles:remove',
   projectSubtitlesChanged: 'project-subtitles:changed',
   projectAssetPlaybackUrl: 'project-assets:playback-url',
+  prepareFinishedSound: 'finished-sound:prepare',
   projectAssetDetachAudio: 'project-assets:detach-audio',
   projectTimelineSave: 'project-timeline:save',
   projectAiDocumentSave: 'project-ai-document:save',

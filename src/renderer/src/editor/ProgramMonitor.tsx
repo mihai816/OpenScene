@@ -19,6 +19,8 @@ import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
 import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { chromaKeySvg } from '../../../shared/chromaKey';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
+import { FinishedSoundAudio } from './FinishedSoundAudio';
+import { useFinishedSound } from './useFinishedSound';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
 import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout';
@@ -102,6 +104,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const nextPreviewAttemptIdRef = useRef(0);
   const playbackRequestRevisionRef = useRef(0);
   const project = editor.project;
+  const finishedSound = useFinishedSound(project);
+  // The clips go quiet while the finished sound plays in their place.
+  const clipsMuted = previewMuted || finishedSound.status === 'ready' || finishedSound.status === 'silent';
   const titleReferenceFrame = useExportFrame(project);
   const safeArea = titleReferenceFrame === null ? null : socialSafeArea(titleReferenceFrame);
   // Evaluated in output pixels, like every saved position; the pane's own size
@@ -305,14 +310,14 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
         };
         const mediaLabel = `${asset.kind === 'video' ? 'Video' : asset.kind === 'image' ? 'Image' : 'Audio'} preview: ${asset.displayName}`;
         if (asset.kind === 'video') {
-          preview = <video muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onLoadedData={() => setPaintedAttemptId(readyAttemptId)} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
+          preview = <video muted={clipsMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onLoadedData={() => setPaintedAttemptId(readyAttemptId)} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
         } else if (asset.kind === 'image') {
           preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onLoad={() => setPaintedAttemptId(readyAttemptId)} onError={() => reportMediaFailure(readyAttemptId)} />;
         } else {
           preview = (
             <div className="preview-frame__empty">
               <span>{mediaLabel}</span>
-              <audio muted={previewMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />
+              <audio muted={clipsMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />
             </div>
           );
         }
@@ -332,10 +337,16 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
       <h2 id="program-monitor-title" className="visually-hidden">{t('Program Monitor')}</h2>
       {projectId !== null && audioLayers.map(layer => (
         <ProgramMonitorAudio key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-          projectId={projectId} layer={layer} playing={editor.isPlaying} muted={previewMuted} />
+          projectId={projectId} layer={layer} playing={editor.isPlaying} muted={clipsMuted} />
       ))}
+      {finishedSound.status === 'ready' && <FinishedSoundAudio key={finishedSound.url} url={finishedSound.url} playheadMs={editor.playheadMs} playing={editor.isPlaying} muted={previewMuted} />}
 
       <div className="monitor-container">
+        {(finishedSound.status === 'preparing' || finishedSound.status === 'failed') && (
+          <p className="program-monitor__sound-status" role="status" title={finishedSound.status === 'failed' ? finishedSound.message : undefined}>
+            {t(finishedSound.status === 'failed' ? 'Playing the original sound. The finished sound could not be prepared.' : 'Preparing the finished sound…')}
+          </p>
+        )}
         <div className="program-monitor__picture">
           <div
             ref={frameRef}
@@ -351,7 +362,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             )}
             {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (
               <ProgramMonitorPicture key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={previewMuted} style={pictureStyle(layer.effects, layer.asset)} />
+                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} style={pictureStyle(layer.effects, layer.asset)} />
             ))}
             {preview}
             {projectId !== null && dissolve !== null && (

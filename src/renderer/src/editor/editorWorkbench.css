@@ -68,7 +68,22 @@
   row-gap: var(--os-space-1);
 }
 
+.program-monitor__sound-status {
+  position: absolute;
+  inset-block-end: var(--os-space-2);
+  inset-inline-start: var(--os-space-2);
+  z-index: 5;
+  margin: 0;
+  padding: var(--os-space-1) var(--os-space-2);
+  border-radius: var(--os-space-1);
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .program-monitor .monitor-container {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-block-size: 0;

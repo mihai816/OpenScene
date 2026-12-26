@@ -33,7 +33,7 @@ const MAX_OUTPUT_BYTES = 1_048_576;
 const REMEMBERED_SOURCES = 24;
 
 /** A failure worth showing as it is; anything else may carry a path. */
-class PerceptionError extends Error {}
+export class PerceptionError extends Error {}
 
 async function requireFfmpeg(): Promise<string> {
   const ffmpeg = await discoverFfmpeg();
@@ -153,8 +153,13 @@ export class EditPerception {
     }));
   }
 
+  /** Write the sound the export will carry to one file. False when the edit has none. */
+  async renderSound(project: LocalProjectSnapshot, outputPath: string, signal?: AbortSignal): Promise<boolean> {
+    return this.withSoundRenderer(project, signal, async (render) => await render(project.timeline, 'mix', outputPath) !== null);
+  }
+
   private async withSoundRenderer<T>(project: LocalProjectSnapshot, signal: AbortSignal | undefined,
-    work: (render: (timeline: TimelineDocument, part: 'mix' | 'ducked') => Promise<string | null>, ffmpegPath: string, paths: ReadonlyMap<string, string>, audible: ReadonlySet<string>) => Promise<T>): Promise<T> {
+    work: (render: (timeline: TimelineDocument, part: 'mix' | 'ducked', playTo?: string) => Promise<string | null>, ffmpegPath: string, paths: ReadonlyMap<string, string>, audible: ReadonlySet<string>) => Promise<T>): Promise<T> {
     const ffmpegPath = await requireFfmpeg();
     const { timeline } = project, frame = outputFrameFor({ timeline, assets: project.assets });
     const directory = await mkdtemp(join(tmpdir(), 'openscene-edit-sound-'));
@@ -163,12 +168,12 @@ export class EditPerception {
       const audible = new Set<string>();
       await Promise.all([...paths].map(async ([id, path]) => { if ((await run(ffmpegPath, audioProbeArgs(path), signal)).ok) audible.add(id); }));
       let count = 0;
-      return await work(async (part, soundOnly) => {
+      return await work(async (part, soundOnly, playTo) => {
         if (timelineDurationMs(part) <= 0) return null;
-        const name = `sound-${count++}`, outputPath = join(directory, `${name}.wav`);
+        const name = `sound-${count++}`, outputPath = playTo ?? join(directory, `${name}.wav`);
         const { args, hasSound } = compileFfmpegTimeline({ timeline: part, assetPaths: paths, audibleAssetIds: audible, outputPath, ...frame, frameRate: EXPORT_DEFAULTS.frameRate, soundOnly });
         if (!hasSound) return null;
-        const { ok } = await run(ffmpegPath, await moveLongFilterToScript(ffmpegPath, args, join(directory, `${name}.txt`)), signal);
+        const { ok } = await run(ffmpegPath, await moveLongFilterToScript(ffmpegPath, playTo === undefined ? args : args.map((arg) => arg === 'pcm_f32le' ? 'pcm_s16le' : arg), join(directory, `${name}.txt`)), signal);
         signal?.throwIfAborted();
         if (!ok) throw new PerceptionError('FFmpeg could not mix the sound of this edit.');
         return outputPath;

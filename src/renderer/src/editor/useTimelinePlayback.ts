@@ -3,6 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { LocalProjectSnapshot, TimelineDocument } from '../../../shared/timelineTypes';
 import { clampPlayheadMs, findPlaybackClipAt } from './editorTimelineView';
 
+/** Longer than this and the computer was asleep or stuck, not playing. */
+const MAX_STEP_MS = 1_500;
+
 export function useTimelinePlayback(project: LocalProjectSnapshot | null) {
   const [playheadMs, setPlayheadMsState] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -39,10 +42,14 @@ export function useTimelinePlayback(project: LocalProjectSnapshot | null) {
 
   useEffect(() => {
     if (!isPlaying || project === null) return undefined;
+    // Timers run late. Counting ticks would fall behind the media, which would then be pulled back.
+    let last = performance.now();
     const interval = window.setInterval(() => {
+      const now = performance.now(), elapsedMs = Math.min(MAX_STEP_MS, Math.round(now - last));
+      last = now;
       setPlayheadMsState((current) => {
         const endMs = clampPlayheadMs(project.timeline, Number.MAX_SAFE_INTEGER);
-        const next = clampPlayheadMs(project.timeline, current + 100);
+        const next = clampPlayheadMs(project.timeline, current + elapsedMs);
         if (next >= endMs) setIsPlaying(false);
         return next;
       });
