@@ -15,6 +15,11 @@ import {
 } from '../src/shared/timelineTypes';
 import { clipTimelineEndMs } from '../src/shared/timelineClipGeometry';
 
+const i18nPath = '../src/renderer/src/i18n';
+const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
+
 vi.mock('../src/renderer/src/AgentChatContext', () => ({
   useAgentChat: () => ({ isBusy: false, pendingApproval: null, input: '', setInput: vi.fn() })
 }));

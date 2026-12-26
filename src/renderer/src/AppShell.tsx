@@ -143,7 +143,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
   };
   const insertAssetReference = (assetId: string): void => {
     const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
-    if (asset) insertPrompt(projectAssetReference(asset));
+    if (asset) insertPrompt(projectAssetReference(asset, t));
   };
   return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible} data-compact-inspector={inspectorInRightSidebar}
     style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>

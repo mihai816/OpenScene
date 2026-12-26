@@ -120,7 +120,7 @@ export function ProjectSidebar(props: Props): ReactElement {
     <Dialog open={action !== null} onOpenChange={open => { if (!open && !pending) setAction(null); }}>
       <DialogContent closeLabel={t("프로젝트 작업 닫기")} onCloseAutoFocus={event => { event.preventDefault(); restoreFocus.current?.focus(); }}>
         <DialogTitle>{action?.kind === 'delete' ? t("프로젝트 삭제") : action?.kind === 'rename' ? t("프로젝트 이름 변경") : t("새 프로젝트")}</DialogTitle>
-        <DialogDescription>{action?.kind === 'delete' ? external ? '목록에서 제거합니다. 폴더와 파일은 보존됩니다.' : '앱 저장소의 프로젝트와 복사된 자산을 삭제합니다. 되돌릴 수 없습니다. 외부 원본 파일은 보존됩니다.' : t("프로젝트 이름을 입력하세요.")}</DialogDescription>
+        <DialogDescription>{action?.kind === 'delete' ? external ? t('목록에서 제거합니다. 폴더와 파일은 보존됩니다.') : t('앱 저장소의 프로젝트와 복사된 자산을 삭제합니다. 되돌릴 수 없습니다. 외부 원본 파일은 보존됩니다.') : t("프로젝트 이름을 입력하세요.")}</DialogDescription>
         <form className="desktop-projects__form" onSubmit={event => { event.preventDefault(); void submit(); }}>
           {action?.kind !== 'delete' && <label>{t("이름")}<Input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={busy} /></label>}
           {action?.kind === 'delete' && <strong>{action.project.name}</strong>}

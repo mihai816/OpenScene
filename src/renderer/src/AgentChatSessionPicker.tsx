@@ -53,15 +53,15 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
   }
 
   return (
-    <section className="desktop-project-sessions" aria-label="채팅 세션">
+    <section className="desktop-project-sessions" aria-label={t('채팅 세션')}>
       <div className="desktop-project-sessions__heading">
-        <span>채팅 세션</span>
+        <span>{t('채팅 세션')}</span>
         <Button
           type="button"
           variant="ghost" size="icon" className="desktop-icon-button"
           disabled={disabled}
-          title="새 채팅 세션"
-          aria-label="새 채팅 세션"
+          title={t('새 채팅 세션')}
+          aria-label={t('새 채팅 세션')}
           onClick={() => { startNewSession(); onOpenChat(); }}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>

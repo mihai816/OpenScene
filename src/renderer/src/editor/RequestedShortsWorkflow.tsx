@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import type { ShortsJob } from '../../../shared/shortsTypes';
 import { RequestedShortsReview, type RequestedShortsContext } from './RequestedShortsReview';
 import { isReviewableSourceShortsJob, shortsJobOwnedProjectIds } from './requestedShortsCard';
+import { useI18n } from '../i18n';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type VerifiedReviewScope = {
@@ -60,6 +61,7 @@ export function RequestedShortsWorkflow({
     });
   }, []);
 
+  const { t } = useI18n();
   const handleInvalidate = useCallback((): void => {
     setVerifiedScope(null);
     onInvalidateReview();
@@ -150,7 +152,7 @@ export function RequestedShortsWorkflow({
 
   return <>
     {reviewContext && <>
-      {canReopen && <button type="button" onClick={onReopenReview}>요청한 쇼츠 검토 다시 열기</button>}
+      {canReopen && <button type="button" onClick={onReopenReview}>{t('요청한 쇼츠 검토 다시 열기')}</button>}
       <RequestedShortsReview
         key={`${reviewContext.sourceProjectId}:${reviewContext.jobId}`}
         context={reviewContext}
