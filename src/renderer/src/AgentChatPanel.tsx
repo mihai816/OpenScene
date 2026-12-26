@@ -25,6 +25,10 @@ const EDITING_COMMANDS = [
 
 const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   createProjectEdit: 'Create child edit',
+  captionProjectEdit: 'Add spoken captions',
+  watchProjectEdit: 'Watch the edit',
+  removeProjectPauses: 'Cut the pauses',
+  findProjectBeats: 'Find the beat',
   createAutoClipShorts: 'AutoClip 쇼츠 만들기',
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
@@ -146,7 +150,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     group: t('Project files'),
     label: asset.displayName,
     description: t({ video: 'Video', audio: 'Audio', image: 'Image' }[asset.kind]),
-    prompt: projectAssetReference(asset) + ' ',
+    prompt: projectAssetReference(asset, t) + ' ',
     file: true
   })) : [];
   const query = slashMatch?.query.toLocaleLowerCase() ?? '';
@@ -336,7 +340,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               );
             })()}
 
-            {error && <div className="agent-chat-error" role="alert"><p>{error}</p></div>}
+            {error && <div className="agent-chat-error" role="alert"><p>{t(error)}</p></div>}
             <div ref={listEndRef} />
           </div>
         </div>

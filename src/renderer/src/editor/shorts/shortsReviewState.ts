@@ -8,6 +8,7 @@ import { updateClipEffects } from '../../../../shared/timelineLogic';
 import { addTitle, removeTitle, updateTitle } from '../../../../shared/timelineTitleLogic';
 import {
   CLIP_EFFECT_RANGES,
+  CLIP_SCALE_CONTROL_MAX,
   DEFAULT_CLIP_EFFECTS,
   type ClipEffects,
   type PersistedTimelineClip,
@@ -461,7 +462,7 @@ export function clampShortsTransform(
     );
   }
   if (effects.scale !== undefined && Number.isFinite(effects.scale)) {
-    const clamped = Math.max(0.1, Math.min(CLIP_EFFECT_RANGES.scale.max, effects.scale));
+    const clamped = Math.max(0.1, Math.min(CLIP_SCALE_CONTROL_MAX, effects.scale));
     result.scale = Math.round(clamped * 10_000) / 10_000;
   }
   return result;
@@ -492,11 +493,11 @@ export function computeContainScale(sourceWidth?: number, sourceHeight?: number)
   ) {
     return 1;
   }
-  return Math.min(SHORTS_OUTPUT_WIDTH / sourceWidth, SHORTS_OUTPUT_HEIGHT / sourceHeight, CLIP_EFFECT_RANGES.scale.max);
+  return Math.min(SHORTS_OUTPUT_WIDTH / sourceWidth, SHORTS_OUTPUT_HEIGHT / sourceHeight, CLIP_SCALE_CONTROL_MAX);
 }
 
 /**
- * Manual fill scale helper within existing `CLIP_EFFECT_RANGES.scale` (max 2.0).
+ * Manual fill scale helper within `CLIP_SCALE_CONTROL_MAX` (2.0).
  * Never performs automatic face tracking.
  */
 export function computeManualFillScale(sourceWidth?: number, sourceHeight?: number): number {
@@ -511,7 +512,7 @@ export function computeManualFillScale(sourceWidth?: number, sourceHeight?: numb
     return 1.78;
   }
   const cover = Math.max(SHORTS_OUTPUT_WIDTH / sourceWidth, SHORTS_OUTPUT_HEIGHT / sourceHeight);
-  return Math.round(Math.min(CLIP_EFFECT_RANGES.scale.max, Math.max(computeContainScale(sourceWidth, sourceHeight), cover)) * 100) / 100;
+  return Math.round(Math.min(CLIP_SCALE_CONTROL_MAX, Math.max(computeContainScale(sourceWidth, sourceHeight), cover)) * 100) / 100;
 }
 
 export function isManualTransformModified(

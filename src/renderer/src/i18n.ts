@@ -5,12 +5,14 @@ import { translations } from './translations';
 export const LANGUAGE_STORAGE_KEY = 'openscene.language';
 export const SUPPORTED_LANGUAGES = ['ko', 'en'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
+export const DEFAULT_LANGUAGE: Language = 'en';
 
 function readLanguage(): Language {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'en' ? 'en' : 'ko';
+    const saved = typeof window === 'undefined' ? null : window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return SUPPORTED_LANGUAGES.find(supported => supported === saved) ?? DEFAULT_LANGUAGE;
   } catch {
-    return 'ko';
+    return DEFAULT_LANGUAGE;
   }
 }
 
@@ -48,8 +50,10 @@ export function translate(message: string, locale: Language, values?: Readonly<R
   return values === undefined ? template : template.replace(/\{(\w+)\}/g, (match, key: string) => String(values[key] ?? match));
 }
 
+export type Translate = (message: string, values?: Readonly<Record<string, string | number>>) => string;
+
 export function useI18n() {
-  const locale = useSyncExternalStore(subscribe, () => language, () => 'ko' as const);
+  const locale = useSyncExternalStore(subscribe, () => language, () => DEFAULT_LANGUAGE);
   return {
     language: locale,
     setLanguage,

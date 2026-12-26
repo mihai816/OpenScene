@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { LocalExportJob } from '../../../shared/exportTypes';
 import type { ShortsJob } from '../../../shared/shortsTypes';
+import { useI18n } from '../i18n';
 import type { TimelineEditorController } from './useTimelineEditor';
 import { ShortsBatchExportPanel } from './shorts/ShortsBatchExportPanel';
 import { aggregateShortsExports, shouldPollShortsJob } from './shorts/shortsReviewState';
@@ -30,6 +31,7 @@ export function RequestedShortsReview({
   readonly onInvalidate?: () => void;
   readonly onScopeVerified?: (sourceProjectId: string, jobId: string, ownedProjectIds: readonly string[]) => void;
 }): ReactElement {
+  const { t } = useI18n();
   const [jobs, setJobs] = useState<readonly ShortsJob[]>([]);
   const [hasVerifiedList, setHasVerifiedList] = useState(false);
   const [exports, setExports] = useState<Readonly<Record<string, LocalExportJob>>>({});
@@ -194,27 +196,27 @@ export function RequestedShortsReview({
     void action(() => window.videoTool.shortsExport({ jobId: job.id, resultProjectIds: [...valid] }));
   };
 
-  return <section className="shorts-section" aria-label="요청한 쇼츠 검토" hidden={!active || !inScope}>
-    <header><h2>요청한 쇼츠 검토</h2><button type="button" onClick={() => { activationEpoch.current += 1; onClose(); }}>검토 닫기</button></header>
-    <p>원본 작업 {context.jobId} · 후보를 선택해 별도 프로젝트를 만든 후 기존 편집기에서 수정하고 저장하세요.</p>
-    {error && <p role="alert">{error}</p>}
-    {job === null ? <p role="status">저장된 작업을 확인하는 중</p> : <>
-      <p role="status">{job.stage} · {job.cleanupComplete ? '정리 완료' : '정리 대기'}</p>
+  return <section className="shorts-section" aria-label={t('요청한 쇼츠 검토')} hidden={!active || !inScope}>
+    <header><h2>{t('요청한 쇼츠 검토')}</h2><button type="button" onClick={() => { activationEpoch.current += 1; onClose(); }}>{t('검토 닫기')}</button></header>
+    <p>{t('원본 작업 {id} · 후보를 선택해 별도 프로젝트를 만든 후 기존 편집기에서 수정하고 저장하세요.', { id: context.jobId })}</p>
+    {error && <p role="alert">{t(error)}</p>}
+    {job === null ? <p role="status">{t('저장된 작업을 확인하는 중')}</p> : <>
+      <p role="status">{job.stage} · {job.cleanupComplete ? t('정리 완료') : t('정리 대기')}</p>
       {job.error && <p role="alert">{job.error}</p>}
-      <fieldset disabled={locked || working || job.stage !== 'review'}><legend>검토 후 만들 후보 선택</legend>
+      <fieldset disabled={locked || working || job.stage !== 'review'}><legend>{t('검토 후 만들 후보 선택')}</legend>
         {(job.recipes ?? []).map(recipe => <label className="shorts-section" key={recipe.candidate.id}>
-          <input type="checkbox" aria-label={`후보 ${recipe.candidate.id} 선택`} checked={candidates.includes(recipe.candidate.id)} onChange={event => setCandidates(current => event.target.checked ? [...current, recipe.candidate.id] : current.filter(id => id !== recipe.candidate.id))} />
+          <input type="checkbox" aria-label={t('후보 {id} 선택', { id: recipe.candidate.id })} checked={candidates.includes(recipe.candidate.id)} onChange={event => setCandidates(current => event.target.checked ? [...current, recipe.candidate.id] : current.filter(id => id !== recipe.candidate.id))} />
           {recipe.candidate.id} · {recipe.candidate.startMs}–{recipe.candidate.endMs} ms · {recipe.candidate.reason}
           <span>{recipe.evidenceSnapshot.map(cue => `${cue.startMs}–${cue.endMs}: ${cue.text}`).join(' / ')}</span>
         </label>)}
-        <button type="button" disabled={candidates.length === 0} onClick={() => { void action(() => window.videoTool.shortsMaterialize({ jobId: job.id, candidateIds: [...candidates] })); }}>선택 후보 승인 · 프로젝트 만들기</button>
+        <button type="button" disabled={candidates.length === 0} onClick={() => { void action(() => window.videoTool.shortsMaterialize({ jobId: job.id, candidateIds: [...candidates] })); }}>{t('선택 후보 승인 · 프로젝트 만들기')}</button>
       </fieldset>
-      <div aria-label="쇼츠 결과 편집">
-        {job.items.filter(item => item.resultProjectId).map(item => <button type="button" key={item.resultProjectId} disabled={locked || busy || projectId === item.resultProjectId} onClick={() => { void navigate(item.resultProjectId!); }}>{item.candidateId} · 공유 편집기에서 수정</button>)}
-        {projectId !== context.sourceProjectId && <button type="button" disabled={locked || busy} onClick={() => { void navigate(context.sourceProjectId); }}>원본 작업으로 돌아가기</button>}
+      <div aria-label={t('쇼츠 결과 편집')}>
+        {job.items.filter(item => item.resultProjectId).map(item => <button type="button" key={item.resultProjectId} disabled={locked || busy || projectId === item.resultProjectId} onClick={() => { void navigate(item.resultProjectId!); }}>{t('{id} · 공유 편집기에서 수정', { id: item.candidateId })}</button>)}
+        {projectId !== context.sourceProjectId && <button type="button" disabled={locked || busy} onClick={() => { void navigate(context.sourceProjectId); }}>{t('원본 작업으로 돌아가기')}</button>}
       </div>
-      {pendingProject && <div role="group" aria-label="미저장 편집 확인"><p>현재 편집을 저장해야 이동할 수 있습니다. 자동 저장하거나 버리지 않습니다.</p><button type="button" disabled={locked || busy} onClick={() => { void saveAndContinue(); }}>저장 후 이동</button><button type="button" onClick={() => setPendingProject(null)}>계속 편집</button></div>}
-      <fieldset disabled={locked || busy}><legend>저장된 결과 선택 · 일괄 내보내기 승인</legend>
+      {pendingProject && <div role="group" aria-label={t('미저장 편집 확인')}><p>{t('현재 편집을 저장해야 이동할 수 있습니다. 자동 저장하거나 버리지 않습니다.')}</p><button type="button" disabled={locked || busy} onClick={() => { void saveAndContinue(); }}>{t('저장 후 이동')}</button><button type="button" onClick={() => setPendingProject(null)}>{t('계속 편집')}</button></div>}
+      <fieldset disabled={locked || busy}><legend>{t('저장된 결과 선택 · 일괄 내보내기 승인')}</legend>
         <ShortsBatchExportPanel summary={summary} selectedResultProjectIds={selected} isStartingExport={busy || working} isCancellingExport={summary.isCancelling} exportActionNotice={null} activeExportRuns={runs}
           onToggleSelectAll={checked => setSelected(checked ? summary.readyResultProjectIds : [])}
           onToggleItem={(id, checked) => setSelected(current => checked ? [...new Set([...current, id])] : current.filter(item => item !== id))}

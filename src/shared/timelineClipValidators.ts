@@ -17,7 +17,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -44,14 +44,14 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     round-trips, and present-but-impossible is refused rather than clamped.
   */
   const optionalEffects: {
-    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
+    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'denoise' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
   } & {
     easing?: EffectEasing;
     motionIn?: ClipMotionPreset;
     motionOut?: ClipMotionPreset;
     motionPreset?: ClipContinuousMotion;
   } = {};
-  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
+  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
     const range = CLIP_EFFECT_RANGES[key];
     const parsed = getBoundedNumber(value, key, range.min, range.max);

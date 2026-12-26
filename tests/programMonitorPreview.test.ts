@@ -92,8 +92,27 @@ describe('program monitor preview evaluation', () => {
 
     // Then
     expect(fadePreview.primaryVisualLayer?.effects.opacity).toBeCloseTo(0.5);
-    expect(crossfadePreview.primaryVisualLayer?.effects.opacity).toBeCloseTo(0.5);
+    // Three quarters through: the incoming picture is over the outgoing one, not over black.
+    expect(crossfadePreview.primaryVisualLayer?.effects.opacity).toBe(1);
+    expect(crossfadePreview.dissolve).toMatchObject({ phase: 'during', from: { clip: { id: 'clip-1' } }, to: { clip: { id: 'clip-2' } } });
+    expect(crossfadePreview.dissolve?.to.effects.opacity).toBeCloseTo(0.75);
+    expect(crossfadePreview.dissolve?.from.effects.opacity).toBe(1);
+    expect(fadePreview.dissolve).toBeNull();
     expect(dipPreview.blackOpacity).toBe(1);
+  });
+
+  it('loads both crossfade pictures early and shows footage past each cut, holding a frame when it runs out', () => {
+    const fast = { ...DEFAULT_CLIP_EFFECTS, speed: 2 };
+    // One second on the timeline each; the first has 500 ms trimmed off its end, the second nothing before its start.
+    const first = makeClip({ id: 'clip-1', assetId: 'asset-1', timelineStartMs: 0, sourceStartMs: 0, sourceEndMs: 2_000, sourceDurationMs: 2_500, effects: fast });
+    const second = makeClip({ id: 'clip-2', assetId: 'asset-2', timelineStartMs: 1_000, sourceStartMs: 0, sourceEndMs: 1_000, sourceDurationMs: 1_000 });
+    const timeline = makeTimeline({ tracks: [{ id: 'video-track-1', name: 'Video 1', kind: 'video', clips: [first, second] }], transitions: [{ fromClipId: 'clip-1', toClipId: 'clip-2', type: 'crossfade', durationMs: 400 }] });
+    const at = (playheadMs: number) => buildProgramMonitorPreview({ assets: [makeAsset(), makeAsset({ id: 'asset-2' })], playheadMs, timeline }).dissolve;
+    expect(at(700)).toMatchObject({ phase: 'before', from: { held: true, sourceTimeMs: 1_600 }, to: { held: true, sourceTimeMs: 0 } });
+    expect(at(900)).toMatchObject({ phase: 'during', from: { held: false, sourceTimeMs: 1_800, speed: 2 }, to: { held: true, sourceTimeMs: 0 } });
+    expect(at(1_100)).toMatchObject({ from: { held: false, sourceTimeMs: 2_200 }, to: { held: false, sourceTimeMs: 100 } });
+    expect(at(1_150)?.from.effects.opacity).toBeCloseTo(0.5);
+    expect(at(1_300)).toMatchObject({ phase: 'after', to: { effects: { opacity: 1 } } });
   });
 
   it('mixes active audio clips with clip volume, track gain, pan, and mute', () => {

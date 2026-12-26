@@ -3,7 +3,9 @@ import { parseVoiceDeliverySettings, type VoiceDeliverySettings } from './voiceD
 
 export const NARRATION_PLAN_STATUSES = ['draft', 'approved'] as const;
 export type NarrationPlanStatus = (typeof NARRATION_PLAN_STATUSES)[number];
-export type SubtitleCue = { readonly id: string; readonly text: string; readonly startMs: number; readonly endMs: number };
+export type SubtitleCue = { readonly id: string; readonly text: string; readonly startMs: number; readonly endMs: number;
+  /** Measured word times on the same clock, when the transcriber gave them. */
+  readonly words?: readonly import('./timelineTypes').CaptionWord[] };
 export type NarrationPlan = {
   readonly sourceFingerprint: string;
   readonly sourceScriptId?: string;

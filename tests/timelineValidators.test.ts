@@ -227,7 +227,7 @@ describe('timeline document validators', () => {
     expect(parseTimelineDocument(withKeyframes([...keyframes, keyframes[2]]))).toBeNull();
     expect(parseTimelineDocument(withKeyframes([{ ...keyframes[0], timelineTimeMs: 1_001 }]))).toBeNull();
     expect(parseTimelineDocument(withKeyframes([{ ...keyframes[0], value: 1.01 }]))).toBeNull();
-    expect(parseTimelineDocument(withKeyframes([{ ...keyframes[0], interpolation: 'hold' }]))).toBeNull();
+    expect(parseTimelineDocument(withKeyframes([{ ...keyframes[0], interpolation: 'bounce' }]))).toBeNull();
     expect(parseTimelineDocument(withKeyframes([{ ...keyframes[0], property: 'blur' }]))).toBeNull();
   });
 

@@ -1,4 +1,5 @@
 import { DEFAULT_TITLE, type TimelineDocument, type TimelineTitle } from './timelineTypes';
+import { parseCaptionWords } from './captionWords';
 import { parseTimelineTitleStyle } from './captionStyle';
 
 /**
@@ -28,6 +29,21 @@ export function addTitle(
 }
 
 /**
+ * Word timings after a caption was reworded or resized.
+ *
+ * Correcting a misheard word keeps every timing. Anything that changes how many
+ * words there are, or cuts into them, drops the timings and lets them be
+ * estimated again.
+ */
+function retimeWords(title: TimelineTitle): TimelineTitle {
+  const { words = [], ...untimed } = title;
+  const durationMs = title.timelineEndMs - title.timelineStartMs, spoken = title.text.trim().split(/\s+/u);
+  const kept = parseCaptionWords(words, title.text, durationMs) ??
+    (spoken.length === words.length ? parseCaptionWords(words.map((word, index) => ({ ...word, text: spoken[index]! })), title.text, durationMs) : null);
+  return kept === null ? untimed : { ...untimed, words: kept };
+}
+
+/**
  * Changes to one title, rejected rather than clamped when they make no sense.
  *
  * `null` is the same answer the clip rules give: the caller keeps the timeline
@@ -42,7 +58,8 @@ export function updateTitle(
   const index = titles.findIndex((title) => title.id === id);
   if (index === -1) return null;
 
-  const next = { ...(titles[index] as TimelineTitle), ...changes };
+  let next: TimelineTitle = { ...(titles[index] as TimelineTitle), ...changes };
+  if (next.words !== undefined) next = retimeWords(next);
   if (next.timelineStartMs < 0) return null;
   // A title with no length is not a title; it is a value nothing can draw.
   if (next.timelineEndMs <= next.timelineStartMs) return null;

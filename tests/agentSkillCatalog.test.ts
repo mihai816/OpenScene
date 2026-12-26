@@ -51,7 +51,7 @@ describe('agent skill catalog', () => {
     // it mid-task, and the failure then reads as a model problem rather than a
     // documentation one.
     for (const skill of skills) {
-      const availableTools = skill.name === 'style-cut' ? chatTools : definedTools;
+      const availableTools = ['style-cut', 'social-video'].includes(skill.name) ? chatTools : definedTools;
       for (const tool of skill.allowedTools) {
         expect(availableTools.has(tool), `${skill.name} names unknown tool ${tool}`).toBe(true);
       }

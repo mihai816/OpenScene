@@ -1,4 +1,7 @@
-import type { FramePreference } from '../../../shared/outputFrame';
+import { useEffect, useMemo, useState } from 'react';
+
+import { outputFrameFor, type FramePreference, type OutputFrame } from '../../../shared/outputFrame';
+import type { LocalProjectSnapshot } from '../../../shared/timelineTypes';
 
 /**
  * The shape a project is exported into, remembered per project.
@@ -34,6 +37,38 @@ export const EXPORT_FRAME_LABELS: Readonly<Record<FramePreference, string>> = {
   landscape: 'Landscape',
   square: 'Square'
 };
+
+/**
+ * Where a project's choice is kept, and what it means to have made none.
+ *
+ * A project can carry its own frame, set by the agent or an edit batch. A choice
+ * made here before that frame existed must not silently override it, so the
+ * choice is remembered against the frame it was made for.
+ */
+export function exportFrameScope(project: Pick<LocalProjectSnapshot, 'id' | 'timeline' | 'editVersion'>): { readonly key: string; readonly fallback: FramePreference } {
+  const output = project.timeline.output;
+  if (output !== undefined) return { key: `${project.id}@${output.width}x${output.height}`, fallback: DEFAULT_EXPORT_FRAME };
+  return { key: project.id, fallback: project.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME };
+}
+
+/** The frame the open project will be exported into, kept current as the choice changes. */
+export function useExportFrame(project: LocalProjectSnapshot | null): OutputFrame | null {
+  const scope = project === null ? null : exportFrameScope(project);
+  const key = scope?.key, fallback = scope?.fallback ?? DEFAULT_EXPORT_FRAME;
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const onChange = (event: Event): void => {
+      if ((event as CustomEvent<{ readonly projectId: string }>).detail?.projectId === key) refresh((value) => value + 1);
+    };
+    window.addEventListener(EXPORT_FRAME_CHANGE_EVENT, onChange);
+    return () => window.removeEventListener(EXPORT_FRAME_CHANGE_EVENT, onChange);
+  }, [key]);
+  const preference = key === undefined ? fallback : readExportFramePreference(key, fallback);
+  return useMemo(
+    () => project === null ? null : outputFrameFor({ timeline: project.timeline, assets: project.assets, preference }),
+    [preference, project]
+  );
+}
 
 function isFramePreference(value: unknown): value is FramePreference {
   return typeof value === 'string' && EXPORT_FRAME_PREFERENCES.includes(value as FramePreference);

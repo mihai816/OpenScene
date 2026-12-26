@@ -261,7 +261,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
         title={t('Model selection')}
         onClick={() => { setQuery(''); setProviderId(null); setIsOpen(!isOpen); }}
       >
-        <span className="agent-model-picker__trigger-label">{localChatModel?.label ?? activeLocalConnection?.label ?? activeModel.label}</span>
+        <span className="agent-model-picker__trigger-label">{localChatModel?.label ?? activeLocalConnection?.label ?? t(activeModel.label)}</span>
         <span className="agent-model-picker__trigger-provider">{activeLocalConnection?.providerLabel ?? activeModel.providerLabel}</span>
         {reasoningEffort !== undefined && <span className="agent-model-picker__trigger-provider">{effortLabel(reasoningEffort)}</span>}
         <span aria-hidden="true" className="agent-model-picker__trigger-caret">▾</span>

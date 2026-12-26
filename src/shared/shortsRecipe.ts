@@ -2,7 +2,7 @@ import { planAutoClipEdit } from './autoClipPlan';
 import { applyEditorOperations } from './editorOperations';
 import { createInitialTimeline } from './timelineLogic';
 import { applyTranscriptionCues } from './transcription';
-import { CLIP_EFFECT_RANGES, type MediaAsset, type TimelineDocument } from './timelineTypes';
+import { CLIP_SCALE_CONTROL_MAX, type MediaAsset, type TimelineDocument } from './timelineTypes';
 import type { ShortsRecipe } from './shortsTypes';
 
 /** Build a fresh editable timeline; never accepts the source project's timeline. */
@@ -22,7 +22,7 @@ export function buildShortsTimeline(asset: MediaAsset, recipe: ShortsRecipe): Ti
   if (!plan.success) throw new Error(plan.error);
   // The existing compiler scales source pixels, then centers them on the output.
   // Keep its persisted effect rule and 2x editor limit; never silently crop a wide source.
-  const scale = Math.min(recipe.output.width / width, recipe.output.height / height, CLIP_EFFECT_RANGES.scale.max);
+  const scale = Math.min(recipe.output.width / width, recipe.output.height / height, CLIP_SCALE_CONTROL_MAX);
   const edit = applyEditorOperations(timeline, [...plan.operations, { action: 'clip.effects', clipId: 'shorts:clip:0', effects: { scale } }], [asset]);
   if (!edit.success) throw new Error(edit.error);
   const cues = recipe.evidenceSnapshot.filter(cue => cue.startMs < endMs && cue.endMs > startMs);

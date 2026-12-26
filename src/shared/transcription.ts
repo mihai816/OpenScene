@@ -100,10 +100,12 @@ export function updateTranscriptionDraft(
   return parsed;
 }
 
-export function applyTranscriptionCues(timeline: TimelineDocument, draft: TranscriptionDraft): TimelineDocument {
-  if (draft.status !== 'approved') throw new Error('Approve the transcript before applying its captions.');
-  const sourceClips = timeline.tracks.flatMap((track) => track.clips).filter((clip) => clip.assetId === draft.sourceAssetId);
-  if (sourceClips.length === 0) throw new Error('Place the transcript source asset on the timeline before applying captions.');
+export function applyTranscriptionCues(timeline: TimelineDocument, drafts: TranscriptionDraft | readonly TranscriptionDraft[]): TimelineDocument {
+  const sources = 'cues' in drafts ? [drafts] : drafts;
+  if (sources.some((draft) => draft.status !== 'approved')) throw new Error('Approve the transcript before applying its captions.');
+  const placed = sources.flatMap((draft) => timeline.tracks.flatMap((track) => track.clips)
+    .filter((clip) => clip.assetId === draft.sourceAssetId).map((clip) => ({ draft, clip })));
+  if (placed.length === 0) throw new Error('Place the transcript source asset on the timeline before applying captions.');
   const priorAppearance = (timeline.titles ?? []).find((title) => isAutomaticCaptionId(title.id));
   const retained = (timeline.titles ?? []).filter((title) => !isAutomaticCaptionId(title.id));
   const captions: TimelineTitle[] = [];
@@ -112,15 +114,21 @@ export function applyTranscriptionCues(timeline: TimelineDocument, draft: Transc
     for (let index = 0; index < value.length; index += 1) { output ^= value.charCodeAt(index); output = Math.imul(output, 0x01000193); }
     return (output >>> 0).toString(16).padStart(8, '0');
   };
-  for (const clip of sourceClips) for (const [index, cue] of draft.cues.entries()) {
+  for (const { draft, clip } of placed) for (const [index, cue] of draft.cues.entries()) {
     const sourceStartMs = Math.max(cue.startMs, clip.sourceStartMs);
     const sourceEndMs = Math.min(cue.endMs, clip.sourceEndMs);
     if (sourceEndMs <= sourceStartMs) continue;
+    // With word times, a caption says only what this clip still says.
+    const spoken = cue.words?.filter((word) => (word.startMs + word.endMs) / 2 >= clip.sourceStartMs && (word.startMs + word.endMs) / 2 <= clip.sourceEndMs);
+    if (spoken?.length === 0) continue;
+    const timelineStartMs = Math.floor(timelineTimeMsAt(clip, sourceStartMs)), timelineEndMs = Math.ceil(timelineTimeMsAt(clip, sourceEndMs));
+    const within = (sourceMs: number): number => Math.max(0, Math.min(timelineEndMs - timelineStartMs, Math.round(timelineTimeMsAt(clip, sourceMs)) - timelineStartMs));
     const caption = applyCaptionPreset({
       id: `transcript-caption-${hash(`${draft.id}:${clip.id}`)}-${index + 1}`,
-      text: cue.text,
-      timelineStartMs: Math.floor(timelineTimeMsAt(clip, sourceStartMs)),
-      timelineEndMs: Math.ceil(timelineTimeMsAt(clip, sourceEndMs)),
+      text: spoken === undefined ? cue.text : spoken.map((word) => word.text).join(' '),
+      timelineStartMs,
+      timelineEndMs,
+      ...(spoken === undefined ? {} : { words: spoken.map((word) => ({ text: word.text, startMs: within(word.startMs), endMs: within(word.endMs) })) }),
       sizePx: 64,
       color: '#ffffff',
       positionX: 0,

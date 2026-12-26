@@ -5,6 +5,7 @@ import type { SubtitleCue } from '../../../../shared/narrationPlan';
 import type { ShortsCandidate } from '../../../../shared/shortsCandidateSelection';
 import {
   CLIP_EFFECT_RANGES,
+  CLIP_SCALE_CONTROL_MAX,
   DEFAULT_CLIP_EFFECTS,
   type ClipEffects,
   type LocalProjectSnapshot,
@@ -341,7 +342,7 @@ export function ShortsResultEditor({
               data-testid="shorts-crop-scale-input"
               aria-label="9:16 crop manual scale"
               min={10}
-              max={CLIP_EFFECT_RANGES.scale.max * 100}
+              max={CLIP_SCALE_CONTROL_MAX * 100}
               step={1}
               value={Math.round(effects.scale * 100)}
               onChange={(event) => applyTransform({ scale: Number(event.currentTarget.value) / 100 })}

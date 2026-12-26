@@ -3,6 +3,11 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
+const i18nPath = '../src/renderer/src/i18n';
+const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
+
 
 let dispose = () => {};
 beforeAll(() => Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }));

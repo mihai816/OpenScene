@@ -1,4 +1,5 @@
 import { setTransition, removeTransition } from './timelineMetadataLogic';
+import { clipTimelineEndMs } from './timelineClipGeometry';
 import type { TimelineDocument, TransitionDescriptor, TransitionType } from './timelineTypes';
 
 /**
@@ -25,10 +26,6 @@ export type TimelineCut = {
   readonly cutMs: number;
 };
 
-function clipEndMs(clip: { readonly timelineStartMs: number; readonly sourceStartMs: number; readonly sourceEndMs: number }): number {
-  return clip.timelineStartMs + (clip.sourceEndMs - clip.sourceStartMs);
-}
-
 /** Every place two video clips touch, which is every place a transition may go. */
 export function cuts(timeline: TimelineDocument): readonly TimelineCut[] {
   const found: TimelineCut[] = [];
@@ -39,7 +36,7 @@ export function cuts(timeline: TimelineDocument): readonly TimelineCut[] {
       const next = ordered[index + 1];
       // Touching, not merely consecutive: a gap between two clips is a cut to
       // black already, and there is nothing there to dissolve.
-      if (next === undefined || clipEndMs(clip) !== next.timelineStartMs) return;
+      if (next === undefined || clipTimelineEndMs(clip) !== next.timelineStartMs) return;
       found.push({ trackId: track.id, fromClipId: clip.id, toClipId: next.id, cutMs: next.timelineStartMs });
     });
   }
@@ -110,9 +107,11 @@ export function removeTransitionAtCut(timeline: TimelineDocument, cut: TimelineC
  *
  * The window is the cut plus and minus half the duration. Over the first half
  * the outgoing clip goes to nothing; over the second the incoming one arrives.
- * Adjacent clips do not overlap — the timeline refuses it — so what a viewer
- * sees is a dip through the black underneath, and that is what every renderer
- * must produce.
+ * Adjacent clips do not overlap — the timeline refuses it — so in a `fade` a
+ * viewer sees a dip through the black underneath.
+ *
+ * A `crossfade` shows both pictures for the whole window instead, each clip
+ * reaching past its own edge to do it. `crossfadeForClip` is that rule.
  */
 
 type Span = {
@@ -143,10 +142,45 @@ export function transitionAlphaForClip(timeline: TimelineDocument, clipId: strin
   const span = spanAt(timeline, timeMs);
   // A dip to black is drawn over the finished picture instead, so the clips
   // underneath keep the opacity they were given.
-  if (span === null || span.transition.type === 'dipToBlack') return 1;
+  // In a crossfade neither clip gives way to black; both are drawn.
+  if (span === null || span.transition.type !== 'fade') return 1;
   if (span.transition.fromClipId === clipId) return clamp((span.cutMs - timeMs) / span.halfMs, 0, 1);
   if (span.transition.toClipId === clipId) return clamp((timeMs - span.cutMs) / span.halfMs, 0, 1);
   return 1;
+}
+
+export type CrossfadeMoment = {
+  readonly fromClipId: string;
+  readonly toClipId: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  /** Multipliers on each clip's own opacity, the incoming clip drawn on top. */
+  readonly fromAlpha: number;
+  readonly toAlpha: number;
+};
+
+/**
+ * The crossfade a clip is in, or within `aroundMs` of.
+ *
+ * The incoming picture arrives over the whole window, over the outgoing one at
+ * full strength; the outgoing one leaves in the last quarter. The FFmpeg graph
+ * times its fades the same way.
+ */
+export function crossfadeForClip(timeline: TimelineDocument, clipId: string, timeMs: number, aroundMs = 0): CrossfadeMoment | null {
+  for (const cut of cuts(timeline)) {
+    if (cut.fromClipId !== clipId && cut.toClipId !== clipId) continue;
+    const transition = transitionForCut(timeline, cut);
+    if (transition === null || transition.type !== 'crossfade' || transition.durationMs <= 0) continue;
+    const halfMs = transition.durationMs / 2;
+    const startMs = cut.cutMs - halfMs, endMs = cut.cutMs + halfMs;
+    if (timeMs < startMs - aroundMs || timeMs > endMs + aroundMs) continue;
+    return {
+      fromClipId: cut.fromClipId, toClipId: cut.toClipId, startMs, endMs,
+      fromAlpha: clamp((endMs - timeMs) / (halfMs / 2), 0, 1),
+      toAlpha: clamp((timeMs - startMs) / transition.durationMs, 0, 1)
+    };
+  }
+  return null;
 }
 
 /** How black the frame is over everything, which is 0 unless a dip is running. */

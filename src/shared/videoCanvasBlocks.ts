@@ -1,3 +1,4 @@
+import { sliceKeyframes } from './clipKeyframes';
 import { clipDurationMs, clipSpeed } from './timelineClipGeometry';
 import { parseTimelineDocument } from './timelineDocumentValidators';
 import { transitionsAreValid } from './timelineMetadataValidators';
@@ -36,7 +37,7 @@ function assemble(block: CanvasBlock, inputs: readonly CanvasBlockOutput[]): Can
         const originalStart = clip.timelineStartMs, delta = left - offsetMs;
         clip = { ...clip, timelineStartMs: originalStart + delta,
           sourceStartMs: clip.sourceStartMs + delta * clipSpeed(clip), sourceEndMs: clip.sourceStartMs + (right - offsetMs) * clipSpeed(clip),
-          keyframes: clip.keyframes.filter(key => key.timelineTimeMs >= originalStart + delta && key.timelineTimeMs <= originalStart + right - offsetMs) };
+          keyframes: sliceKeyframes(clip.keyframes, originalStart + delta, originalStart + right - offsetMs) };
         offsetMs = left - start;
       }
       if (block.kind === 'speed') {

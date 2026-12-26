@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, realpath, rm } from 'node:fs/promises';
-import { extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 
 import type { LocalProjectSnapshot, MediaAsset, MediaKind, ResultAssetOrigin } from '../shared/timelineTypes';
 import { parseImportMediaInput } from '../shared/timelineValidators';
@@ -112,7 +112,7 @@ async function prepareImport(
   }
   const extension = supportedAssetExtension(extname(input.sourcePath).toLowerCase(), input.kind, input.mimeType);
   if (extension === null) {
-    throw new AssetImportValidationError('A selected media file is not supported.');
+    throw new AssetImportValidationError(`"${basename(input.sourcePath)}" is not a supported file type for this import.`);
   }
   const sourceStats = await lstat(input.sourcePath);
   if (sourceStats.isSymbolicLink()) {
