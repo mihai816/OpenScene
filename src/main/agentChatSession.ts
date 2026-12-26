@@ -138,7 +138,7 @@ export class AgentChatSessionManager {
     this.editDrafts.delete(input.conversationId);
     this.conversationConfigs.set(input.conversationId, {
       familyRootId,
-      approvalMode: input.approvalMode === 'auto-edit' ? 'auto-edit' : 'ask',
+      approvalMode: input.approvalMode === 'auto-edit' || input.approvalMode === 'full-access' ? input.approvalMode : 'ask',
       interactionMode: mode,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
@@ -157,7 +157,7 @@ export class AgentChatSessionManager {
       const config = this.runnableConfig(input.conversationId, onProgress);
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
-        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
+        { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, rejectedCalls: 0, retryPending: null, toolFailure: null },
         config
       );
       const turn = await this.toTurnState(input.conversationId, result);
@@ -410,7 +410,7 @@ export class AgentChatSessionManager {
     const stored = this.conversationConfigs.get(conversationId);
     const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
-      recursionLimit: 48,
+      recursionLimit: 64,
       ...(signal ? { signal } : {}),
       configurable: {
         thread_id: conversationId,

@@ -156,42 +156,35 @@ it.each(['before', 'during'])('rejects an approval when the project changes %s p
  } finally {act(()=>root.unmount());}
 });
 
-it.each([false, true])('never autosaves a correction approval (dirty timeline: %s)', async dirty => {
+it('keeps full access on across chats and restarts until another mode is chosen', async () => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
- const activeProject = { projectId: 'corrected-project', name: 'Source', assetCount: 1, trackCount: 1 };
- const proposal = { toolCallId: 'corrected-call', toolName: 'createProjectEdit', editCorrection: true,
-  args: { projectId: activeProject.projectId, operations: [{ action: 'clip.trim', clipId: 'picture', edge: 'right', atMs: 20000 }] } };
+ const stored = new Map<string, string>();
+ vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } });
  const ended = { ok: true, value: { messages: [], pendingApproval: null, status: 'idle' } };
- const approve = vi.fn(async () => ended);
- const cancel = vi.fn(async () => ended);
- const prepare = vi.fn(async () => true);
- Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }),
-  agentChatSend: async () => ({ ok: true, value: { messages: [], pendingApproval: proposal, status: 'awaiting-approval' } }),
-  agentChatApprove: approve, agentChatCancel: cancel } });
+ const send = vi.fn(async (_input: unknown) => ended);
+ Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send, agentChatReset: async () => ended } });
  let controller!: ReturnType<typeof useAgentChat>;
  function Probe() { controller = useAgentChat(); return null; }
- const root = createRoot(document.createElement('div'));
- const draw = async (hasUnsavedTimeline: boolean) => act(async () => root.render(createElement(
-  AgentChatProvider, { activeProject, prepareProject: prepare, hasUnsavedTimeline }, createElement(Probe)
- )));
+ const open = async (projectId: string) => {
+  const root = createRoot(document.createElement('div'));
+  await act(async () => root.render(createElement(AgentChatProvider, { activeProject: { projectId, name: projectId, assetCount: 1, trackCount: 1 } }, createElement(Probe))));
+  return () => act(async () => root.unmount());
+ };
  try {
-  await draw(false);
-  await act(async () => controller.sendMessage('Trim the picture at 20 seconds.'));
-  expect(controller.pendingApproval).toMatchObject({ editCorrection: true });
-  prepare.mockClear();
-  await draw(dirty);
-  await act(async () => controller.respondToApproval('approve'));
-  expect(prepare).not.toHaveBeenCalled();
-  expect(controller.pendingApproval).toBeNull();
-  if (dirty) {
-   expect(approve).not.toHaveBeenCalled();
-   expect(cancel).toHaveBeenCalledOnce();
-   expect(controller.error).toContain('Save or discard your timeline changes manually');
-  } else {
-   expect(cancel).not.toHaveBeenCalled();
-   expect(approve).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: 'corrected-call', decision: 'approve' }));
-  }
- } finally { await act(async () => root.unmount()); }
+  let close = await open('first');
+  expect(controller.approvalMode).toBe('ask');
+  await act(async () => controller.setApprovalMode('full-access'));
+  await close();
+  close = await open('second');
+  expect(controller.approvalMode).toBe('full-access');
+  await act(async () => controller.sendMessage('Trim it.'));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ approvalMode: 'full-access' }));
+  await act(async () => controller.setApprovalMode('ask'));
+  await close();
+  close = await open('third');
+  expect(controller.approvalMode).toBe('ask');
+  await close();
+ } finally { vi.unstubAllGlobals(); }
 });
 
 it('shares conversation, draft and pending work across edit tabs of one root project', async () => {

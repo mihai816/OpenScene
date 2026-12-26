@@ -155,6 +155,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Export SRT subtitles": { ko: "SRT 자막 저장", en: "Export SRT subtitles" },
   "Agent permissions": { ko: "에이전트 권한", en: "Agent permissions" },
   "Ask for approval": { ko: "승인 요청", en: "Ask for approval" },
+  "Full access": { ko: "전체 액세스", en: "Full access" },
+  "Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask.": { ko: "모든 채팅에서 편집·전사·내보내기를 묻지 않고 실행합니다. 유료·외부 도구는 계속 승인을 요청합니다.", en: "Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask." },
   "Auto-approve edits": { ko: "편집 자동 승인", en: "Auto-approve edits" },
   "Automatically allow timeline and canvas edits in this project.": { ko: "현재 프로젝트의 타임라인과 노드 편집을 자동으로 승인합니다.", en: "Automatically allow timeline and canvas edits in this project." },
   "Approval required": { ko: "승인 필요", en: "Approval required" },

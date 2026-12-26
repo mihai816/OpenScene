@@ -5,6 +5,17 @@ export const TIMELINE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle',
   'setTimelineTransition', 'editProject', 'createProjectEdit'
 ]);
+/**
+ * What full access runs without asking: local work on the open project family.
+ * An allow list, so a tool added later asks until someone decides otherwise.
+ * Paid generation, external MCP servers and tools that download software are left out on purpose.
+ */
+export const FULL_ACCESS_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...TIMELINE_APPROVAL_TOOL_NAMES, 'transcribeProjectVideoRange', 'exportSpeechSubtitles', 'saveProjectBrandStyle',
+  'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo'
+]);
+/** These send a transcript to the selected model, so full access covers them only when that model is local. */
+export const FULL_ACCESS_LOCAL_MODEL_TOOL_NAMES: ReadonlySet<string> = new Set(['startShortsSelection', 'createAutoClipShorts']);
 export function agentApprovalGroup(toolName: string): AgentApprovalGroup | undefined {
   if (toolName === 'transcribeProjectVideoRange') return 'transcription';
   return TIMELINE_APPROVAL_TOOL_NAMES.has(toolName) ? 'timeline-edit' : undefined;
