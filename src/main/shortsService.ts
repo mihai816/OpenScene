@@ -238,10 +238,11 @@ export class ShortsService {
         transcriptionId = response.value.id;
         for (;;) {
           if (signal.aborted) this.deps.transcription.cancel(transcriptionId);
+          const transcriptionSettled = this.deps.transcription.isSettled(transcriptionId);
           const transcription = this.deps.transcription.get(transcriptionId);
           if (!transcription) throw new Error('Transcription missing.');
           await this.patch(id, { transcription: { jobId: transcriptionId, status: transcription.status, progressPercent: transcription.progressPercent } });
-          if (this.deps.transcription.isSettled(transcriptionId)) {
+          if (transcriptionSettled) {
             signal.throwIfAborted();
             if (transcription.errorCode === 'no_spoken_segments' || transcription.errorCode === 'no_audio_track') break;
             if (transcription.status !== 'completed' || !transcription.draft) {
