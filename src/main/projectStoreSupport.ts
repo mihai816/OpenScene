@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { link, lstat, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
+import { link, lstat, open, realpath, rm, type FileHandle } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -7,6 +7,7 @@ import type { LocalProjectSnapshot } from '../shared/timelineTypes';
 import { TIMELINE_VALIDATION_LIMITS, getRelativePath } from '../shared/timelineValidationPrimitives';
 import { PROJECT_ASSETS_DIRECTORY } from './assetLibrarySupport';
 import { parsePersistedProjectForRead } from './projectSnapshotCodec';
+import { afterReplacement, replaceFile } from './replaceFile';
 
 export const PROJECT_FILE_NAME = 'project.json';
 export { PROJECT_ASSETS_DIRECTORY };
@@ -113,6 +114,7 @@ export async function readProjectSnapshotAtDirectory(
     if (identity === null) {
       return null;
     }
+    await afterReplacement(projectFile);
     // Reject special files on this handle without waiting for a FIFO writer.
     const file = await open(projectFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -187,16 +189,19 @@ export async function writeProjectSnapshotAtDirectory(
     }
     // Trusted main-only authority boundary. All async staging and identity
     // checks have completed; nothing may await between this guard and publish.
-    const guardResult: unknown = beforePublish?.();
-    if (guardResult !== undefined) throw new ProjectStoreError('Project publication guard must be synchronous and return no value.');
+    const guard = (): void => {
+      const guardResult: unknown = beforePublish?.();
+      if (guardResult !== undefined) throw new ProjectStoreError('Project publication guard must be synchronous and return no value.');
+    };
     if (publication === 'create') {
       // A same-directory hard link publishes complete bytes without replacing
       // any existing entry (including a dangling symlink). Never fall back to
       // replacing rename when the filesystem does not support this operation.
+      guard();
       await link(temporaryFile, projectFile);
       await rm(temporaryFile, { force: true });
     } else {
-      await rename(temporaryFile, projectFile);
+      await replaceFile(temporaryFile, projectFile, guard);
     }
   } catch (error) {
     await temporaryFileHandle?.close();

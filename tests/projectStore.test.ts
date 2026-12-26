@@ -24,6 +24,24 @@ async function withTempDirectory<T>(run: (directory: string) => Promise<T>): Pro
 }
 
 describe('project store', () => {
+  it('keeps every save while the project file is being read', async () => {
+    await withTempDirectory(async root => {
+      const projects = new ProjectStore(root), assets = new AssetLibraryStore(root, projects);
+      const project = await projects.create({ name: 'Busy' });
+      const source = join(root, 'clip.mp4');
+      await writeFile(source, 'video fixture');
+      const imported = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+        assets.import({ projectId: project.id, sourcePath: source, displayName: `Clip ${index}`, kind: 'video', mimeType: 'video/mp4' })));
+      let reading = true;
+      // Windows refuses to replace a file that is open, as it is whenever the editor reloads the project.
+      const readers = Array.from({ length: 3 }, async () => { while (reading) { await projects.open(project.id); await new Promise(done => setTimeout(done, 1)); } });
+      try {
+        await Promise.all(imported.map((asset, index) => assets.updateMetadata({ projectId: project.id, assetId: asset.id, durationMs: 1000 + index })));
+      } finally { reading = false; await Promise.all(readers); }
+      expect((await projects.open(project.id))?.assets.map(asset => asset.metadata?.durationMs)).toEqual(imported.map((_, index) => 1000 + index));
+    });
+  }, 30_000);
+
   it('creates a standalone child highlight edit with synchronized video, audio and captions', async () => {
     await withTempDirectory(async root => {
       const projects = new ProjectStore(root);

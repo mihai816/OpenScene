@@ -196,6 +196,14 @@ const WHIP_TRAVEL = 0.3;
 /** A little more than twice the travel, because the blur softens the picture's edge. */
 const WHIP_GROWTH = 2 * WHIP_TRAVEL + 0.1;
 const WHIP_BLUR_PX = 12;
+export const PANEL_TRANSITION_REFUSAL = 'zoom and whip move the whole picture, which would cover the other rows of a stacked layout. Use crossfade, fade or a plain cut there.';
+
+/** Whether this transition would move a clip that fills a panel row. */
+export function movesAcrossPanel(timeline: TimelineDocument, cut: TimelineCut, type: unknown): boolean {
+  return (type === 'zoom' || type === 'whip') && timeline.tracks.some((track) => track.clips.some((clip) =>
+    (clip.id === cut.fromClipId || clip.id === cut.toClipId) && clip.effects.panel !== undefined));
+}
+
 export type TransitionMove = { readonly scaleMultiplier: number; readonly offsetX: number; readonly blurPx: number };
 const NO_MOVE: TransitionMove = Object.freeze({ scaleMultiplier: 1, offsetX: 0, blurPx: 0 });
 

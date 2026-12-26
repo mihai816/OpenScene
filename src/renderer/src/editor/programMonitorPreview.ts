@@ -63,8 +63,8 @@ export type ProgramMonitorPreview = {
   readonly meterLeft: number;
   readonly meterRight: number;
   readonly primaryVisualLayer: ProgramMonitorVisualLayer | null;
-  /** Clips on lower video tracks at the same moment, bottom first: what an overlay lies over. */
-  readonly underlays: readonly ProgramMonitorDissolveLayer[];
+  /** Clips on lower video tracks at the same moment, top layer first: what an overlay or a panel row leaves in view, and heard either way. */
+  readonly otherVisualLayers: readonly ProgramMonitorVisualLayer[];
 };
 
 
@@ -75,7 +75,7 @@ const NO_PREVIEW: ProgramMonitorPreview = Object.freeze({
   meterLeft: 0,
   meterRight: 0,
   primaryVisualLayer: null,
-  underlays: []
+  otherVisualLayers: []
 });
 
 function assertNever(value: never): never {
@@ -101,7 +101,9 @@ export function evaluateClipEffects(
     effects = effectsWithProperty(effects, property, keyframedValue(clip, property, playheadMs));
   }
   const fade = clipFadeFactor(clip, playheadMs);
-  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects, frameWidth, frameHeight);
+  // A panel row owns its placement, and the export skips camera moves for it too.
+  const { motionIn: _in, motionOut: _out, motionPreset: _preset, ...still } = effects;
+  const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects.panel ? still : effects, frameWidth, frameHeight);
   const isNeutral =
     fade === 1 &&
     motion.scaleMultiplier === 1 &&
@@ -145,6 +147,7 @@ function applyTransitionToEffects(
   // was the only implementation there was, which is how transitions came to be
   // visible in the editor and absent from every export.
   const alpha = transitionAlphaForClip(timeline, activeClipId, playheadMs);
+  if (effects.panel) return alpha === 1 ? effects : { ...effects, opacity: effects.opacity * alpha };
   const move = transitionMoveForClip(timeline, activeClipId, playheadMs, frameWidth);
   if (alpha === 1 && move.scaleMultiplier === 1) return effects;
   return {
@@ -203,9 +206,9 @@ function audioPanGains(volume: number, mix: AudioTrackMix): Pick<ProgramMonitorA
 export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview {
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]));
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
+  const otherVisualLayers: ProgramMonitorVisualLayer[] = [];
   let dissolve: ProgramMonitorDissolve | null = null;
   const audioLayers: ProgramMonitorAudioLayer[] = [];
-  const underlays: ProgramMonitorDissolveLayer[] = [];
 
   for (const track of input.timeline.tracks) {
     const activeClip = activeClipFromTrack(track, input.playheadMs);
@@ -227,28 +230,22 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
     const sourceTimeMs = sourceTimeForClip(activeClip, input.playheadMs);
 
     switch (track.kind) {
-      case 'video':
+      case 'video': {
+        const layer: ProgramMonitorVisualLayer = {
+          asset: activeAsset,
+          clip: activeClip,
+          effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs, frameWidth),
+          sourceTimeMs,
+          trackId: track.id
+        };
         if (primaryVisualLayer === null) {
-          primaryVisualLayer = {
-            asset: activeAsset,
-            clip: activeClip,
-            effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs, frameWidth),
-            sourceTimeMs,
-            trackId: track.id
-          };
-          dissolve = dissolveAt(input, track, activeClip, assetById);
-        } else {
-          underlays.unshift({
-            asset: activeAsset,
-            clip: activeClip,
-            effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs, frameWidth),
-            sourceTimeMs,
-            trackId: track.id,
-            speed: clipSpeed(activeClip),
-            held: false
-          });
+          primaryVisualLayer = layer;
+          // Rows are drawn separately, so a crossfade inside one previews as its cut. The export dissolves it.
+          dissolve = activeClip.effects.panel ? null : dissolveAt(input, track, activeClip, assetById);
         }
+        else otherVisualLayers.push(layer);
         break;
+      }
       case 'audio': {
         const gains = audioPanGains(effects.volume, track.mix ?? DEFAULT_AUDIO_TRACK_MIX);
         audioLayers.push({
@@ -275,6 +272,6 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
     meterLeft: clamp(audioLayers.reduce((total, layer) => total + layer.leftGain, 0), 0, 1),
     meterRight: clamp(audioLayers.reduce((total, layer) => total + layer.rightGain, 0), 0, 1),
     primaryVisualLayer,
-    underlays
+    otherVisualLayers
   };
 }

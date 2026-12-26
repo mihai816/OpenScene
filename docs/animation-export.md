@@ -28,7 +28,7 @@ Both move later clips on the same track so they still follow. Other tracks and t
 
 ## Overlays
 
-A picture with transparency on a higher video track lies over the clips below it, in the export and in the preview. The preview also plays the sound of the clips underneath. A crossfade on the top track hides the lower tracks in the preview while it runs; the export shows them.
+A picture with transparency on a higher video track lies over the clips below it, in the export and in the preview. The preview also plays the sound of the clips underneath. Clips that fill a panel row refuse `clip.punch`, `clip.shake`, `clip.ramp`, freezing, and `zoom` or `whip` on their cuts, since these would cover or outlast the other rows. A crossfade on the top track hides the lower tracks in the preview while it runs; the export shows them.
 
 `chromaKey` makes a green or blue studio screen transparent, and `chromaKeyStrength` sets how much of it goes. It is one straight-line rule, in `src/shared/chromaKey.ts`, so the preview filter and the export agree. It does not remove colour spilled onto the subject, and bright yellow or cyan clothing suffers.
 

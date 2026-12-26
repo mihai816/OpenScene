@@ -1,3 +1,4 @@
+import { repairProjectId } from '../src/shared/projectEditBatch';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -381,7 +382,9 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     const systemPrompt = invoke.mock.calls[0]?.[0][0]?.content;
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
-    expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
+    expect(systemPrompt).toContain('The saved timeline is exactly 30000 ms long. Every endMs must be 30000 or less.');
+    expect(systemPrompt).toContain('do not calculate startMs or endMs');
+    expect(systemPrompt).toContain('"aroundMs":<observed frame timestamp>');
     expect(systemPrompt).not.toContain('```openscene-choices');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
     expect(draft).toMatchObject({ status: 'idle', editDraft: { projectId: source.id }, pendingApproval: null });
@@ -411,6 +414,102 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     expect(timelineDurationMs(child!.timeline)).toBe(15_000);
     expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: 5000, sourceEndMs: 20_000 });
     expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it.each([
+  ['openscene-edit-draft', 24_667, [15_000, 30_000]], ['json', 12_000, [4500, 19_500]], ['bare JSON', 3000, [0, 15_000]]
+] as const)('works out a fixed length around a moment in a %s draft', async (language, aroundMs, [startMs, endMs]) => {
+  await withProposalProject(async (projects, server, source) => {
+    const wanted = { projectId: source.id, ranges: [{ aroundMs, lengthMs: 15_000 }] };
+    const { session, invoke } = proposalSession(server, language === 'bare JSON' ? new AIMessage(JSON.stringify(wanted)) : replyWithDraft(wanted, language));
+    const input = { conversationId: 'moment', modelId, hasUnsavedTimeline: false, activeProject: {
+      projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    const draft = await session.sendMessage({ ...input, text: request });
+    expect(draft.error).toBeUndefined();
+    const shown = draft.messages.at(-1)!.text;
+    expect(draft.messages.filter(message => message.role === 'assistant')).toHaveLength(1);
+    expect(shown).not.toContain('aroundMs');
+    expect(JSON.parse(shown.slice(shown.indexOf('{'), shown.lastIndexOf('}') + 1))).toEqual({ projectId: source.id, ranges: [{ startMs, endMs }] });
+    expect(await projects.list()).toHaveLength(1);
+    expect((await session.sendMessage({ ...input, text: 'Apply proposal', applyEditDraftId: draft.editDraft!.id })).status).toBe('idle');
+    expect(invoke).toHaveBeenCalledOnce();
+    const child = await projects.open((await projects.list()).find(item => item.id !== source.id)!.id);
+    expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: startMs, sourceEndMs: endMs });
+  });
+});
+
+it('repairs a damaged copy of the open project ID but never a well-formed one', async () => {
+  const active = '44eb2adc-8aac-49bf-9c1f-ebbd44f252e9';
+  expect(repairProjectId('44eb2adc-8aac-49bf-ebbd44f252e9', active)).toBe(active);
+  for (const other of [active, '44eb2adc-8aac-49bf-9c1f-ebbd44f252e0', '55eb2adc-8aac-49bf-ebbd44f252e9', '', undefined]) expect(repairProjectId(other, active)).toBeNull();
+  expect(repairProjectId('44eb2adc', undefined)).toBeNull();
+  await withProposalProject(async (projects, server, source) => {
+    const parts = source.id.split('-'), damaged = [...parts.slice(0, 3), parts[4]].join('-');
+    const { session, invoke } = proposalSession(server, replyWithDraft({ projectId: damaged, ranges: [{ aroundMs: 12_000, lengthMs: 15_000 }] }));
+    invoke.mockResolvedValueOnce(new AIMessage({ content: '', tool_calls: [{ id: 'look', name: 'getProjectTimeline', args: { projectId: damaged } }] }));
+    const draft = await session.sendMessage({ conversationId: 'damaged', text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } });
+    expect(draft.error).toBeUndefined();
+    expect(draft.editDraft).toEqual({ id: expect.any(String), projectId: source.id });
+    const asked = invoke.mock.calls[1]![0].flatMap(message => (message as AIMessage).tool_calls ?? []);
+    expect(asked).toMatchObject([{ name: 'getProjectTimeline', args: { projectId: source.id } }]);
+    expect(draft.messages.at(-1)?.text).not.toContain(damaged);
+    expect(await projects.list()).toHaveLength(1);
+  });
+});
+
+it('refuses a moment or length outside the timeline, and shows exact times before approval', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const input = { text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    for (const [range, reason] of [[{ aroundMs: 30_000, lengthMs: 5000 }, 'after the end'], [{ aroundMs: 5000, lengthMs: 31_000 }, 'cannot be kept']] as const) {
+      const draft = await proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [range] })).session.sendMessage({ ...input, conversationId: reason });
+      expect(draft.editDraft).toBeUndefined();
+      expect(draft.error).toContain(reason);
+      expect(await server.createProjectEdit({ projectId: source.id, ranges: [range] })).toMatchObject({ success: false, error: expect.stringContaining(reason) });
+    }
+    expect(await projects.list()).toHaveLength(1);
+    const edit = { projectId: source.id, ranges: [{ aroundMs: 24_667, lengthMs: 15_000 }] };
+    expect(await server.describeKeptRanges(edit)).toBe('Keeps 15 s to 30 s.');
+    expect(await server.describeKeptRanges({ projectId: source.id, ranges: [{ startMs: 0, endMs: 1000 }] })).toBeNull();
+    expect(await server.createProjectEdit(edit)).toMatchObject({ success: true, durationMs: 15_000 });
+  });
+});
+
+it('names the real limit when a proposed range runs past the saved timeline', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session } = proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [{ startMs: 17_167, endMs: 32_167 }] }));
+    const draft = await session.sendMessage({ conversationId: 'overrun', text: request, modelId, activeProject: {
+      projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
+    } });
+    expect(draft.editDraft).toBeUndefined();
+    expect(draft.error).toContain('17.167 s to 32.167 s runs past the end of the saved timeline, which is 30 s long');
+    expect(await projects.list()).toHaveLength(1);
+    expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it('lets the model correct one range that runs past the end, without saving or showing the note', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const input = { text: request, modelId, activeProject: { projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length } };
+    const over = replyWithDraft({ projectId: source.id, ranges: [{ startMs: 17_167, endMs: 32_167 }] });
+    const { session, invoke } = proposalSession(server, over);
+    invoke.mockResolvedValueOnce(over).mockResolvedValueOnce(replyWithDraft({ projectId: source.id, ranges: [{ startMs: 15_000, endMs: 30_000 }] }));
+    const draft = await session.sendMessage({ ...input, conversationId: 'corrected' });
+    const note = String(invoke.mock.calls[1]![0].at(-1)!.content);
+    expect(note).toContain('use startMs 15000 and endMs 30000');
+    expect(note).toContain('use startMs 17167 and endMs 30000');
+    expect(draft.editDraft).toBeDefined();
+    expect(draft.error).toBeUndefined();
+    expect(draft.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual([request]);
+    expect(JSON.stringify(draft.messages)).not.toContain('[OpenScene check]');
+    expect(await projects.list()).toHaveLength(1);
+    // A range that starts after the end, or a second mistake, is reported instead of argued about.
+    const stubborn = proposalSession(server, over);
+    expect((await stubborn.session.sendMessage({ ...input, conversationId: 'stubborn' })).error).toContain('runs past the end');
+    expect(stubborn.invoke).toHaveBeenCalledTimes(2);
+    const lost = proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [{ startMs: 40_000, endMs: 55_000 }] }));
+    expect((await lost.session.sendMessage({ ...input, conversationId: 'lost' })).editDraft).toBeUndefined();
+    expect(lost.invoke).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -252,6 +252,7 @@ export class ProjectStore {
       readonly onProgress?: (percent: number) => void;
       readonly extraAssets?: readonly ProjectEditAssetCopy[];
       readonly beforeEdit?: (source: LocalProjectSnapshot) => void;
+      readonly reelPlanId?: string;
     }
   ): Promise<LocalProjectSnapshot> {
     const initial = await this.requireProject(projectId);
@@ -280,7 +281,7 @@ export class ProjectStore {
           assets,
           id,
           name: `Edit ${number}`,
-          editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}) },
+          editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}), ...(copyOptions?.reelPlanId ? { reelPlanId: copyOptions.reelPlanId } : {}) },
           createdAt: timestamp,
           updatedAt: timestamp
         };

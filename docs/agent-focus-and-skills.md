@@ -10,13 +10,13 @@ The **Focus** menu sits next to the approval setting under the message box. It s
 | --- | --- |
 | Clips & order | Clips used, their length and sequence, cutting by ranges, removing pauses, tracks |
 | Speed | Playback speed. Clips may move to close a gap or make room, but stay in order and on their track |
-| Framing | Output shape, fit and fill, scale, position, rotation, camera moves |
+| Framing | Output shape, fit and fill, scale, position, rotation, camera moves, rows of a stacked reel |
 | Transitions | Transitions, fades, clip entrances and exits, opacity |
 | Sound | Volume and noise of any clip; adding, moving, trimming and fading audio clips; track mix and ducking; overall loudness; narration |
 | Titles & captions | Text, timing and text style; speech captions; subtitle files |
 | Colour | Looks, brightness, contrast, saturation, hue and blur |
 
-With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, external MCP servers and paid video generation need **Everything**.
+With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, reel planning, external MCP servers and paid video generation need **Everything**.
 
 The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call, or an edit the editor rejects, saves nothing and goes back to the model to correct. Each corrected edit needs its own approval, and the third rejection in one request ends it. If the model says nothing, or describes the edit it was told to make without making it, it is asked once more. With **Everything**, a local Ollama model gets one correction.
 

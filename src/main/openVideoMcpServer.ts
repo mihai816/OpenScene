@@ -1,5 +1,5 @@
 import { CLIP_FADE_MAX_MS, TRANSITION_TYPES, type TimelineDocument, type TransitionType } from '../shared/timelineTypes';
-import { projectEditInput } from '../shared/projectEditBatch';
+import { projectEditInput, resolveEditRanges } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
 import { getSavedProjectFamily } from './projectEditFamily';
@@ -37,6 +37,7 @@ import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
 import { outputFrameFor } from '../shared/outputFrame';
 import { timelineDurationMs } from '../shared/timelineLogic';
+import { PANEL_REPLACED_EFFECTS } from '../shared/clipPanel';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
@@ -55,6 +56,7 @@ import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import type { AgentPublishing } from './publishAgentTools';
 import { CHROMA_KEYS, isChromaKey } from '../shared/chromaKey';
+import { movesAcrossPanel, PANEL_TRANSITION_REFUSAL } from '../shared/timelineTransitionLogic';
 import { captureFrame, type FrozenFrame } from './freezeFrame';
 import { freezeClip } from '../shared/clipRetime';
 import { EditPerception, perceptionFailure } from './editPerception';
@@ -103,7 +105,7 @@ function applyProjectEditTimeline(
   };
   if (edit.ranges) {
     try {
-      return retainTimelineRanges(source.timeline, edit.ranges);
+      return retainTimelineRanges(source.timeline, resolveEditRanges(edit.ranges, timelineDurationMs(source.timeline)));
     } catch (error) {
       return reject(error instanceof Error ? error.message : 'The timeline ranges could not be applied.');
     }
@@ -769,6 +771,7 @@ export class OpenVideoMcpServer {
         if (!isChromaKey(value)) return { success: false, error: `chromaKey must be one of ${CHROMA_KEYS.join(', ')}.` };
         continue;
       }
+      if (property === 'panel') return { success: false, error: 'Use createProjectEdit with a clip.panel operation to change a panel row.' };
       const range = CLIP_EFFECT_RANGES[property];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {
         return { success: false, error: `${property} must be between ${range.min} and ${range.max}.` };
@@ -779,6 +782,9 @@ export class OpenVideoMcpServer {
       if (!project) return { success: false, error: `Project ${params.projectId} not found.` };
       const exists = project.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === params.clipId));
       if (!exists) return { success: false, error: `Clip ${params.clipId} not found in project ${params.projectId}.` };
+      const inPanel = project.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === params.clipId && clip.effects.panel !== undefined));
+      const replaced = inPanel ? PANEL_REPLACED_EFFECTS.find((key) => key in params.effects) : undefined;
+      if (replaced) return { success: false, error: `This clip fills a panel row, so ${replaced} has no effect. Use createProjectEdit with a clip.panel operation to reframe it.` };
 
       /*
         Through the shared rule, not written straight into the track.
@@ -958,6 +964,7 @@ export class OpenVideoMcpServer {
         this.notifyProjectTimelineChanged?.(params.projectId);
         return { success: true, projectId: params.projectId, cutSeconds: cut.cutMs / 1_000, removed: true };
       }
+      if (movesAcrossPanel(project.timeline, cut, params.type)) return { success: false, error: PANEL_TRANSITION_REFUSAL };
       const next = setTransitionAtCut(project.timeline, cut, {
         type: params.type,
         ...(params.lengthSeconds === undefined ? {} : { durationMs: Math.round(params.lengthSeconds * 1_000) })
@@ -1141,7 +1148,26 @@ export class OpenVideoMcpServer {
           { action: 'clip.add', id: 'intro-clip', assetId: 'intro-media', trackId: 'existing-video-track-id', startMs: 0, sourceStartMs: 0, sourceEndMs: 4000 }],
         clock: 'Use current target timeline times, latest chapter first. Gaps pause every lane and caption together. Read rendered source trims/duration first; do not ask for manual imports. Remove only requested title IDs. Explicit canvas.refreshSources adopts the assembled timeline for later graph processing.'
       },
-      retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
+      retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] },
+      retainMomentExample: { projectId: 'active-project-id', ranges: [{ aroundMs: 42000, lengthMs: 15000 }] } };
+  }
+
+  /** Length of the saved timeline, which a proposal turn needs to stay inside it. */
+  async getSavedTimelineDurationMs(projectId: string): Promise<number | null> {
+    const source = await this.projectStore?.open(projectId);
+    return source ? timelineDurationMs(source.timeline) : null;
+  }
+
+  /** Exact times for the approval card when a range was given as a moment and a length. */
+  async describeKeptRanges(args: Record<string, unknown>): Promise<string | null> {
+    const edit = projectEditInput.safeParse(args);
+    if (!edit.success || !edit.data.ranges?.some(range => 'aroundMs' in range)) return null;
+    const durationMs = await this.getSavedTimelineDurationMs(edit.data.projectId);
+    if (durationMs === null) return null;
+    try {
+      const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
+      return `Keeps ${resolveEditRanges(edit.data.ranges, durationMs).map(range => `${seconds(range.startMs)} to ${seconds(range.endMs)}`).join(', ')}.`;
+    } catch (error) { return error instanceof Error ? error.message : null; }
   }
 
   async getProjectEditDraftRevision(projectId: string): Promise<string | null> {
@@ -1190,7 +1216,7 @@ export class OpenVideoMcpServer {
     }
   }
 
-  @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
+  @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain; for a fixed length around one moment send {aroundMs,lengthMs} and the exact times are worked out. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
   async createProjectEdit(
     params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string,

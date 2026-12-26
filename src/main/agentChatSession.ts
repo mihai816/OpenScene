@@ -27,9 +27,9 @@ import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentCha
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
 import { normalizeThinkingLimitSeconds } from '../shared/ollamaModels';
-import { projectEditInput } from '../shared/projectEditBatch';
+import { projectEditInput, repairProjectId, resolveEditRanges } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
-import { agentAssistantPhase, isInternalVisualEvidence } from './agentChatMessageMetadata';
+import { agentAssistantPhase, EDITOR_CHECK_METADATA_KEY, REPLACES_REPLY_METADATA_KEY, isEditorCheck, isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 interface ConversationConfig {
   readonly familyRootId: string | null;
@@ -89,6 +89,35 @@ function readEditDraftPayload(text: string): EditDraft['payload'] | null | undef
   return parsed.length === 1 ? parsed[0] ?? null : null;
 }
 
+const FENCED_BLOCK = /^( {0,3})(`{3,}|~{3,})([^\r\n]*\r?\n)([\s\S]*?)^ {0,3}\2[ \t]*$/gmu;
+
+/** Shows the times that will be used in place of a moment and a length. */
+function showExactRanges(text: string, payload: EditDraft['payload']): string {
+  const exact = JSON.stringify(payload, null, 2);
+  if (parseEditDraftBody(text)) return `\`\`\`openscene-edit-draft\n${exact}\n\`\`\``;
+  return text.replace(FENCED_BLOCK, (block, indent: string, marker: string, label: string, body: string) =>
+    parseEditDraftBody(body) ? `${indent}${marker}${label}${exact}\n${marker}` : block);
+}
+
+function draftRejection(payload: EditDraft['payload'] | null, durationMs: number | null): string {
+  const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
+  const overrun = durationMs ? payload?.ranges?.flatMap(range => 'endMs' in range ? [range] : []).find(range => range.endMs > durationMs) : undefined;
+  return overrun && durationMs
+    ? `The proposed range ${seconds(overrun.startMs)} to ${seconds(overrun.endMs)} runs past the end of the saved timeline, which is ${seconds(durationMs)} long. Nothing was changed. Ask for a range that ends by ${seconds(durationMs)}.`
+    : 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.';
+}
+
+/** The ranges that do fit. The model still decides which one the user meant. */
+function overrunCorrection(payload: EditDraft['payload'] | null, durationMs: number | null): string | null {
+  const range = payload?.ranges?.length === 1 ? payload.ranges[0]! : undefined;
+  if (!range || !('endMs' in range) || !durationMs || range.endMs <= durationMs || range.startMs >= durationMs) return null;
+  const end = Math.floor(durationMs), lengthMs = range.endMs - range.startMs;
+  return `[OpenScene check] The range ${range.startMs} to ${range.endMs} ms does not fit: the saved timeline ends at ${end} ms. ` +
+    (lengthMs <= end ? `If the user asked for a fixed length, use startMs ${end - lengthMs} and endMs ${end}. ` : '') +
+    `If the user named the start time, use startMs ${range.startMs} and endMs ${end}. ` +
+    'Say in one sentence what changed and show the corrected openscene-edit-draft JSON block. Do not call tools.';
+}
+
 export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
   private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
@@ -101,7 +130,7 @@ export class AgentChatSessionManager {
   private shuttingDown = false;
   constructor(
     bundle: AgentChatGraphBundle,
-    private readonly editDraftService?: Pick<OpenVideoMcpServer, 'getProjectEditDraftRevision' | 'validateProjectEditDraft' | 'createProjectEdit'>
+    private readonly editDraftService?: Pick<OpenVideoMcpServer, 'getSavedTimelineDurationMs' | 'getProjectEditDraftRevision' | 'validateProjectEditDraft' | 'createProjectEdit'>
   ) {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
@@ -165,17 +194,40 @@ export class AgentChatSessionManager {
       const revision = mode === 'proposal-only' && sourceProjectId
         ? await this.editDraftService?.getProjectEditDraftRevision(sourceProjectId)
         : null;
-      const config = this.runnableConfig(input.conversationId, onProgress);
+      const durationMs = mode === 'proposal-only' && sourceProjectId
+        ? await this.editDraftService?.getSavedTimelineDurationMs(sourceProjectId) ?? null
+        : null;
+      const base = this.runnableConfig(input.conversationId, onProgress);
+      const config = durationMs === null ? base : { ...base, configurable: { ...base.configurable, savedTimelineDurationMs: durationMs } };
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
         { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, rejectedCalls: 0, retryPending: null, toolFailure: null },
         config
       );
-      const turn = await this.toTurnState(input.conversationId, result);
-      const reply = turn.messages.at(-1);
+      let turn = await this.toTurnState(input.conversationId, result);
+      let reply = turn.messages.at(-1);
       if (mode === 'proposal-only' && turn.status === 'idle' && reply?.role === 'assistant') {
-        const payload = readEditDraftPayload(reply.text);
+        let payload = readEditDraftPayload(reply.text);
+        // One chance to correct itself. Still a proposal: nothing is saved either way.
+        const correction = overrunCorrection(payload ?? null, durationMs);
+        if (correction) {
+          turn = await this.toTurnState(input.conversationId, await this.graph.invoke(
+            { messages: [new HumanMessage({ content: correction, additional_kwargs: { [EDITOR_CHECK_METADATA_KEY]: true } })], consecutiveCommentary: 0, rejectedCalls: 0, retryPending: null, toolFailure: null }, config));
+          reply = turn.messages.at(-1);
+          if (turn.status !== 'idle' || reply?.role !== 'assistant') return turn;
+          payload = readEditDraftPayload(reply.text) ?? null;
+        }
         if (payload === undefined) return turn;
+        const repairedId = repairProjectId(payload?.projectId, sourceProjectId);
+        const moment = durationMs !== null && payload?.ranges?.some(range => 'aroundMs' in range);
+        if (payload && (repairedId || moment)) {
+          try {
+            payload = { ...payload, ...(repairedId ? { projectId: repairedId } : {}), ...(moment ? { ranges: resolveEditRanges(payload.ranges!, durationMs) } : {}) };
+          } catch (error) {
+            return { ...turn, error: `${(error as Error).message} Nothing was changed.` };
+          }
+          turn = await this.rewriteReply(input.conversationId, text => showExactRanges(text, payload!));
+        }
         if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
             agentFocusRefusal(editFocus, 'createProjectEdit', payload) === null &&
             await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal, editFocus)) {
@@ -184,12 +236,28 @@ export class AgentChatSessionManager {
           this.editDrafts.set(input.conversationId, { reference, payload, revision, editFocus });
           return { ...turn, editDraft: reference };
         }
-        return { ...turn, error: 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.' };
+        return { ...turn, error: draftRejection(payload, durationMs) };
       }
       return turn;
     } catch (err) {
       return this.errorState(input.conversationId, err);
     }
+  }
+
+  /** Replaces the text of the newest reply, so the user and later turns both see the same words. */
+  private async rewriteReply(conversationId: string, rewrite: (text: string) => string): Promise<AgentChatTurnState> {
+    const { AIMessage } = await import('@langchain/core/messages');
+    const config = this.runnableConfig(conversationId);
+    const read = async () => (await this.graph.getState(config)).values as { messages?: BaseMessage[] };
+    const last = (await read()).messages?.at(-1);
+    if (last && isAiLike(last)) {
+      const content = typeof last.content === 'string' ? rewrite(last.content)
+        : last.content.map(block => block.type === 'text' && typeof block.text === 'string' ? { ...block, text: rewrite(block.text) } : block);
+      const usage = (last as InstanceType<typeof AIMessage>).usage_metadata;
+      await this.graph.updateState(config, { messages: [new AIMessage({ ...(last.id ? { id: last.id } : {}), content: content as string,
+        additional_kwargs: { ...last.additional_kwargs, [REPLACES_REPLY_METADATA_KEY]: true }, response_metadata: last.response_metadata, ...(usage ? { usage_metadata: usage } : {}) })] }, 'agent');
+    }
+    return this.toTurnState(conversationId, await read());
   }
 
   private async applyEditDraft(input: AgentChatSendInput, mode: AgentChatInteractionMode): Promise<AgentChatTurnState> {
@@ -530,7 +598,7 @@ function transcriptForSummary(messages: readonly BaseMessage[]): string {
     .map((message) => {
       const text = contentToText(message.content).trim();
       if (text.length === 0) return '';
-      const role = readRestoredEditResult(message) ? 'tool' : isInternalVisualEvidence(message) ? 'visual evidence' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
+      const role = readRestoredEditResult(message) ? 'tool' : isInternalVisualEvidence(message) ? 'visual evidence' : isEditorCheck(message) ? 'editor check' : isHumanMessage(message) ? 'user' : isToolMessage(message) ? 'tool' : 'assistant';
       // Tool payloads are the bulk of a long session and the least reusable.
       const body = role === 'tool' && text.length > 500 ? `${text.slice(0, 500)}\n[truncated]` : text;
       return `${role}: ${body}`;
@@ -560,7 +628,7 @@ function toDisplayMessages(messages: readonly BaseMessage[]): AgentChatDisplayMe
   const display: AgentChatDisplayMessage[] = [];
 
   messages.forEach((message, index) => {
-    if (isInternalVisualEvidence(message)) return;
+    if (isInternalVisualEvidence(message) || isEditorCheck(message)) return;
     const reference = readRestoredEditResult(message);
     if (reference) { display.push({ id: `msg-${index}`, role: 'tool', ...reference }); return; }
     if (isHumanMessage(message)) {

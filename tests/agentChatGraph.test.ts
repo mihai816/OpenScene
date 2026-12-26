@@ -9,6 +9,8 @@ import {
 } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
+import { isToolCallSyntaxError, LocalToolCallSyntaxError } from '../src/main/ollamaDiscovery';
+import { createReelTools, reelNextStep } from '../src/main/reelAgentTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 
@@ -137,6 +139,116 @@ describe('agent chat graph', () => {
       expect.objectContaining({ text: '타임라인에서 재생 가능한 음성을 찾지 못했습니다.' })
     ]) });
     expect(runs).toBe(1);
+  });
+
+  it('opens the approval card for a finished reel plan even when the model goes quiet', async () => {
+    const saved = vi.fn(async () => JSON.stringify({ success: true, projectId: 'reel', name: 'Edit 2', durationMs: 30000 }));
+    const plan = tool(async () => JSON.stringify({ success: true, projectId: 'p', planId: 'plan-1' }), { name: 'planReel', description: 'Plan', schema: z.object({}) });
+    const create = tool(saved, { name: 'createReel', description: 'Save', schema: z.object({ projectId: z.string(), planId: z.string() }) });
+    const start = (approvalMode: 'ask' | 'auto-edit' | 'full-access', ...replies: AIMessage[]) => {
+      const invoke = vi.fn(async () => replies.shift() ?? new AIMessage(''));
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [plan, create], mutatingToolNames: new Set(['createReel']), nextStep: reelNextStep,
+        describeApproval: async () => 'Top panel', createModel: () => ({ invoke }) }));
+      return { session, invoke, send: () => session.sendMessage({ conversationId: 'reel', text: 'Make a reel', modelId: 'openai/gpt-5.6-terra', approvalMode,
+        activeProject: { projectId: 'p', name: 'P', assetCount: 3, trackCount: 1 } }) };
+    };
+    const call = new AIMessage({ content: '', tool_calls: [{ id: 'plan-call', name: 'planReel', args: {} }] });
+
+    const asked = start('ask', call), waiting = await asked.send();
+    expect(waiting).toMatchObject({ status: 'awaiting-approval', pendingApproval: { toolName: 'createReel', summary: 'Top panel', args: { projectId: 'p', planId: 'plan-1' } } });
+    expect(asked.invoke).toHaveBeenCalledOnce();
+    expect(saved).not.toHaveBeenCalled();
+    const done = await asked.session.respondToApproval({ conversationId: 'reel', toolCallId: waiting.pendingApproval!.toolCallId, decision: 'approve' });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(done).toMatchObject({ status: 'idle' });
+    expect(done.messages.at(-1)?.text).toContain('Saved as "Edit 2", 30.0 seconds long. The original is unchanged. Changes made: stacked reel built.');
+
+    // Edits approved in advance: a model that answers instead of saving is respected.
+    for (const mode of ['auto-edit', 'full-access'] as const) {
+      saved.mockClear();
+      expect((await start(mode, call, new AIMessage('Here is the plan. Save it?')).send()).messages.at(-1)?.text).toBe('Here is the plan. Save it?');
+      expect(saved).not.toHaveBeenCalled();
+    }
+    // One that goes quiet has not finished, and full access saves without a card.
+    expect(await start('full-access', call).send()).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(reelNextStep('planReel', '{"success":false,"error":"x"}')).toBeNull();
+    expect(reelNextStep('createReel', '{"success":true,"projectId":"p","planId":"q"}')).toBeNull();
+  });
+
+  it('tells the model which version is open when it plans a reel on another one', async () => {
+    const planned = vi.fn(async () => ({ success: true, projectId: 'edit-3', planId: 'plan-1' }));
+    const tools = createReelTools({ plan: planned, create: vi.fn(), moments: vi.fn() } as never, () => ({}) as never);
+    const call = (id: string, projectId: string) => new AIMessage({ content: '', tool_calls: [{ id, name: 'planReel', args: { projectId, request: 'Closer', onlyPanel: 3 } }] });
+    const replies = [call('old', 'edit-2'), call('open', 'edit-3')];
+    const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => replies.shift() ?? new AIMessage(''));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: new Set(['createReel']), nextStep: reelNextStep, createModel: () => ({ invoke }) }));
+    const waiting = await session.sendMessage({ conversationId: 'closer', text: 'Replace only the bottom panel with a closer shot.', modelId: 'openai/gpt-5.6-terra',
+      activeProject: { projectId: 'edit-3', name: 'Edit 3', assetCount: 3, trackCount: 3 } });
+    expect(String(invoke.mock.calls[1]![0].at(-1)!.content)).toContain('The open one is projectId edit-3');
+    expect(planned).toHaveBeenCalledOnce();
+    expect(waiting.pendingApproval).toMatchObject({ toolName: 'createReel', args: { projectId: 'edit-3', planId: 'plan-1' } });
+  });
+
+  it('asks a local model to write a broken tool call again, a limited number of times', async () => {
+    const look = tool(async () => JSON.stringify({ success: true }), { name: 'getProjectTimeline', description: 'Look', schema: z.object({}) });
+    const start = (failures: number) => {
+      const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => {
+        if (failures-- > 0) throw new LocalToolCallSyntaxError('XML syntax error on line 4');
+        return new AIMessage('Done.');
+      });
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [look], mutatingToolNames: new Set(), createModel: () => ({ invoke }) }));
+      return { invoke, send: () => session.sendMessage({ conversationId: 'broken', text: 'Go', modelId: 'local_ollama/qwen3.5:9b' }) };
+    };
+    const once = start(1);
+    expect((await once.send()).messages.at(-1)?.text).toBe('Done.');
+    expect(String(once.invoke.mock.calls[1]![0][0]!.content)).toContain('broken syntax');
+    const always = start(99);
+    expect(await always.send()).toMatchObject({ status: 'error', error: expect.stringContaining('could not be read') });
+    expect(always.invoke).toHaveBeenCalledTimes(5);
+    expect(isToolCallSyntaxError(new Error('XML syntax error on line 4: element <function> closed by </parameter>'))).toBe(true);
+    expect(isToolCallSyntaxError(new Error('fetch failed'))).toBe(false);
+  });
+
+  it('fills in the open project, asks again after an empty reply, and never offers the edit it just saved', async () => {
+    const looked = vi.fn(async (_args: { projectId: string }) => JSON.stringify({ success: true }));
+    const edited = vi.fn(async (_args: { projectId: string }) => JSON.stringify({ success: true, projectId: 'child', name: 'Edit 3', durationMs: 15000 }));
+    const look = tool(looked, { name: 'getProjectTimeline', description: 'Look', schema: z.object({ projectId: z.string() }) });
+    const edit = tool(edited, { name: 'createProjectEdit', description: 'Edit', schema: z.object({ projectId: z.string(), operations: z.array(z.record(z.string(), z.unknown())) }) });
+    const call = (id: string, name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ id, name, args }] });
+    const replies = [
+      call('look', 'getProjectTimeline', {}), new AIMessage(''),
+      call('edit', 'createProjectEdit', { projectId: 'p', operations: [{ action: 'panel.reframe', row: 2, moveX: -0.1 }] }),
+      call('again', 'createProjectEdit', { operations: [{ moveX: -0.1, row: 2, action: 'panel.reframe' }], projectId: 'child' })
+    ];
+    const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => replies.shift() ?? new AIMessage(''));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [look, edit], mutatingToolNames: new Set(['createProjectEdit']),
+      canEditRelatedProject: async () => true, projectEditCheck: { checkProjectEdit: async () => null }, createModel: () => ({ invoke }) }));
+    const waiting = await session.sendMessage({ conversationId: 'habits', text: 'Move the middle panel slightly left', modelId: 'openai/gpt-5.6-terra',
+      activeProject: { projectId: 'p', name: 'P', assetCount: 3, trackCount: 1 } });
+    expect(looked.mock.calls[0]![0]).toEqual({ projectId: 'p' });
+    expect(String(invoke.mock.calls[2]![0][0]!.content)).toContain('Your last reply was empty');
+    expect(waiting.pendingApproval).toMatchObject({ toolName: 'createProjectEdit' });
+    const done = await session.respondToApproval({ conversationId: 'habits', toolCallId: 'edit', decision: 'approve' });
+    expect(done).toMatchObject({ status: 'idle', pendingApproval: null });
+    expect(done.messages.at(-1)?.text).toContain('Saved as "Edit 3", 15.0 seconds long. The original is unchanged. Changes made: panel reframe.');
+    expect(edited).toHaveBeenCalledOnce();
+  });
+
+  it('still allows a different second edit and gives up politely when the model stays silent', async () => {
+    const edit = tool(async () => JSON.stringify({ success: true, projectId: 'child', name: 'Edit 3' }), { name: 'createProjectEdit', description: 'Edit', schema: z.object({ projectId: z.string(), row: z.number() }) });
+    const call = (id: string, row: number) => new AIMessage({ content: '', tool_calls: [{ id, name: 'createProjectEdit', args: { projectId: 'p', row } }] });
+    const start = (...replies: AIMessage[]) => {
+      const invoke = vi.fn(async () => replies.shift() ?? new AIMessage(''));
+      return { invoke, session: new AgentChatSessionManager(buildAgentChatGraph({ tools: [edit], mutatingToolNames: new Set(['createProjectEdit']), createModel: () => ({ invoke }) })) };
+    };
+    const input = { text: 'Go', modelId: 'openai/gpt-5.6-terra', activeProject: { projectId: 'p', name: 'P', assetCount: 1, trackCount: 1 } };
+    const two = start(call('one', 1), call('two', 2));
+    await two.session.sendMessage({ ...input, conversationId: 'two' });
+    expect((await two.session.respondToApproval({ conversationId: 'two', toolCallId: 'one', decision: 'approve' })).pendingApproval).toMatchObject({ toolCallId: 'two' });
+    const silent = start();
+    expect((await silent.session.sendMessage({ ...input, conversationId: 'silent' })).messages.at(-1)?.text).toContain('The model stopped several times');
+    expect(silent.invoke).toHaveBeenCalledTimes(5);
   });
 
   it('auto-approves local edits only for the active project and keeps export gated', async () => {

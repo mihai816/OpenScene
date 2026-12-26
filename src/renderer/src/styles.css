@@ -5918,6 +5918,11 @@ button {
   font-size: var(--os-font-size-xs);
 }
 
+.agent-chat-approval__summary {
+  white-space: pre-line;
+  color: var(--os-ui-fg);
+}
+
 .agent-chat-approval__header h3 {
   margin: 0;
   color: var(--os-ui-fg);

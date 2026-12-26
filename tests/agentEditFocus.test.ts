@@ -42,6 +42,10 @@ it('refuses operations, effect fields, animated properties and tools that belong
   expect(refusal('colour', { action: 'canvas.apply', id: 'x' })).toContain('canvas.apply');
   expect(agentFocusRefusal('titles', 'createProjectEdit', { ranges: [{ startMs: 0, endMs: 1 }] })).toContain('ranges');
   expect(agentFocusRefusal('cuts', 'createProjectEdit', { ranges: [{ startMs: 0, endMs: 1 }] })).toBeNull();
+  expect(refusal('framing', { action: 'panel.reframe', row: 2, moveX: -0.1 }, { action: 'clip.panel', clipId: 'a', focusX: 0.4 })).toBeNull();
+  expect(refusal('colour', { action: 'panel.reframe', row: 2, moveX: -0.1 })).toContain('panel.reframe');
+  expect(agentFocusRefusal('framing', 'planReel', {})).toContain('planReel');
+  expect(agentFocusRefusal('cuts', 'findFootageMoments', {})).toBeNull();
   expect(agentFocusRefusal('framing', 'createAutoClipShorts', {})).toContain('createAutoClipShorts');
   expect(refusal('everything', { action: 'canvas.apply', id: 'x' })).toBeNull();
   const tools = ['getProjectTimeline', 'createProjectEdit', 'createAutoClipShorts', 'generateProjectSpeech'].map(name => ({ name }));
@@ -145,7 +149,7 @@ it('does not offer a proposal that leaves the focus, and applies an accepted one
   const replies = [draftFor({ action: 'clip.delete', clipId: 'a' }), draftFor({ action: 'clip.fit', mode: 'cover' })];
   const session = new AgentChatSessionManager(buildAgentChatGraph({
     tools: [], mutatingToolNames: new Set(), createModel: () => ({ invoke: async () => replies.shift()! })
-  }), { getProjectEditDraftRevision: async () => 'r1', validateProjectEditDraft: async () => true, createProjectEdit } as never);
+  }), { getProjectEditDraftRevision: async () => 'r1', getSavedTimelineDurationMs: async () => 8000, validateProjectEditDraft: async () => true, createProjectEdit } as never);
   const input = { conversationId: 'p', modelId: 'qwen2.5-coder', editFocus: 'framing' as const, activeProject: { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 } };
   const propose = () => session.sendMessage({ ...input, text: 'Fill the frame', interactionMode: 'proposal-only' });
   expect((await propose()).editDraft).toBeUndefined();

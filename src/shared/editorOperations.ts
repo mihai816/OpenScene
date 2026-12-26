@@ -7,12 +7,13 @@ import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
 import { CAPTION_ANIMATIONS, applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
+import { CLIP_PANEL_RANGES, PANEL_REPLACED_EFFECTS, movePanelFraming, parseClipPanel } from './clipPanel';
 import { visualEffectValues, type VisualEffectPresetId } from './visualEffectPresets';
 import { canvasDefaultInputCount } from './canvasBlockCatalog';
 import { CANVAS_BLOCK_KINDS, CANVAS_BLOCK_LIMIT, EMPTY_CANVAS_GRAPH, canvasSourceTimeline, connectCanvasInput, type CanvasBlockKind } from './videoCanvasGraph';
 import { applyCanvasBlock } from './videoCanvasBlocks';
 import { createCanvasTemplate, CANVAS_TEMPLATES, type CanvasTemplateId } from './canvasTemplates';
-import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelineTransitionLogic';
+import { cutNearest, movesAcrossPanel, PANEL_TRANSITION_REFUSAL, removeTransitionAtCut, setTransitionAtCut } from './timelineTransitionLogic';
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
 import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument, type TransitionType } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
@@ -33,7 +34,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
   'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'timeline.progressBar': ['color', 'heightPx', 'edge'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
-  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
+  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
@@ -49,6 +50,8 @@ export const EDITOR_OPERATION_EXAMPLES: Partial<Record<keyof typeof EDITOR_OPERA
   'clip.move': { action: 'clip.move', clipId: 'existing-clip-id', trackId: 'existing-track-id', startMs: 2000 },
   'clip.fit': { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' },
   'output.set': { action: 'output.set', shape: 'portrait' },
+  'clip.panel': { action: 'clip.panel', clipId: 'existing-clip-id', row: 2, rows: 3, focusX: 0.4 },
+  'panel.reframe': { action: 'panel.reframe', row: 2, moveX: -0.1 },
   'clip.reorder': { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id', 'second-clip-id'] },
   'clip.split': { action: 'clip.split', clipId: 'existing-clip-id', id: 'new-right-clip-id', atMs: 5000 },
   'clip.delete': { action: 'clip.delete', clipId: 'existing-clip-id' },
@@ -93,6 +96,7 @@ function number(value: unknown, fallback?: number, field?: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return badField('A finite numeric value is required.', field, 'finite number');
   return value;
 }
+const PANEL_STAYS = 'This clip fills a panel row, and moving it would cover the rows next to it. Use clip.panel with focusX, focusY or zoom to reframe it.';
 /** A place in the source picture, or null when neither side was given. */
 function picturePoint(value: Record<string, unknown>): PicturePoint | null {
   if (value.pointX === undefined && value.pointY === undefined) return null;
@@ -234,7 +238,43 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             const atMs = number(op.atMs, undefined, 'atMs');
             changed = op.edge === 'left' ? trimClipLeft(next, { clipId, timelineStartMs: atMs }) : trimClipRight(next, { clipId, timelineEndMs: atMs }); break;
           }
-          case 'clip.effects': changed = updateClipEffects(next, { clipId: id(op.clipId, 'clipId'), effects: record(op.effects, 'effects') }); break;
+          case 'clip.effects': {
+            const { clip } = findClip(), effects = record(op.effects, 'effects');
+            const replaced = clip.effects.panel === undefined ? undefined : PANEL_REPLACED_EFFECTS.find(key => Object.hasOwn(effects, key));
+            if (replaced) badField(`This clip fills a panel row, so ${replaced} has no effect. Use clip.panel with focusX, focusY or zoom to reframe it.`, 'effects', 'settings other than placement');
+            changed = updateClipEffects(next, { clipId: clip.id, effects }); break;
+          }
+          case 'clip.panel': {
+            const { clip, track } = findClip();
+            if (track.kind !== 'video') badField('Only a picture clip can fill a panel row.', 'clipId', 'clip on a video track');
+            if (op.remove !== undefined) {
+              if (op.remove !== true || Object.keys(op).length !== 3) badField('Send remove: true on its own to take the clip out of its row.', 'remove', 'true');
+              changed = updateClipEffects(next, { clipId: clip.id, effects: { panel: undefined } }); break;
+            }
+            const panel = parseClipPanel({ ...clip.effects.panel, ...Object.fromEntries(['row', 'rows', 'focusX', 'focusY', 'zoom'].filter(key => op[key] !== undefined).map(key => [key, op[key]])) });
+            if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');
+            changed = updateClipEffects(next, { clipId: clip.id, effects: { panel } }); break;
+          }
+          case 'panel.reframe': {
+            const row = number(op.row, undefined, 'row'), moveX = number(op.moveX, 0, 'moveX'), moveY = number(op.moveY, 0, 'moveY');
+            const clips = next.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips).filter(clip => clip.effects.panel?.row === row);
+            if (clips.length === 0) badField('No clip fills that row. Row 1 is the top.', 'row', 'row used by a clip');
+            if (Math.abs(moveX) > 1 || Math.abs(moveY) > 1) badField('Use moveX and moveY from -1 to 1. -0.1 is slightly left or up.', 'moveX', 'number from -1 to 1');
+            if (moveX === 0 && moveY === 0 && op.zoom === undefined) badField('Send moveX, moveY or zoom.', 'moveX', 'a change to the framing');
+            let moved = false;
+            changed = next;
+            for (const clip of clips) {
+              const zoomed = parseClipPanel({ ...clip.effects.panel, ...(op.zoom === undefined ? {} : { zoom: op.zoom }) });
+              if (!zoomed) badField(`Use zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'zoom', 'number from 1 to 4');
+              const { width, height } = assets.find(asset => asset.id === clip.assetId)?.metadata ?? {};
+              if (!width || !height) throw new Error('Read the video size before reframing its panel.');
+              const panel = moveX === 0 && moveY === 0 ? zoomed : movePanelFraming(zoomed, { width, height }, { x: moveX, y: moveY }) ?? zoomed;
+              if (panel.focusX !== clip.effects.panel!.focusX || panel.focusY !== clip.effects.panel!.focusY || panel.zoom !== clip.effects.panel!.zoom) moved = true;
+              changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: { panel } });
+            }
+            if (!moved) badField('That row already shows the edge of the picture in that direction.', 'moveX', 'a direction with hidden picture');
+            break;
+          }
           case 'clip.keyframe.add': case 'clip.keyframe.update': case 'clip.keyframe.remove': {
             const clipId = id(op.clipId);
             if (action !== 'clip.keyframe.add' && !CLIP_EFFECT_PROPERTIES.includes(op.property as ClipEffectProperty)) throw new Error('Choose a supported animated property.');
@@ -267,7 +307,8 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           }
           case 'clip.fit': {
             if (!CLIP_FIT_MODES.includes(op.mode as ClipFitMode)) throw new Error('Choose contain (whole picture) or cover (fill the frame).');
-            const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips : []) : [findClip().clip];
+            if (op.clipId !== undefined && findClip().clip.effects.panel) badField('This clip fills a panel row, which already crops it to fit. Use clip.panel with focusX, focusY or zoom to reframe it.', 'clipId', 'clip that is not in a panel');
+            const clips = op.clipId === undefined ? next.tracks.flatMap(track => track.kind === 'video' ? track.clips.filter(clip => !clip.effects.panel) : []) : [findClip().clip];
             if (!clips.length) throw new Error('Add a video clip before fitting.');
             const frame = outputFrameFor({ timeline: next, assets }), point = picturePoint(op);
             if (op.path !== undefined) {
@@ -286,6 +327,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           case 'clip.punch': {
             const { clip, track } = findClip();
             if (track.kind !== 'video') throw new Error('Choose a video clip to punch in on.');
+            if (clip.effects.panel) badField(PANEL_STAYS, 'clipId', 'clip that is not in a panel');
             const atMs = number(op.atMs, undefined, 'atMs'), zoom = number(op.zoom, 1.2, 'zoom');
             if (zoom < PUNCH_ZOOM.min || zoom > PUNCH_ZOOM.max) return badField(`zoom runs from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}.`, 'zoom', `number from ${PUNCH_ZOOM.min} to ${PUNCH_ZOOM.max}`);
             changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
@@ -310,6 +352,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           case 'clip.shake': {
             const { clip, track } = findClip();
             if (track.kind !== 'video') throw new Error('Choose a video clip to shake.');
+            if (clip.effects.panel) badField(PANEL_STAYS, 'clipId', 'clip that is not in a panel');
             const durationMs = number(op.durationMs, 400, 'durationMs'), strength = number(op.strength, 0.5, 'strength');
             for (const [field, value] of [['durationMs', durationMs], ['strength', strength]] as const) {
               const { min, max } = SHAKE_RANGES[field];
@@ -372,6 +415,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (action === 'transition.remove') changed = removeTransitionAtCut(next, cut);
             else {
               if (!(TRANSITION_TYPES as readonly unknown[]).includes(op.type)) throw new Error('Choose a supported transition.');
+              if (movesAcrossPanel(next, cut, op.type)) throw new Error(PANEL_TRANSITION_REFUSAL);
               changed = setTransitionAtCut(next, cut, { type: op.type as TransitionType, durationMs: number(op.durationMs, 400) });
             } break;
           }
@@ -411,6 +455,7 @@ export function editingCapabilities() {
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off. Ducking, denoise and loudness are heard in the exported video, not in the editor preview.',
+      panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
     clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,

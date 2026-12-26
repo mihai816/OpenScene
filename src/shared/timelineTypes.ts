@@ -103,6 +103,8 @@ export type ClipEffects = {
   readonly saturation?: number;
   readonly hue?: number;
   readonly blur?: number;
+  /** Fills one row of a stacked layout. Absent is the ordinary full-frame picture. */
+  readonly panel?: import('./clipPanel').ClipPanel | undefined;
   /** How hard to clean steady background noise out of the clip's sound. Heard in the export only. */
   readonly denoise?: number;
   /** Makes a green or blue screen transparent; absent/'none' is neutral. Strength is how much of it goes. */
@@ -308,6 +310,8 @@ export type ProjectEditVersion = {
   readonly kind?: 'shorts';
   readonly shotNotes?: import('./productionAssets').ShotNotes;
   readonly autoClipRunId?: string;
+  /** The approved plan this draft came from, so repeating an approval never makes a second one. */
+  readonly reelPlanId?: string;
   readonly rootProjectId: string;
   readonly parentProjectId?: string;
   readonly number: number;

@@ -1,5 +1,5 @@
 import { getSavedProjectFamily, savedProjectChatRoot } from './projectEditFamily';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -11,6 +11,7 @@ import type {
 } from '../shared/agentChat';
 import type { ProjectStore } from './projectStore';
 import { isAgentChatMessagePhase } from '../shared/agentChat';
+import { replaceFile } from './replaceFile';
 
 export const AGENT_CHAT_HISTORY_FILE_NAME = 'chats.json';
 const HISTORY_SCHEMA_VERSION = 1;
@@ -285,7 +286,7 @@ async function writeHistoryFile(directory: string, conversations: readonly Agent
   const temporaryFile = join(directory, `.${AGENT_CHAT_HISTORY_FILE_NAME}.${randomUUID()}.tmp`);
   await writeFile(temporaryFile, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
   try {
-    await rename(temporaryFile, targetFile);
+    await replaceFile(temporaryFile, targetFile);
   } catch (error) {
     await rm(temporaryFile, { force: true }).catch(() => undefined);
     throw error;

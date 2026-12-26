@@ -14,6 +14,7 @@ import { layoutCaptionText, type CaptionTextLayout } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
+import { clipPanelFilters, clipPanelRect } from './clipPanel';
 import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
 import { CLIP_FADE_MAX_MS } from './timelineTypes';
 import type {
@@ -234,6 +235,7 @@ function videoFilter(
   clip: PersistedTimelineClip,
   inputIndex: number,
   outputLabel: string,
+  frame: { readonly width: number; readonly height: number },
   frameRate: number,
   reach: CrossfadeReach,
   fades: readonly string[] = [],
@@ -249,7 +251,8 @@ function videoFilter(
   const rotation = animatedRotation === null
     ? Number((clip.effects.rotation * Math.PI / 180).toFixed(8))
     : `'(${animatedRotation})*PI/180'`;
-  const staticScaleFilter = motion.scaleExpr
+  const panel = clip.effects.panel;
+  const staticScaleFilter = motion.scaleExpr || panel
     ? null
     : `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`;
   const dynamicScaleFilter = motion.scaleExpr
@@ -271,11 +274,11 @@ function videoFilter(
       `setpts=PTS+${offset}/TB`
     ]),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
-    'format=rgba',
+    ...(panel ? clipPanelFilters(panel, frame) : ['format=rgba']),
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
-    `rotate=${rotation}:fillcolor=black@0`,
+    ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity
     // and +0.2 brightness is a brightened clip that is then faded, which is the
@@ -654,7 +657,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
-        if (input.soundOnly === undefined && propertyIsEverPositive(clip, 'opacity') && propertyIsEverPositive(clip, 'scale')) {
+        if (input.soundOnly === undefined && propertyIsEverPositive(clip, 'opacity') && (clip.effects.panel !== undefined || propertyIsEverPositive(clip, 'scale'))) {
           layer.push({ clip, inputIndex });
         }
         // Sound is placed whatever the picture is doing: a clip faded to nothing
@@ -686,23 +689,25 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   videoClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
-    const ownMotion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
-    const move = transitionMoveExprs(clip, input.timeline.transitions, input.width);
-    const motion: FfmpegClipMotionExprs = move.scaleFactors.length === 0 ? ownMotion : {
+    const row = clip.effects.panel ? clipPanelRect(clip.effects.panel, input) : null;
+    // A row owns its placement; camera moves would slide the picture over its neighbours.
+    const ownMotion = row ? undefined : buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    const move = ownMotion && transitionMoveExprs(clip, input.timeline.transitions, input.width);
+    const motion: FfmpegClipMotionExprs | undefined = !ownMotion || !move || move.scaleFactors.length === 0 ? ownMotion : {
       ...ownMotion,
       scaleExpr: [ownMotion.scaleExpr ?? String(clip.effects.scale), ...move.scaleFactors].join('*'),
       offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null
     };
     const reach = reachOf(clip);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move.blurs));
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
     const positionY = ffmpegKeyframeExpr(clip, 'positionY') ?? clip.effects.positionY;
-    const x = motion.offsetXExpr
+    const x = row ? `${row.x}` : motion?.offsetXExpr
       ? `(main_w-overlay_w)/2+${positionX}+(${motion.offsetXExpr})`
       : `(main_w-overlay_w)/2+${positionX}`;
-    const y = motion.offsetYExpr
+    const y = row ? `${row.y}` : motion?.offsetYExpr
       ? `(main_h-overlay_h)/2+${positionY}+(${motion.offsetYExpr})`
       : `(main_h-overlay_h)/2+${positionY}`;
     filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs - reach.leadMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);

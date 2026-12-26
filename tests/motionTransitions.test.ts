@@ -55,6 +55,23 @@ describe('zoom and whip transitions', () => {
   });
 });
 
+describe('clips in a panel row', () => {
+  const stacked = apply([{ action: 'clip.panel', clipId: 'red', row: 1, rows: 2 }]);
+  it('refuse every move that would leave the row or its length', () => {
+    for (const operation of [{ action: 'clip.punch', clipId: 'red', atMs: 500, zoom: 1.3 }, { action: 'clip.shake', clipId: 'red', atMs: 500 }, { action: 'clip.fit', clipId: 'red', mode: 'cover', pointX: 0.2 },
+      { action: 'clip.ramp', clipId: 'red', id: 'r', atMs: 500, endMs: 1500, speed: 0.5 }, { action: 'transition.set', atMs: 2000, type: 'zoom' }, { action: 'transition.set', atMs: 2000, type: 'whip' }]) {
+      expect(applyEditorOperations(stacked, [operation], assets).success, JSON.stringify(operation)).toBe(false);
+    }
+    expect(applyEditorOperations(stacked, [{ action: 'transition.set', atMs: 2000, type: 'crossfade' }], assets).success).toBe(true);
+  });
+  it('stay still when a whip was already on the cut', () => {
+    const late = apply([{ action: 'clip.panel', clipId: 'red', row: 1, rows: 2 }], cutWith('whip'));
+    expect(picture(late, 1990).effects).toMatchObject({ scale: 1, positionX: 0 });
+    const graph = compileFfmpegTimeline({ timeline: late, assetPaths: new Map([['red', 'r.mp4'], ['blue', 'b.mp4']]), outputPath: 'o.mp4', width: WIDTH, height: HEIGHT, frameRate: 30 }).args.join(' ');
+    expect(graph.match(/gblur/g)).toHaveLength(1);
+  });
+});
+
 describe('shake', () => {
   const at = (timeline: TimelineDocument, time: number) => (['scale', 'positionX', 'positionY'] as const).map((property) => keyframedValue(timeline.tracks[0]!.clips[0]!, property, time));
   it('jolts, dies away and never shows an edge', () => {

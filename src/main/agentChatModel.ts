@@ -1,6 +1,6 @@
 import { providerRequestUsage } from './providerUsage';
 import { ollamaNativeModelId } from '../shared/ollamaModels';
-import { isLocalOllamaEditModel, LocalThinkingLimitError } from './ollamaDiscovery';
+import { isLocalOllamaEditModel, isToolCallSyntaxError, LocalThinkingLimitError, LocalToolCallSyntaxError } from './ollamaDiscovery';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
@@ -324,10 +324,11 @@ export function createAgentChatModel(
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);
-        if (!limit) return invokeAndRecord(model, [...messages], options);
+        const readable = (error: unknown): unknown => isToolCallSyntaxError(error) ? new LocalToolCallSyntaxError(error.message.slice(0, 300)) : error;
+        if (!limit) return invokeAndRecord(model, [...messages], options).catch((error: unknown) => { throw readable(error); });
         return invokeAndRecord(model, [...messages], { ...options, signal: invocationSignal! }, limit).catch((error: unknown) => {
           // The user's own Stop wins over the limit.
-          throw limit.controller.signal.aborted && !options?.signal?.aborted ? new LocalThinkingLimitError() : error;
+          throw limit.controller.signal.aborted && !options?.signal?.aborted ? new LocalThinkingLimitError() : readable(error);
         });
       } };
     }

@@ -1,8 +1,9 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import { ProjectStoreError, isOpaqueId } from './projectStoreSupport';
+import { replaceFile } from './replaceFile';
 
 const LOCATIONS_SCHEMA_VERSION = 1;
 
@@ -95,7 +96,7 @@ export class ProjectLocationRegistry {
     const temporaryFile = join(dirname(this.filePath), `.project-locations.${randomUUID()}.tmp`);
     try {
       await writeFile(temporaryFile, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-      await rename(temporaryFile, this.filePath);
+      await replaceFile(temporaryFile, this.filePath);
       this.locations = locations;
     } catch (error) {
       await rm(temporaryFile, { force: true });

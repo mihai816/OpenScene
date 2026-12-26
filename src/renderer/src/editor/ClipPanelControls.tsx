@@ -1,0 +1,48 @@
+import type { ReactElement } from 'react';
+import { CLIP_PANEL_RANGES, type ClipPanel } from '../../../shared/clipPanel';
+import { PropertyGroup, PropertyRow } from './InspectorControls';
+
+const ROW_COUNTS = [2, 3, 4] as const;
+const FRAMING = [
+  { key: 'focusX', label: 'Left / right', name: 'Panel framing left to right', min: 0, max: 1 },
+  { key: 'focusY', label: 'Up / down', name: 'Panel framing top to bottom', min: 0, max: 1 },
+  { key: 'zoom', label: 'Zoom', name: 'Panel zoom', min: CLIP_PANEL_RANGES.zoom.min, max: CLIP_PANEL_RANGES.zoom.max }
+] as const;
+
+/** Puts the selected clip in one row of a stacked layout and frames it there. */
+export function ClipPanelControls({ panel, onChange }: {
+  readonly panel: ClipPanel | undefined;
+  readonly onChange: (panel: ClipPanel | undefined) => void;
+}): ReactElement {
+  const start: ClipPanel = panel ?? { row: 1, rows: 3, focusX: 0.5, focusY: 0.5, zoom: 1 };
+  return (
+    <PropertyGroup title="Panel" {...(panel ? { onReset: () => onChange({ ...panel, focusX: 0.5, focusY: 0.5, zoom: 1 }) } : {})}>
+      <PropertyRow label="Layout">
+        <select className="os-ui-input" aria-label="Panel layout" value={panel?.rows ?? 0}
+          onChange={event => {
+            const rows = Number(event.currentTarget.value);
+            onChange(rows === 0 ? undefined : { ...start, rows, row: Math.min(start.row, rows) });
+          }}>
+          <option value={0}>Full frame</option>
+          {ROW_COUNTS.map(rows => <option key={rows} value={rows}>{rows} rows</option>)}
+        </select>
+      </PropertyRow>
+      {panel && <>
+        <PropertyRow label="Row">
+          <select className="os-ui-input" aria-label="Panel row" value={panel.row} onChange={event => onChange({ ...panel, row: Number(event.currentTarget.value) })}>
+            {Array.from({ length: panel.rows }, (_, index) => index + 1).map(row => (
+              <option key={row} value={row}>{row === 1 ? 'Top' : row === panel.rows ? 'Bottom' : panel.rows === 3 ? 'Middle' : `Row ${row}`}</option>
+            ))}
+          </select>
+        </PropertyRow>
+        {FRAMING.map(({ key, label, name, min, max }) => (
+          <PropertyRow key={key} label={label}>
+            <input className="property-slider" type="range" aria-label={name} min={min} max={max} step={0.01} value={panel[key]}
+              onChange={event => onChange({ ...panel, [key]: Number(event.currentTarget.value) })} />
+            <span className="property-value-chip">{Math.round(panel[key] * 100)}%</span>
+          </PropertyRow>
+        ))}
+      </>}
+    </PropertyGroup>
+  );
+}

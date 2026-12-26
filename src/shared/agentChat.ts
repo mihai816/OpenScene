@@ -44,7 +44,7 @@ export interface AgentChatProgress {
 }
 
 export type AgentChatToolProgress = {
-  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media' | 'reviewing-subtitles';
+  readonly stage?: 'queued' | 'normalizing' | 'transcribing' | 'saving' | 'rendering' | 'copying-media' | 'reviewing-subtitles' | 'analyzing-footage' | 'planning';
   readonly percent?: number;
 };
 
@@ -53,6 +53,8 @@ export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName:
 export interface AgentToolCallProposal {
   /** Main-process validated eligibility; omitted for exact-action/spend tools. */
   readonly approvalGroup?: AgentApprovalGroup;
+  /** Plain words from the main process about what approving will do. */
+  readonly summary?: string;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;

@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import type { ProjectEditRange } from './projectEditBatch';
 import { EDITOR_OPERATION_EXAMPLES, EDITOR_OPERATION_FIELDS, EDITOR_OPERATION_NAMES, type EditorOperationIssue } from './editorOperations';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
@@ -77,8 +78,13 @@ function fixFor(error: string, issue: EditorOperationIssue | undefined, operatio
 type Range = { readonly startMs: number; readonly endMs: number };
 
 /** Name the range that does not fit, and offer one of the same length that does. */
-function fixForRanges(error: string, ranges: readonly Range[], durationMs: number): { readonly fix: string; readonly example: { readonly ranges: readonly Range[] } } {
-  const late = ranges.find(range => range.endMs > durationMs);
+function fixForRanges(error: string, ranges: readonly ProjectEditRange[], durationMs: number): { readonly fix: string; readonly example: { readonly ranges: readonly ProjectEditRange[] } } {
+  const moment = ranges.find(range => 'aroundMs' in range && (range.aroundMs >= durationMs || range.lengthMs > durationMs));
+  if (moment && 'aroundMs' in moment) return {
+    fix: `${error} The timeline is ${durationMs} ms long. Use a moment before its end and a length no longer than it.`,
+    example: { ranges: [{ aroundMs: Math.min(moment.aroundMs, Math.max(0, durationMs - 1)), lengthMs: Math.min(moment.lengthMs, durationMs) }] }
+  };
+  const late = ranges.find((range): range is Range => 'endMs' in range && range.endMs > durationMs);
   if (!late) return { fix: `${error} List ranges from earliest to latest, each starting at or after the end of the one before.`, example: { ranges: [{ startMs: 5000, endMs: 20000 }] } };
   const lengthMs = Math.min(late.endMs - late.startMs, durationMs);
   const fitting = { startMs: durationMs - lengthMs, endMs: durationMs };
@@ -93,7 +99,7 @@ export function rejectedProjectEdit(input: {
   readonly error: string;
   readonly timeline: TimelineDocument;
   readonly operations?: readonly Readonly<Record<string, unknown>>[] | undefined;
-  readonly ranges?: readonly Range[] | undefined;
+  readonly ranges?: readonly ProjectEditRange[] | undefined;
   readonly operationIndex?: number | undefined;
   readonly issue?: EditorOperationIssue | undefined;
 }): ProjectEditRejection {

@@ -1,28 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { ProgramMonitorDissolve, ProgramMonitorDissolveLayer } from './programMonitorPreview';
-import { syncTimelineMediaPlayback, syncTimelineMediaTime, syncTimelineMediaVolume } from './programMonitorMediaSync';
+import { syncTimelineMediaPlayback, syncTimelineMediaTime } from './programMonitorMediaSync';
 
-const ignoreReady = (): void => undefined;
-
-/** A clip on a lower video track, under the monitor's own picture, with the sound it carries. */
-export function ProgramMonitorUnderlay({ muted, ...picture }: {
-  readonly projectId: string;
-  readonly layer: ProgramMonitorDissolveLayer;
-  readonly playing: boolean;
-  readonly style: CSSProperties;
-  readonly muted: boolean;
-}): ReactElement | null {
-  return <DissolvePicture {...picture} onReady={ignoreReady} volume={muted ? 0 : picture.layer.effects.volume} />;
-}
-
-function DissolvePicture({ projectId, layer, playing, style, onReady, volume = 0 }: {
+function DissolvePicture({ projectId, layer, playing, style, onReady }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorDissolveLayer;
   readonly playing: boolean;
   readonly style: CSSProperties;
   readonly onReady: (clipId: string) => void;
-  /** Silent unless asked: in a crossfade the program monitor's own element carries the sound. */
-  readonly volume?: number;
 }): ReactElement | null {
   const assetId = layer.asset?.id;
   const clipId = layer.clip.id;
@@ -48,11 +33,10 @@ function DissolvePicture({ projectId, layer, playing, style, onReady, volume = 0
     return () => video.pause();
   }, [url, shouldPlay, layer.speed]);
 
-  useEffect(() => { syncTimelineMediaVolume({ media: videoRef.current, volume: Math.min(1, Math.max(0, volume)) }); }, [url, volume]);
-
   if (url === null) return null;
   if (layer.asset?.kind === 'image') return <img src={url} alt="" style={style} onLoad={() => onReady(clipId)} />;
-  return <video ref={videoRef} src={url} muted={volume <= 0} playsInline preload="auto" style={style}
+  // Muted always: the program monitor's own element carries the sound.
+  return <video ref={videoRef} src={url} muted playsInline preload="auto" style={style}
     onLoadedData={event => {
       syncTimelineMediaTime(event.currentTarget, layer.sourceTimeMs);
       if (!event.currentTarget.seeking) onReady(clipId);

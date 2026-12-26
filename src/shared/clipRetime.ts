@@ -28,6 +28,7 @@ export type SpeedRamp = {
 };
 
 const CAMERA_MOVES = 'This clip has a camera move over its whole length, which would start again in each part. Set motionPreset to none first.';
+const IN_PANEL = 'This clip fills a panel row, and changing its length would put the rows out of step.';
 const hasCameraMove = (clip: PersistedTimelineClip): boolean => (clip.effects.motionPreset ?? 'none') !== 'none';
 
 /** What a part of a clip keeps: an entrance belongs to the first part only, an exit to the last. */
@@ -86,6 +87,7 @@ const clipIds = (timeline: TimelineDocument): ReadonlySet<string> => new Set(tim
 export function rampClip(timeline: TimelineDocument, clip: PersistedTimelineClip, ramp: SpeedRamp): TimelineDocument | string {
   const startMs = clip.timelineStartMs, clipEndMs = clipTimelineEndMs(clip), { speed, rampMs } = ramp;
   const atMs = ramp.atMs, endMs = Math.min(ramp.endMs, clipEndMs);
+  if (clip.effects.panel) return IN_PANEL;
   if (hasCameraMove(clip)) return CAMERA_MOVES;
   if (atMs < startMs || endMs - atMs < 100) return `A speed change needs at least 100 ms inside the clip, ${Math.round(startMs)} to ${Math.round(clipEndMs)} ms.`;
   if (speed <= 0 || speed === 1) return 'Give a speed other than 1: below 1 is slower, above 1 is faster.';
@@ -128,6 +130,7 @@ export function freezeClip(timeline: TimelineDocument, clip: PersistedTimelineCl
   readonly atMs: number; readonly holdMs: number; readonly stillAssetId: string; readonly stillClipId: string; readonly restClipId: string;
 }): TimelineDocument | string {
   const { atMs } = freeze, startMs = clip.timelineStartMs, clipEndMs = clipTimelineEndMs(clip);
+  if (clip.effects.panel) return IN_PANEL;
   if (hasCameraMove(clip)) return CAMERA_MOVES;
   if (atMs < startMs || atMs > clipEndMs) return `Choose a moment inside the clip, ${Math.round(startMs)} to ${Math.round(clipEndMs)} ms.`;
   const taken = clipIds(timeline);

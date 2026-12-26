@@ -61,7 +61,10 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getCanvasWorkflow',
   GOOGLE_FLOW_STATUS_TOOL,
   'getSpeechGenerationOptions',
-  LIST_PUBLISH_ACCOUNTS_TOOL
+  LIST_PUBLISH_ACCOUNTS_TOOL,
+  // Reads footage with the local model and stores its notes outside the project.
+  'planReel',
+  'findFootageMoments'
 ]);
 
 export function toolsForAgentInteractionMode<T extends { readonly name: string }>(
@@ -141,7 +144,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     if (!result.success && 'validation' in result && result.validation.phase === 'pre-write' && typeof rejected === 'function') rejected();
     return JSON.stringify(result);
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. For a fixed length around something seen, use ranges=[{aroundMs,lengthMs}] and do not calculate times. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });
   const captionEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);

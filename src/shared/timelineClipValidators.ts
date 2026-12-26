@@ -2,6 +2,7 @@ import { isChromaKey, type ChromaKey } from './chromaKey';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
 import type { ClipContinuousMotion, ClipEffects, ClipMotionPreset, EffectEasing, PersistedTimelineClip, TimelineClip } from './timelineTypes';
+import { parseClipPanel, type ClipPanel } from './clipPanel';
 import { parseClipKeyframes } from './timelineMetadataValidators';
 import {
   getFiniteNonNegative,
@@ -18,7 +19,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -52,6 +53,7 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     motionIn?: ClipMotionPreset;
     motionOut?: ClipMotionPreset;
     motionPreset?: ClipContinuousMotion;
+    panel?: ClipPanel;
   } = {};
   for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
@@ -79,6 +81,11 @@ function parseClipEffects(value: unknown): ClipEffects | null {
   if (value.motionPreset !== undefined) {
     if (!isClipContinuousMotion(value.motionPreset)) return null;
     optionalEffects.motionPreset = value.motionPreset;
+  }
+  if (value.panel !== undefined) {
+    const panel = parseClipPanel(value.panel);
+    if (panel === null) return null;
+    optionalEffects.panel = panel;
   }
   if (opacity === null || scale === null || positionX === null || positionY === null || rotation === null || volume === null) {
     return null;

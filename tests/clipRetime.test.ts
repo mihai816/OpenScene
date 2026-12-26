@@ -85,7 +85,7 @@ describe('layers in the preview', () => {
       { id: 'top', name: 'T', kind: 'video', clips: [clip('sticker-clip', 'sticker', 0)] }, { id: 'mid', name: 'M', kind: 'video', clips: [clip('m', 'b', 0)] }, { id: 'base', name: 'B', kind: 'video', clips: [clip('one', 'a', 0)] }] };
     const preview = buildProgramMonitorPreview({ timeline, assets, playheadMs: 1000, frameWidth: 160, frameHeight: 90 });
     expect(preview.primaryVisualLayer?.clip.id).toBe('sticker-clip');
-    expect(preview.underlays.map((layer) => [layer.clip.id, layer.sourceTimeMs, layer.effects.volume])).toEqual([['one', 1000, 1], ['m', 1000, 1]]);
+    expect(preview.otherVisualLayers.map((layer) => [layer.clip.id, layer.sourceTimeMs, layer.effects.volume])).toEqual([['m', 1000, 1], ['one', 1000, 1]]);
   });
 });
 

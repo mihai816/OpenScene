@@ -7,6 +7,13 @@ export function isInternalVisualEvidence(message: BaseMessage): boolean {
   return isHumanMessage(message) && message.additional_kwargs[VISUAL_EVIDENCE_METADATA_KEY] === true;
 }
 
+export const EDITOR_CHECK_METADATA_KEY = 'openSceneEditorCheck';
+
+/** A note from the editor's own validation. The user did not write it and does not see it. */
+export function isEditorCheck(message: BaseMessage): boolean {
+  return isHumanMessage(message) && message.additional_kwargs[EDITOR_CHECK_METADATA_KEY] === true;
+}
+
 /** Read provider metadata, never infer lifecycle from the response's wording. */
 export function agentAssistantPhase(message: BaseMessage): AgentChatMessagePhase | undefined {
   if (!isAIMessage(message)) return undefined;
@@ -30,3 +37,6 @@ export function agentAssistantPhase(message: BaseMessage): AgentChatMessagePhase
   }
   return isAgentChatMessagePhase(message.additional_kwargs.phase) ? message.additional_kwargs.phase : undefined;
 }
+
+/** Marks a reply that takes the place of the one before it. */
+export const REPLACES_REPLY_METADATA_KEY = 'openSceneReplacesReply';

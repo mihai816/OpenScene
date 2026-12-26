@@ -11,7 +11,7 @@ export function normalizeThinkingLimitSeconds(value: unknown): number {
   return value === 0 ? 0 : Math.round(Math.min(MAX_THINKING_LIMIT_SECONDS, Math.max(MIN_THINKING_LIMIT_SECONDS, value)));
 }
 
-export type OllamaDiscoveredModel = { readonly name: string; readonly tools: boolean; readonly vision: boolean; readonly contextLength?: number };
+export type OllamaDiscoveredModel = { readonly name: string; readonly tools: boolean; readonly vision: boolean; readonly contextLength?: number; readonly digest?: string };
 export type OllamaDiscovery = { readonly models: readonly OllamaDiscoveredModel[] };
 export function normalizeOllamaEndpoint(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 2000) return null;

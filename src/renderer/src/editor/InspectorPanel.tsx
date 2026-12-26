@@ -1,4 +1,5 @@
 import { ClipFadeControls } from './ClipFadeControls';
+import { ClipPanelControls } from './ClipPanelControls';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
 import { TypographyInspector } from './TypographyInspector';
 import { VisualEffectsInspector } from './VisualEffectsInspector';
@@ -260,7 +261,9 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
             )}
           </PropertyGroup>
 
-          <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
+          <ClipPanelControls panel={effects.panel} onChange={panel => editor.updateSelectedClipEffects({ panel })} />
+
+          {effects.panel === undefined && <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
             <div className="inspector-action-grid" role="toolbar" aria-label="Fit clip to the output frame">
               {(['contain', 'cover'] as const).map((mode) => {
                 const fit = fits[mode];
@@ -326,7 +329,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
               </span>
               <span className="property-value-chip">{effects.rotation}°</span>
             </PropertyRow>
-          </PropertyGroup>
+          </PropertyGroup>}
 
           <PropertyGroup title="Opacity" onReset={() => editor.updateSelectedClipEffects({ opacity: 1 })}>
             <PropertyRow label="Opacity">
