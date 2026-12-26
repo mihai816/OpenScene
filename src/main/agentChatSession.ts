@@ -18,6 +18,7 @@ import type {
   AgentChatTurnState,
   AgentToolCallProposal
 } from '../shared/agentChat';
+import { agentFocusRefusal, isAgentEditFocus, type AgentEditFocus } from '../shared/agentEditFocus';
 import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/editAgentContext';
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
@@ -34,6 +35,7 @@ interface ConversationConfig {
   readonly familyRootId: string | null;
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
+  readonly editFocus: AgentEditFocus;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -47,6 +49,8 @@ type EditDraft = {
   readonly reference: AgentChatEditDraft;
   readonly payload: Parameters<OpenVideoMcpServer['createProjectEdit']>[0];
   readonly revision: string;
+  /** The limit in force when it was proposed; applying it later must not lift that. */
+  readonly editFocus: AgentEditFocus;
 };
 
 function parseEditDraftBody(draft: string | undefined): EditDraft['payload'] | null {
@@ -115,6 +119,9 @@ export class AgentChatSessionManager {
       return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Unsupported agent interaction mode.' };
     }
     const mode = resolveAgentChatInteractionMode(requestedMode, input.text);
+    // An unknown focus must not fall back to unrestricted editing.
+    const editFocus = input.editFocus ?? 'everything';
+    if (!isAgentEditFocus(editFocus)) return { conversationId: input.conversationId, messages: [], pendingApproval: null, status: 'error', error: 'Choose a supported editing focus.' };
     let familyRootId: string | null = null;
     if (this.resolveProjectFamily) {
       try {
@@ -142,6 +149,7 @@ export class AgentChatSessionManager {
       familyRootId,
       approvalMode: input.approvalMode === 'auto-edit' || input.approvalMode === 'full-access' ? input.approvalMode : 'ask',
       interactionMode: mode,
+      editFocus,
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -169,10 +177,11 @@ export class AgentChatSessionManager {
         const payload = readEditDraftPayload(reply.text);
         if (payload === undefined) return turn;
         if (revision && sourceProjectId && payload?.projectId === sourceProjectId &&
-            await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal)) {
+            agentFocusRefusal(editFocus, 'createProjectEdit', payload) === null &&
+            await this.editDraftService?.validateProjectEditDraft(payload, revision, config.signal, editFocus)) {
           config.signal?.throwIfAborted();
           const reference = { id: randomUUID(), projectId: sourceProjectId };
-          this.editDrafts.set(input.conversationId, { reference, payload, revision });
+          this.editDrafts.set(input.conversationId, { reference, payload, revision, editFocus });
           return { ...turn, editDraft: reference };
         }
         return { ...turn, error: 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.' };
@@ -200,7 +209,7 @@ export class AgentChatSessionManager {
     this.editDrafts.delete(conversationId);
     const config = this.runnableConfig(conversationId);
     try {
-      const result = await this.editDraftService.createProjectEdit(draft.payload, config.signal, undefined, draft.revision);
+      const result = await this.editDraftService.createProjectEdit(draft.payload, config.signal, undefined, draft.revision, draft.editFocus);
       if (!result.success || !('name' in result)) {
         return this.errorState(conversationId, new Error(result.error ?? 'The proposal could not be applied.'));
       }
@@ -425,6 +434,7 @@ export class AgentChatSessionManager {
           });
         } } : {}),
         interactionMode: stored?.interactionMode ?? 'project-tools',
+        editFocus: stored?.editFocus ?? 'everything',
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,

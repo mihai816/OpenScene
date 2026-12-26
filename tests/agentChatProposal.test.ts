@@ -5,6 +5,7 @@ import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { expect, it, vi } from 'vitest';
+import { agentFocusRefusal } from '../src/shared/agentEditFocus';
 import { buildAgentChatGraph, type AgentChatModelOptions } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
@@ -225,6 +226,18 @@ it('asks for every operation again and names a field that was left out', async (
   });
 });
 
+it('checks what an edit would do to the focus before asking, and saves nothing outside it', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const reorder = { projectId: source.id, operations: [{ action: 'clip.move', clipId: 'picture', trackId: source.timeline.tracks.find(track => track.kind === 'video')!.id, startMs: 5000 }] };
+    const rejection = await server.checkProjectEdit(source.id, reorder, undefined, 'sound');
+    expect(agentFocusRefusal('sound', 'createProjectEdit', reorder)).toBeNull();
+    expect(rejection).toMatchObject({ error: expect.stringContaining('only the volume'), validation: { phase: 'pre-write' } });
+    expect(await server.checkProjectEdit(source.id, reorder)).toBeNull();
+    expect(await server.createProjectEdit(reorder, undefined, undefined, undefined, 'sound')).toMatchObject({ success: false });
+    expect(await projects.list()).toHaveLength(1);
+  });
+});
+
 it('gives up after five refused edits and explains the last one', async () => {
   await withProposalProject(async (projects, server, source) => {
     const wrong = [0, 1, 2, 3, 4].map(index => editReply(editCall(`wrong-${index}`, source.id, { ...correctedTrim, clipId: `clip-${index}` })));
@@ -287,7 +300,7 @@ it.each(['calls the tool', 'only shows it'] as const)('asks once for a real call
     const result = await session.sendMessage({ ...correctionInput(source), approvalMode: 'full-access' });
     expect(result.status).toBe('idle');
     expect(result.messages.at(-1)?.text).toBe(outcome === 'calls the tool' ? 'Done.' : shown.content);
-    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('wrote an edit out as JSON text');
+    expect(String((invoke.mock.calls[1]![0] as readonly BaseMessage[])[0]!.content)).toContain('described an edit in text without calling a tool');
     expect(await projects.list()).toHaveLength(outcome === 'calls the tool' ? 2 : 1);
   });
 });

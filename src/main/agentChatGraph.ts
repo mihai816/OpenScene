@@ -15,6 +15,7 @@ import {
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { Annotation, END, MemorySaver, START, StateGraph, interrupt } from '@langchain/langgraph';
 import { FFMPEG_EDITING_WORKFLOW } from '../shared/ffmpegEditingWorkflow';
+import { agentFocusPrompt, agentFocusRefusal, type AgentEditFocus } from '../shared/agentEditFocus';
 import { AGENT_SCOPE_POLICY } from '../shared/agentScope';
 import type { AgentChatApprovalMode, AgentChatInteractionMode, AgentToolCallProposal, AgentToolApprovalDecision } from '../shared/agentChat';
 import type { AgentChatToolActivity, AgentChatToolProgress } from '../shared/agentChat';
@@ -24,7 +25,7 @@ import { getLlmModel } from '../shared/llmModels';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel, LocalThinkingLimitError } from './ollamaDiscovery';
 import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
-import { isAgentProposalTool } from './agentChatTools';
+import { AGENT_CHAT_READ_ONLY_TOOL_NAMES, isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
@@ -103,12 +104,28 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
   }
 }
 
+/**
+ * A small model can describe an edit it was told to make and never make it.
+ * That is worth asking about once. A question, on either side, is a real
+ * answer and is left alone.
+ */
+function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string): boolean {
+  const requestIndex = messages.map(message => isHumanMessage(message) && !isInternalVisualEvidence(message)).lastIndexOf(true);
+  const asked = (text: string): boolean => /[?？]/u.test(text);
+  return requestIndex >= 0 && !asked(messages[requestIndex]!.text) && !asked(reply) &&
+    !messages.slice(requestIndex + 1).some(message => isToolMessage(message) && !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(message.name ?? ''));
+}
+
 function buildAgentSystemPrompt(
   contextAssets: readonly EditAgentContextAsset[],
   projectContext: EditAgentProjectContext | null,
-  family: ProjectEditFamily | null = null
+  family: ProjectEditFamily | null = null,
+  editFocus: AgentEditFocus = 'everything'
 ): string {
-  let prompt = AGENT_CHAT_SYSTEM_PROMPT;
+  // A focused request gets a brief about that aspect alone, so a small local
+  // model is not asked to weigh the whole editor for one kind of change.
+  let prompt = editFocus === 'everything' ? AGENT_CHAT_SYSTEM_PROMPT
+    : [agentFocusPrompt(editFocus), AGENT_SCOPE_POLICY].join('\n\n');
 
   if (projectContext !== null) {
     prompt += family
@@ -199,6 +216,7 @@ export type AgentChatModelFactory = (config: {
   readonly reasoningEffort: ReasoningEffort | undefined;
   readonly ollamaBaseUrl: string | undefined;
   readonly interactionMode?: AgentChatInteractionMode;
+  readonly editFocus?: AgentEditFocus;
 }) => AgentChatModelHandle;
 
 const AgentChatState = Annotation.Root({
@@ -269,7 +287,7 @@ const EMPTY_REPLY_PROMPT =
   'Your last reply was empty: no text and no tool call reached the app, and the request is not finished. ' +
   'Send the next tool call now as a real tool call, or answer the user. For an edit, call createProjectEdit with the IDs you already read.';
 const DESCRIBED_EDIT_PROMPT =
-  'Your last reply wrote an edit out as JSON text, so nothing was applied. The app asks for any approval itself when you call the tool; never ask for it in text. ' +
+  'Your last reply described an edit in text without calling a tool, so nothing was applied. The app asks for any approval itself when you call the tool; never ask for it in text. ' +
   'If the user asked for this edit, call createProjectEdit now, using only documented actions. If they only asked to see or discuss it, give your answer again as text.';
 const THINKING_LIMIT_PROMPT =
   'Your last reply was stopped because it spent the whole thinking limit without an answer or a tool call. Take the simplest reading of the request and act on it now: ' +
@@ -317,6 +335,18 @@ function describesEdit(reply: AIMessage): boolean {
   return /"projectId"\s*:/u.test(text) && /"(?:operations|ranges)"\s*:\s*\[/u.test(text);
 }
 
+/** Answer every call in a step that is refused before it runs, and let the model try again while attempts are left. */
+function refuseStep(rejectedSoFar: number, step: AIMessage, refusedId: string | undefined, content: string, failure: string) {
+  const rejectedCalls = rejectedSoFar + 1;
+  return {
+    messages: (step.tool_calls ?? []).filter(call => call.id).map(call => new ToolMessage({
+      name: call.name, tool_call_id: call.id!, content: call.id === refusedId ? content : 'Not run, because an edit in the same step was refused.'
+    })),
+    rejectedCalls,
+    ...(rejectedCalls < MAX_REJECTED_CALLS ? { retryPending: 'refused' as const } : { toolFailure: failure })
+  };
+}
+
 /** What an edit did, in the tool's own words, so a reply the app writes never claims more than was saved. */
 function editSummary(tool: string, args: string, korean: boolean): string {
   if (tool === 'captionProjectEdit') return korean ? '자막 추가' : 'captions added';
@@ -351,7 +381,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
   const builder = new StateGraph(AgentChatState)
     .addNode('agent', async (state, config) => {
       const progress = config.configurable?.agentChatProgress as AgentChatProgressSink | undefined;
-      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: AgentChatInteractionMode; approvalMode?: AgentChatApprovalMode; thinkingLimitSeconds?: number };
+      const configurable = (config?.configurable ?? {}) as { modelId?: string; openAiAuthMode?: OpenAiAuthMode; reasoningEffort?: ReasoningEffort; ollamaBaseUrl?: string; editAssetContext?: string; editProjectContext?: string; interactionMode?: AgentChatInteractionMode; approvalMode?: AgentChatApprovalMode; thinkingLimitSeconds?: number; editFocus?: AgentEditFocus };
       if (!configurable.modelId) {
         throw new Error('agentChatGraph: a modelId must be provided via config.configurable.');
       }
@@ -361,14 +391,15 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         openAiAuthMode: configurable.openAiAuthMode,
         reasoningEffort: configurable.reasoningEffort,
         ollamaBaseUrl: configurable.ollamaBaseUrl,
-        interactionMode: configurable.interactionMode ?? 'project-tools'
+        interactionMode: configurable.interactionMode ?? 'project-tools',
+        editFocus: configurable.editFocus ?? 'everything'
       });
       const activeContext = getEditProjectContext(configurable.editProjectContext);
       const family = activeContext && options.resolveProjectFamily ? await options.resolveProjectFamily(activeContext.projectId) : null;
       const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
       const messages = hasSystemPrompt
         ? [...state.messages]
-        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family)), ...state.messages];
+        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus)), ...state.messages];
 
       if (configurable.interactionMode === 'proposal-only') {
         const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');
@@ -430,7 +461,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       }
       // Asked once in a row, so a model that really means to show the JSON can.
       if (!response.tool_calls?.length && configurable.interactionMode !== 'proposal-only' && toolsByName.has(CHILD_EDIT_TOOL) && activeContext && !saved
-          && state.retryPending !== 'described' && state.rejectedCalls + 1 < MAX_REJECTED_CALLS && describesEdit(response)) {
+          && state.retryPending !== 'described' && state.rejectedCalls + 1 < MAX_REJECTED_CALLS
+          // A focused request is always for a change, so plain prose without one is unfinished too.
+          && (describesEdit(response) || ((configurable.editFocus ?? 'everything') !== 'everything' && stoppedWithoutEditing(state.messages, replyText(response))))) {
         return { rejectedCalls: state.rejectedCalls + 1, retryPending: 'described' as const };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
@@ -444,6 +477,11 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
     // Runs before approval, so nobody is asked to approve an edit that cannot be saved.
     .addNode('checkEdits', async (state, config) => {
       const last = state.messages[state.messages.length - 1];
+      const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
+      if (last && isAiLike(last)) for (const call of last.tool_calls ?? []) {
+        const refusal = agentFocusRefusal(editFocus, call.name, call.args);
+        if (refusal !== null) return refuseStep(state.rejectedCalls, last, call.id, refusal, refusal);
+      }
       if (!options.projectEditCheck || config.configurable?.interactionMode === 'proposal-only' || !last || !isAiLike(last)) return {};
       const projectContext = config.configurable?.editProjectContext;
       const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
@@ -459,19 +497,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           // Models sometimes send a finished call again.
           : savedEdits(state.messages).some(edit => edit.args === JSON.stringify(call.args))
             ? { success: false, error: 'This exact edit was already saved for this request. Do not send it again. Tell the user it is done, or continue with any part that is left.' }
-            : await options.projectEditCheck.checkProjectEdit(activeProjectId, call.args, config.signal);
+            : await options.projectEditCheck.checkProjectEdit(activeProjectId, call.args, config.signal, editFocus);
         config.signal?.throwIfAborted();
         if (!rejection) continue;
-        const rejectedCalls = state.rejectedCalls + 1;
-        const attemptsLeft = MAX_REJECTED_CALLS - rejectedCalls;
-        return {
-          messages: last.tool_calls!.filter(other => other.id).map(other => new ToolMessage({
-            name: other.name, tool_call_id: other.id!,
-            content: other.id === call.id ? JSON.stringify({ ...rejection, attemptsLeft }) : 'Not run, because an edit in the same step was refused.'
-          })),
-          rejectedCalls,
-          ...(attemptsLeft > 0 ? { retryPending: 'refused' as const } : { toolFailure: rejection.error })
-        };
+        return refuseStep(state.rejectedCalls, last, call.id, JSON.stringify({ ...rejection, attemptsLeft: MAX_REJECTED_CALLS - state.rejectedCalls - 1 }), rejection.error);
       }
       return {};
     })
@@ -492,7 +521,10 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const hasFullAccess = async (name: string, target: unknown): Promise<boolean> => approvalMode === 'full-access' && activeProjectId !== undefined
         && (FULL_ACCESS_TOOL_NAMES.has(name) || (localModel && FULL_ACCESS_LOCAL_MODEL_TOOL_NAMES.has(name)))
         && (target === undefined || await inProjectFamily(activeProjectId, target));
+      const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
       for (const call of last.tool_calls) {
+        // Nobody is asked to approve a change that their own focus rules out, and full access does not lift it.
+        if (agentFocusRefusal(editFocus, call.name, call.args) !== null) continue;
         if (!call.id || (!options.mutatingToolNames.has(call.name)
           && !perCallApprovalToolNames.has(call.name)) || Object.hasOwn(state.toolDecisions, call.id)) {
           continue;
@@ -542,6 +574,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       const activeProjectId = typeof projectContext === 'string' ? getEditProjectContext(projectContext)?.projectId : undefined;
       const model = typeof modelId === 'string' ? getLlmModel(modelId) : undefined;
       const ollamaModel = typeof modelId === 'string' ? discoveredOllamaModel(modelId, config?.configurable?.ollamaBaseUrl) : undefined;
+      const editFocus = (config.configurable?.editFocus ?? 'everything') as AgentEditFocus;
       for (const call of last.tool_calls) {
         if (!call.id) continue;
         const perCall = perCallApprovalToolNames.has(call.name);
@@ -558,6 +591,14 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         if (perCall) executedPerCallIds.push(call.id);
         if (toolFailure !== null || retryPending !== null) {
           results.push(new ToolMessage({ content: 'Skipped after the preceding tool failed.', tool_call_id: call.id, name: call.name }));
+          continue;
+        }
+
+        const refusal = agentFocusRefusal(editFocus, call.name, call.args);
+        if (refusal !== null) {
+          results.push(new ToolMessage({ content: refusal, tool_call_id: call.id, name: call.name }));
+          if (++rejectedCalls < MAX_REJECTED_CALLS) retryPending = 'refused';
+          else toolFailure = refusal;
           continue;
         }
 

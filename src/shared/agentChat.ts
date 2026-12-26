@@ -1,3 +1,4 @@
+import type { AgentEditFocus } from './agentEditFocus';
 import type { AgentApprovalGroup } from './agentApprovalGroups';
 import type { EditAgentContextAsset, EditAgentProjectContext } from './editAgentContext';
 import type { OpenAiAuthMode, ReasoningEffort } from './openAiAuth';
@@ -102,6 +103,8 @@ export interface AgentChatSendInput {
   readonly approvalMode?: AgentChatApprovalMode;
   /** Explicit opt-in; omitted requests retain ordinary project-tool behavior. */
   readonly interactionMode?: AgentChatInteractionMode | undefined;
+  /** The one creative aspect the agent may change; omitted means all of them. */
+  readonly editFocus?: AgentEditFocus | undefined;
   readonly hasUnsavedTimeline?: boolean | undefined;
   /** Explicit renderer action to apply a main-owned draft in this conversation. */
   readonly applyEditDraftId?: string;

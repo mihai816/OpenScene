@@ -123,6 +123,24 @@ export function moveClip(timeline: TimelineDocument, input: MoveClipInput): Time
   });
 }
 
+/** Put a track's clips in the given order, back to back from where the track starts. `clipIds` lists each of them once. */
+export function reorderClips(timeline: TimelineDocument, trackId: string, clipIds: readonly string[]): TimelineDocument {
+  const retime = (clips: TimelineTrack['clips']): PersistedTimelineClip[] => {
+    let startMs = Math.min(...clips.map((clip) => clip.timelineStartMs));
+    return clipIds.map((clipId) => {
+      const clip = clips.find((candidate) => candidate.id === clipId)!;
+      const deltaMs = startMs - clip.timelineStartMs;
+      const placed = { ...clip, timelineStartMs: startMs, keyframes: clip.keyframes.map((keyframe) => ({ ...keyframe, timelineTimeMs: keyframe.timelineTimeMs + deltaMs })) };
+      startMs = clipTimelineEndMs(placed);
+      return placed;
+    });
+  };
+  return pruneInvalidTransitions({
+    ...timeline,
+    tracks: timeline.tracks.map((track) => track.id === trackId ? { ...track, clips: retime(track.clips) } : track)
+  });
+}
+
 export function trimClipLeft(timeline: TimelineDocument, input: TrimClipLeftInput): TimelineDocument | null {
   const located = findClip(timeline, input.clipId);
   if (located === null || !isFiniteNonNegative(input.timelineStartMs)) return null;
