@@ -17,11 +17,11 @@ const timeline = (effects: readonly Partial<ClipEffects>[]): TimelineDocument =>
 const panel = (row: number, more: Partial<ClipPanel> = {}): ClipPanel => ({ row, rows: 3, focusX: 0.5, focusY: 0.5, zoom: 1, ...more });
 
 describe('stacked preview', () => {
-  it('shows every row at its own source time and keeps ordinary previews to one picture', () => {
+  it('shows every row at its own source time and lists the clip under an ordinary picture too', () => {
     const rows = buildProgramMonitorPreview({ assets, playheadMs: 500, timeline: timeline([{ panel: panel(1) }, { panel: panel(2), volume: 0 }, { panel: panel(3), volume: 0 }]) });
     expect([rows.primaryVisualLayer!, ...rows.otherVisualLayers].map(layer => [layer.clip.id, layer.sourceTimeMs, layer.effects.panel?.row, layer.effects.volume]))
       .toEqual([['clip-0', 500, 1, 1], ['clip-1', 600, 2, 0], ['clip-2', 700, 3, 0]]);
-    expect(buildProgramMonitorPreview({ assets, playheadMs: 500, timeline: timeline([{}, {}]) }).otherVisualLayers).toEqual([]);
+    expect(buildProgramMonitorPreview({ assets, playheadMs: 500, timeline: timeline([{}, {}]) }).otherVisualLayers.map(layer => layer.clip.id)).toEqual(['clip-1']);
   });
 
   it('ignores camera moves in a row, as the export does', () => {

@@ -41,43 +41,43 @@ const names = (entries: readonly { readonly id: string }[]): string => entries.m
 const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   cuts: {
     operations: ['timeline.insertGap', 'clip.add', 'clip.reorder', 'clip.move', 'clip.duplicate', 'clip.delete', 'clip.split', 'clip.trim', 'track.add', 'track.remove', 'track.rename', 'track.reorder'],
-    tools: ['transcribeProjectVideoRange', 'removeProjectPauses', 'findProjectBeats'], ranges: true, imports: true,
+    tools: ['mapProjectSource', 'readProjectTranscript', 'removeProjectPauses', 'findProjectBeats', 'measureProjectEdit'], ranges: true, imports: true,
     guidance: 'To change the order, use one clip.reorder. clipIds is the new order, first to last, naming every clip that stays on that track. It places them back to back, so do not also move them, and never delete and add a clip again to move it: that loses its effects. For clips a, b, c: "put the last clip first" is [c, a, b]; "reverse" is [c, b, a]; "remove b and put the last first" is clip.delete b, then [c, a]. Check that clipIds differs from the current order. Removing a clip leaves a gap: unless the user wants one, follow clip.delete with clip.reorder of the clips that remain. Clips on one track cannot overlap, even between two operations of a batch. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
     example: [{ action: 'clip.delete', clipId: 'unwanted-clip-id' }, { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id'] }]
   },
   speed: {
-    operations: ['clip.effects', 'clip.move'], effects: ['speed'],
-    guidance: 'speed 2 is twice as fast and takes half the time on the timeline; 0.5 takes twice the time. After speeding a clip up, move later clips earlier to close the gap. Before slowing a clip down, move later clips later to make room, starting from the last one. clip.move is only for this: keep every clip on its track and in the same order.',
+    operations: ['clip.effects', 'clip.move', 'clip.ramp'], effects: ['speed'], tools: ['freezeProjectFrame'],
+    guidance: 'For part of a clip use clip.ramp: atMs and endMs bound the part, speed 0.5 plays it half as fast, id names the new pieces, and later clips on the track move by themselves. freezeProjectFrame holds one frame. The rest of this is about clip.effects speed, for a whole clip. speed 2 is twice as fast and takes half the time on the timeline; 0.5 takes twice the time. After speeding a clip up, move later clips earlier to close the gap. Before slowing a clip down, move later clips later to make room, starting from the last one. clip.move is only for this: keep every clip on its track and in the same order.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { speed: 1.5 } }]
   },
   framing: {
-    operations: ['output.set', 'clip.fit', 'clip.panel', 'panel.reframe', 'clip.effects', ...KEYFRAMES],
+    operations: ['output.set', 'clip.fit', 'clip.punch', 'clip.shake', 'clip.panel', 'panel.reframe', 'clip.effects', ...KEYFRAMES],
     effects: ['scale', 'positionX', 'positionY', 'rotation', 'motionPreset', 'easing'],
-    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. A request for a shape always needs output.set, and a request to fill the frame always needs clip.fit too. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. After cover, positionX/positionY move the picture in output pixels to keep the subject in view, up to ±(source size × scale − output size) / 2. When videos are stacked in rows, use panel.reframe to nudge one whole row: row 1 is the top, moveX -0.1 moves the view slightly left. clip.panel sets one clip\'s row, focusX, focusY and zoom. scale and position have no effect on a stacked clip. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
-    example: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }]
+    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. A request for a shape always needs output.set, and a request to fill the frame always needs clip.fit too. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. To keep a subject in view, watch the clip and give pointX and pointY: where the subject is in the picture, from 0 (left, top) to 1 (right, bottom). If it moves, send path=[{atMs,pointX,pointY}] instead. clip.punch zooms in on a point from atMs to endMs; zoom 1.15 is subtle, 1.4 is strong. clip.shake jolts the picture at atMs, for an impact; strength is 0.1 to 1. When videos are stacked in rows, use panel.reframe to nudge one whole row: row 1 is the top, moveX -0.1 moves the view slightly left. clip.panel sets one clip\'s row, focusX, focusY and zoom. scale, position, clip.fit, clip.punch and clip.shake do not apply to a stacked clip. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
+    example: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover', pointX: 0.7, pointY: 0.4 }]
   },
   transitions: {
     operations: ['transition.set', 'transition.remove', 'clip.effects', ...KEYFRAMES],
     effects: ['fadeInMs', 'fadeOutMs', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'easing', 'opacity'],
-    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; the others pass through black. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
+    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; fade and dipToBlack pass through black; zoom and whip move fast across the cut and suit durationMs 200 to 400. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
     example: [{ action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }]
   },
   sound: {
     operations: ['clip.effects', 'track.mix', 'audio.loudness', 'track.add', 'clip.add', 'clip.move', 'clip.trim', 'clip.split', 'clip.delete', ...KEYFRAMES],
     effects: ['volume', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing'],
-    tools: ['transcribeProjectVideoRange', 'getSpeechGenerationOptions', 'generateProjectSpeech', 'saveGeneratedProjectSpeech'], imports: true,
+    tools: ['transcribeProjectVideoRange', 'measureProjectEdit', 'getSpeechGenerationOptions', 'generateProjectSpeech', 'saveGeneratedProjectSpeech'], imports: true,
     guidance: 'On video clips change only volume (1 is normal, 0 is silent) and denoise (start near 0.4). On audio clips you may also add, move, trim, split, delete and fade. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Ducking, denoise and loudness are heard only in the exported video. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.3 } }]
   },
   titles: {
     operations: ['title.add', 'title.update', 'title.remove', 'title.preset', 'title.applyCaptions', 'captions.restyle'],
-    tools: ['transcribeProjectVideoRange', 'exportSpeechSubtitles', 'captionProjectEdit'],
+    tools: ['transcribeProjectVideoRange', 'exportSpeechSubtitles', 'captionProjectEdit', 'measureProjectEdit'],
     guidance: `changes accepts text, timelineStartMs, timelineEndMs, sizePx, color, positionX, positionY and style. title.preset is one of ${names(CAPTION_STYLE_PRESETS)}. title.applyCaptions copies one title's look to the automatic captions. To add speech captions, call captionProjectEdit; to change existing ones together, use captions.restyle.`,
     example: [{ action: 'title.add', id: 'new-title-id', atMs: 0, text: 'Opening title' }]
   },
   colour: {
-    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur'],
-    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. Black and white is clip.look with preset monochrome and amount 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral; more colour is above 1, such as 1.2.`,
+    operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'chromaKey', 'chromaKeyStrength'],
+    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. Black and white is clip.look with preset monochrome and amount 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral; more colour is above 1, such as 1.2. chromaKey is none, green or blue and makes a studio screen transparent.`,
     example: [{ action: 'clip.look', clipId: 'existing-clip-id', preset: 'vivid', amount: 0.6 }]
   }
 };
@@ -135,7 +135,9 @@ function pictureOf(clip: PersistedTimelineClip): unknown {
 /** Rules that depend on the result: the same operation is in or out of focus by what it moved. */
 export function agentFocusResultViolation(before: TimelineDocument, after: TimelineDocument, focus: AgentEditFocus): string | null {
   if (focus === 'speed') {
-    const order = (timeline: TimelineDocument) => JSON.stringify(timeline.tracks.map(track => [track.id, track.clips.map(clip => clip.id)]));
+    // clip.ramp is the only operation here that adds clips, and they are parts of one that was there.
+    const known = new Set(before.tracks.flatMap(track => track.clips.map(clip => clip.id)));
+    const order = (timeline: TimelineDocument) => JSON.stringify(timeline.tracks.map(track => [track.id, track.clips.map(clip => clip.id).filter(clipId => known.has(clipId))]));
     return order(before) === order(after) ? null : 'The "Speed" focus keeps every clip on its track and in the same order. Nothing was changed.';
   }
   if (focus === 'sound') {

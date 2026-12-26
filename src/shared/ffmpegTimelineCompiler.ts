@@ -1,5 +1,7 @@
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
+import { chromaKeyFfmpegFilters } from './chromaKey';
+import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
@@ -72,6 +74,14 @@ export type CompileFfmpegTimelineInput = {
    * sound is left out.
    */
   readonly frameAtMs?: number;
+  /**
+   * Write only the sound, uncompressed, so it can be measured or listened to.
+   *
+   * `mix` is what the export will carry. `ducked` is the lowered music alone,
+   * still reacting to a voice that is left out. A timeline with no such sound
+   * compiles with `hasSound` false and nothing worth running.
+   */
+  readonly soundOnly?: 'mix' | 'ducked';
   readonly width: number;
   readonly height: number;
   readonly frameRate: number;
@@ -230,7 +240,8 @@ function videoFilter(
   reach: CrossfadeReach,
   fades: readonly string[] = [],
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 },
-  frameAtMs?: number
+  frameAtMs?: number,
+  blurs: TransitionMoveExprs['blurs'] = []
 ): string {
   const speed = clipSpeed(clip);
   const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
@@ -264,7 +275,9 @@ function videoFilter(
     ]),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
     ...(panel ? clipPanelFilters(panel, frame) : ['format=rgba']),
+    ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
+    ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
     ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity
@@ -367,7 +380,8 @@ function transitionFades(clip: PersistedTimelineClip, transitions: readonly Tran
   for (const transition of transitions) {
     // A dip to black is drawn as its own layer over the finished picture, the
     // way the preview draws it — the clips keep their own opacity.
-    if (transition.type === 'dipToBlack') continue;
+    // A zoom or a whip moves the pictures and keeps the cut; see `transitionMoveExprs`.
+    if (transition.type !== 'fade' && transition.type !== 'crossfade') continue;
     const halfMs = transition.durationMs / 2;
     if (halfMs <= 0) continue;
     if (transition.type === 'crossfade') {
@@ -631,6 +645,8 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
         inputIndex += 1;
         continue;
       }
+      const carriesSound = track.kind === 'audio' || (input.audibleAssetIds?.has(clip.assetId) === true && propertyIsEverPositive(clip, 'volume'));
+      if (input.soundOnly !== undefined && !carriesSound) continue;
       // The hold has to cover the clip, and the clip cannot run past its source
       // — which for a still is the hold itself — so the two are the same number.
       if (input.stillAssetIds?.has(clip.assetId) === true) {
@@ -641,12 +657,12 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
-        if (propertyIsEverPositive(clip, 'opacity') && (clip.effects.panel !== undefined || propertyIsEverPositive(clip, 'scale'))) {
+        if (input.soundOnly === undefined && propertyIsEverPositive(clip, 'opacity') && (clip.effects.panel !== undefined || propertyIsEverPositive(clip, 'scale'))) {
           layer.push({ clip, inputIndex });
         }
         // Sound is placed whatever the picture is doing: a clip faded to nothing
         // still carries its voice, which is how a cutaway works.
-        if (input.audibleAssetIds?.has(clip.assetId) === true && propertyIsEverPositive(clip, 'volume')) {
+        if (carriesSound) {
           videoAudioClips.push({ clip, inputIndex });
         }
       } else {
@@ -666,7 +682,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     videoClips.push(...layer);
   }
 
-  filters.push(frameAtMs === undefined
+  if (input.soundOnly === undefined) filters.push(frameAtMs === undefined
     ? `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate}:d=${seconds(durationMs)}[video-base]`
     : `color=c=black:s=${input.width}x${input.height}:r=${input.frameRate},trim=end_frame=1,setpts=PTS+round(${seconds(frameAtMs)}/TB)[video-base]`);
   let currentVideoLabel = 'video-base';
@@ -675,9 +691,15 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     const nextLabel = `video-layer-${index}`;
     const row = clip.effects.panel ? clipPanelRect(clip.effects.panel, input) : null;
     // A row owns its placement; camera moves would slide the picture over its neighbours.
-    const motion = row ? undefined : buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    const ownMotion = row ? undefined : buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    const move = ownMotion && transitionMoveExprs(clip, input.timeline.transitions, input.width);
+    const motion: FfmpegClipMotionExprs | undefined = !ownMotion || !move || move.scaleFactors.length === 0 ? ownMotion : {
+      ...ownMotion,
+      scaleExpr: [ownMotion.scaleExpr ?? String(clip.effects.scale), ...move.scaleFactors].join('*'),
+      offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null
+    };
     const reach = reachOf(clip);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs));
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
@@ -693,7 +715,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   });
   // Dips to black go over the finished picture, in cut order so two of them
   // cannot fight over the same label.
-  const dips = input.timeline.transitions.filter((transition) => transition.type === 'dipToBlack');
+  const dips = input.soundOnly !== undefined ? [] : input.timeline.transitions.filter((transition) => transition.type === 'dipToBlack');
   dips.forEach((transition, index) => {
     const toClip = findClip(input.timeline, transition.toClipId);
     if (toClip === null) return;
@@ -710,7 +732,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     They are drawn after the clip overlays because a title belongs on top of the
     picture rather than in it — a caption under a cutaway is still a caption.
   */
-  const titles = (input.timeline.titles ?? []).filter((title) =>
+  const titles = input.soundOnly !== undefined ? [] : (input.timeline.titles ?? []).filter((title) =>
     frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs < title.timelineEndMs));
   if (titles.length > 0) {
     if (!input.titleFontPath && !input.titleFontPaths?.size) {
@@ -754,13 +776,28 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     });
   }
 
+  const { progressBar } = input.timeline;
+  if (progressBar !== undefined && input.soundOnly === undefined) {
+    const y = progressBar.edge === 'top' ? 0 : input.height - progressBar.heightPx, color = progressBar.color.replace('#', '0x');
+    if (frameAtMs !== undefined) {
+      const filled = Math.round(input.width * frameAtMs / durationMs);
+      if (filled > 0) filters.push(`[${currentVideoLabel}]drawbox=x=0:y=${y}:w=${filled}:h=${progressBar.heightPx}:color=${color}:t=fill[progress]`);
+      if (filled > 0) currentVideoLabel = 'progress';
+    } else {
+      // A bar as wide as the frame that slides in, since a box cannot grow over time.
+      filters.push(`color=c=${color}:s=${input.width}x${progressBar.heightPx}:r=${input.frameRate}:d=${seconds(durationMs)}[progress-bar]`,
+        `[${currentVideoLabel}][progress-bar]overlay=x='-W+W*t/${seconds(durationMs)}':y=${y}:eof_action=pass[progress]`);
+      currentVideoLabel = 'progress';
+    }
+  }
+
   if (frameAtMs !== undefined) {
     filters.push(`[${currentVideoLabel}]scale=w='min(iw,${FRAME_IMAGE_WIDTH_PX})':h=-2,format=yuvj420p[video-out]`);
     args.push('-filter_complex', filters.join(';'), '-map', '[video-out]', '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '4', '-f', 'image2', '-update', '1', input.outputPath);
     return { args, durationMs, hasSound: false };
   }
 
-  filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
+  if (input.soundOnly === undefined) filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
 
   const audioLabels: string[] = [];
   const ducked = new Map<string, { readonly duckDb: number; readonly labels: string[] }>();
@@ -785,7 +822,8 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     // keeps the music from dropping further than asked.
     const groups = [...ducked.values()];
     filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad=whole_dur=${seconds(durationMs)},asplit=${groups.length + 1}[voice]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
-    audioLabels.push('[voice]');
+    if (input.soundOnly === 'ducked') filters.push('[voice]anullsink');
+    else audioLabels.push('[voice]');
     groups.forEach(({ duckDb, labels }, index) => {
       const mix = Number((1 - 10 ** (-duckDb / 20)).toFixed(4));
       filters.push(`${mixed(labels)},${MIX_FORMAT}[bed-${index}]`,
@@ -793,12 +831,20 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       audioLabels.push(`[ducked-${index}]`);
     });
   } else {
+    // Asked for the music alone, any other sound would be an unused output here.
+    if (input.soundOnly === 'ducked') filters.push(...audioLabels.splice(0).map((label) => `${label}anullsink`));
     audioLabels.push(...[...ducked.values()].flatMap(({ labels }) => labels));
   }
   if (audioLabels.length > 0) {
     // `loudnorm` works at 192 kHz internally and would leave the file there.
     const loudness = input.timeline.loudnessLufs === undefined ? '' : `,loudnorm=I=${input.timeline.loudnessLufs}:TP=-1.5:LRA=11,aresample=48000`;
     filters.push(`${mixed(audioLabels)}${loudness},asetpts=N/SR/TB[audio-out]`);
+  }
+
+  if (input.soundOnly !== undefined) {
+    // Floating point, so a mix that would clip is measured as too loud rather than arriving already flattened.
+    args.push('-filter_complex', filters.join(';'), '-map', '[audio-out]', '-c:a', 'pcm_f32le', '-ar', '48000', '-t', seconds(durationMs), input.outputPath);
+    return { args, durationMs, hasSound: audioLabels.length > 0 };
   }
 
   args.push('-filter_complex', filters.join(';'), '-map', '[video-out]');

@@ -18,6 +18,10 @@ Desktop tools are declared in `src/main/openVideoMcpServer.ts` and adapted into 
 | `watchProjectEdit` | Render timeline-timestamped frames of the edited result through the export graph, so the agent can check its own work. |
 | `captionProjectEdit` | Transcribe placed speech locally and save a child edit with word-timed captions; approval-gated. |
 | `removeProjectPauses` | Cut quiet stretches between phrases and save a tightened child edit; approval-gated. |
+| `freezeProjectFrame` | Hold one frame of a clip in a child edit; approval-gated. |
+| `mapProjectSource` | Cuts, loud moments and quiet stretches of one whole source; read-only. |
+| `readProjectTranscript` | Whole transcript of a source, or of the finished mix, with timeline placements; approval-gated. |
+| `measureProjectEdit` | Pacing, text placement, loudness, music against voice and clipped words; read-only. See [edit perception](edit-perception.md). |
 | `findProjectBeats` | Return tempo and timeline beat times for one clip; read-only. |
 | Source inspection/transcription tools | Inspect bounded media ranges through configured local runtimes. |
 | `exportProjectVideo` | Start export of the saved timeline at project settings; read job status separately. |

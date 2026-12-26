@@ -31,7 +31,11 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   captionProjectEdit: 'Add spoken captions',
   watchProjectEdit: 'Watch the edit',
   removeProjectPauses: 'Cut the pauses',
+  freezeProjectFrame: 'Freeze a frame',
   findProjectBeats: 'Find the beat',
+  mapProjectSource: 'Map the footage',
+  measureProjectEdit: 'Measure the edit',
+  readProjectTranscript: 'Read the transcript',
   createAutoClipShorts: 'AutoClip 쇼츠 만들기',
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
@@ -40,6 +44,8 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   renderHyperframesTitle: 'Render a HyperFrames motion title',
   generateGoogleFlowVideo: 'Generate a Google Flow video',
   generateGoogleFlowImage: 'Generate a Google Flow image (0 credits)',
+  publishExportedVideo: 'Publish the video',
+  getPublishedVideoStats: 'Read video statistics',
   listMcpServerTools: 'Read MCP tool list',
   callMcpServerTool: 'Run MCP tool'
 };
@@ -307,8 +313,19 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                   </div>
                 </header>
                 {pendingApproval.summary && <p className="agent-chat-approval__description agent-chat-approval__summary">{pendingApproval.summary}</p>}
-                {pendingApproval.toolName === 'transcribeProjectVideoRange' && (
+                {(pendingApproval.toolName === 'transcribeProjectVideoRange' || pendingApproval.toolName === 'readProjectTranscript') && (
                   <p className="agent-chat-approval__description">{t('OpenScene will transcribe the selected audio or video range locally and send the timestamped text to the selected chat model.')}</p>
+                )}
+                {pendingApproval.toolName === 'publishExportedVideo' && (
+                  <p className="agent-chat-approval__description">
+                    {t(pendingApproval.args.platform === 'instagram' ? 'This publishes a public reel on your Instagram account right away.'
+                      : pendingApproval.args.platform === 'tiktok' ? 'This sends a draft to your TikTok inbox. You post it from the app.'
+                        : pendingApproval.args.privacy === 'private' ? 'This uploads a private video to your YouTube channel.' : 'This uploads a video that others can watch to your YouTube channel.')}
+                    {' '}<strong>{String(pendingApproval.args.title ?? '')}</strong>
+                  </p>
+                )}
+                {pendingApproval.toolName === 'getPublishedVideoStats' && (
+                  <p className="agent-chat-approval__description">{t('OpenScene reads this video’s numbers from the platform and sends them to the selected chat model.')}</p>
                 )}
                 {pendingApproval.toolName === 'exportSpeechSubtitles' && (
                   <p className="agent-chat-approval__description">{t('OpenScene transcribes speech locally and sends the subtitle text to the selected model for proofreading before saving the SRT.')}</p>

@@ -684,6 +684,7 @@ async function installIpcHandlers(): Promise<void> {
   mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
+  mcpServerInstance.publishing = publishingService;
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
   // so the change shows up on the timeline instead of being silently shadowed.

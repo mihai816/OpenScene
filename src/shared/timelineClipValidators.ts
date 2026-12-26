@@ -1,3 +1,4 @@
+import { isChromaKey, type ChromaKey } from './chromaKey';
 import { isClipContinuousMotion, isClipMotionPreset, isEffectEasing } from './clipMotion';
 import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS } from './timelineTypes';
 import type { ClipContinuousMotion, ClipEffects, ClipMotionPreset, EffectEasing, PersistedTimelineClip, TimelineClip } from './timelineTypes';
@@ -18,7 +19,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -45,20 +46,25 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     round-trips, and present-but-impossible is refused rather than clamped.
   */
   const optionalEffects: {
-    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'denoise' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
+    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'denoise' | 'chromaKeyStrength' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
   } & {
+    chromaKey?: ChromaKey;
     easing?: EffectEasing;
     motionIn?: ClipMotionPreset;
     motionOut?: ClipMotionPreset;
     motionPreset?: ClipContinuousMotion;
     panel?: ClipPanel;
   } = {};
-  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
+  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
     const range = CLIP_EFFECT_RANGES[key];
     const parsed = getBoundedNumber(value, key, range.min, range.max);
     if (parsed === null) return null;
     optionalEffects[key] = parsed;
+  }
+  if (value.chromaKey !== undefined) {
+    if (!isChromaKey(value.chromaKey)) return null;
+    optionalEffects.chromaKey = value.chromaKey;
   }
   if (value.easing !== undefined) {
     if (!isEffectEasing(value.easing)) return null;

@@ -1,12 +1,16 @@
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import type { InstanceResolver } from '@theorvane/type-mcp';
 import { createLangChainTools } from '@theorvane/type-mcp/langchain';
-import { CAPTION_EDIT_DESCRIPTION, captionEditInput, OpenVideoMcpServer, projectEditInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput } from './openVideoMcpServer';
+import {
+  CAPTION_EDIT_DESCRIPTION, captionEditInput, MAP_SOURCE_DESCRIPTION, mapSourceInput, MEASURE_EDIT_DESCRIPTION, measureEditInput, OpenVideoMcpServer,
+  FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
+} from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import type { ShortsStartInput } from '../shared/shortsTypes';
 import { runShortsJobTool } from './shortsAgentTools';
+import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from './publishAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
 import {
   GOOGLE_FLOW_IMAGE_TOOL,
@@ -46,6 +50,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'watchProjectVideo',
   'watchProjectEdit',
   'findProjectBeats',
+  'mapProjectSource',
+  'measureProjectEdit',
   'getEditingCapabilities',
   'listAgentExtensions',
   'readEditingSkill',
@@ -55,6 +61,7 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'getCanvasWorkflow',
   GOOGLE_FLOW_STATUS_TOOL,
   'getSpeechGenerationOptions',
+  LIST_PUBLISH_ACCOUNTS_TOOL,
   // Reads footage with the local model and stores its notes outside the project.
   'planReel',
   'findFootageMoments'
@@ -68,7 +75,7 @@ export function toolsForAgentInteractionMode<T extends { readonly name: string }
 
 export function isAgentProposalTool(name: string): boolean {
   // These read-only tools query external provider account data.
-  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions';
+  return AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) && name !== GOOGLE_FLOW_STATUS_TOOL && name !== 'getSpeechGenerationOptions' && name !== LIST_PUBLISH_ACCOUNTS_TOOL;
 }
 
 /**
@@ -147,6 +154,19 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.removeProjectPauses(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'removeProjectPauses', description: REMOVE_PAUSES_DESCRIPTION, schema: removePausesInput });
+  const freezeFrame = tool(async (args, config) => {
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await instance.freezeProjectFrame(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
+  }, { name: 'freezeProjectFrame', description: FREEZE_FRAME_DESCRIPTION, schema: freezeFrameInput });
+  // Wrapped so that stopping the chat also stops the decoding behind these.
+  const readTranscript = tool(async (args, config) => {
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await instance.readProjectTranscript(args, config?.signal, percent => report?.({ stage: 'transcribing', percent })));
+  }, { name: 'readProjectTranscript', description: READ_TRANSCRIPT_DESCRIPTION, schema: readTranscriptInput });
+  const mapSource = tool(async (args, config) => JSON.stringify(await instance.mapProjectSource(args, config?.signal)),
+    { name: 'mapProjectSource', description: MAP_SOURCE_DESCRIPTION, schema: mapSourceInput });
+  const measureEdit = tool(async (args, config) => JSON.stringify(await instance.measureProjectEdit(args, config?.signal)),
+    { name: 'measureProjectEdit', description: MEASURE_EDIT_DESCRIPTION, schema: measureEditInput });
   const saveBrandStyle = tool(async (args) => JSON.stringify(await instance.saveProjectBrandStyle(args)), {
     name: 'saveProjectBrandStyle',
     description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
@@ -170,10 +190,11 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
-    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
+    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, saveBrandStyle, flowStatus, flowVideo, flowImage];
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
+    ...createPublishAgentTools(() => instance.publishing)];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

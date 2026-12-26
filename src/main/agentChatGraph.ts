@@ -64,6 +64,8 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'For content-based edits, always inspect frames even if audio is silent, missing, or has an empty transcript. ' +
   'If the user wants visual evidence and the current model cannot view frames, ask them to switch to a vision model before applying the edit. ' +
   'For dialogue, use transcribeProjectVideoRange after approval. If the user references a separate audio file or the video has no embedded audio, use the matching audio clip asset ID. Convert the requested timeline range to that clip’s source time using its placement, trim, and speed. A speech cue may span several seconds. ' +
+  'To choose moments from long footage, use findFootageMoments for what is seen, readProjectTranscript for what is said and mapProjectSource for exact cuts and loud moments; each covers a whole file in one call. Then watch only the parts that matter; use transcribeProjectVideoRange for a short range. Their placements already give timeline times, so do not convert them yourself. ' +
+  'After an edit that changes cuts, text or sound, call measureProjectEdit on the saved child and fix clear faults once: text outside the safe area, music burying the voice, a clip edge that cuts through a word. Report the measured numbers; do not call them proof that the video is engaging. ' +
   'When asked for captions, subtitles on the video, or a talking video for social media, use captionProjectEdit on the saved edit after the cuts are final: it transcribes the placed speech locally, times each word and saves a captioned child. Restyle afterwards with the captions.restyle operation rather than captioning again. Leave music-only assets out with assetIds. ' +
   'When asked for a social media video, TikTok, reel or a more engaging cut of the current footage, read the built-in social-video skill first. Requests for several shorts from one long video still use createAutoClipShorts. ' +
   'For a talking video, removeProjectPauses cuts the silences between phrases; run it before adding captions, music cues or titles, since it shortens the edit. For music under speech set duckDb on the music track with track.mix, and set audio.loudness to -14 for social platforms. To cut to music, use findProjectBeats and place cuts on the returned timeline times. ' +
@@ -374,6 +376,7 @@ function refuseStep(rejectedSoFar: number, step: AIMessage, refusedId: string | 
 /** What an edit did, in the tool's own words, so a reply the app writes never claims more than was saved. */
 function editSummary(tool: string, args: string, korean: boolean): string {
   if (tool === 'captionProjectEdit') return korean ? '자막 추가' : 'captions added';
+  if (tool === 'freezeProjectFrame') return korean ? '프레임 정지' : 'frame frozen';
   if (tool === 'removeProjectPauses') return korean ? '무음 구간 제거' : 'pauses removed';
   if (tool === 'renderHyperframesTitle') return korean ? '제목 추가' : 'title added';
   if (tool === 'createReel') return korean ? '세로 패널 릴 제작' : 'stacked reel built';

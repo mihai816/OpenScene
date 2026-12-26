@@ -17,6 +17,7 @@ import {
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
 import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
 import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
+import { chromaKeySvg } from '../../../shared/chromaKey';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
@@ -135,6 +136,11 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   });
   const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
   const dissolve = previewState?.dissolve ?? null;
+  const shownLayers = [primaryVisualLayer, dissolve?.from, dissolve?.to, ...(previewState?.otherVisualLayers ?? [])];
+  const chromaKeys = [...new Map(shownLayers.flatMap(layer => {
+    const key = layer ? chromaKeySvg(layer.effects) : null;
+    return key === null ? [] : [[key.id, key] as const];
+  })).values()];
   const blackOverlayStyle: CSSProperties | undefined = previewState === null || previewState.blackOpacity === 0 ? undefined : {
     background: '#000',
     inset: 0,
@@ -338,9 +344,14 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             aria-label="Selected asset and active clip preview"
             style={{ '--program-frame-ratio': titleReferenceFrame === null ? 16 / 9 : titleReferenceFrame.width / titleReferenceFrame.height } as CSSProperties}
           >
+            {chromaKeys.length > 0 && (
+              <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
+                {chromaKeys.map(key => <filter key={key.id} id={key.id} colorInterpolationFilters="sRGB"><feColorMatrix type="matrix" values={key.matrix} /></filter>)}
+              </svg>
+            )}
             {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (
               <ProgramMonitorPicture key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={previewMuted} />
+                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={previewMuted} style={pictureStyle(layer.effects, layer.asset)} />
             ))}
             {preview}
             {projectId !== null && dissolve !== null && (
@@ -352,6 +363,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
               Titles, over the picture and under the safe margins — the margins
               exist to be checked against the words, so they have to stay on top.
             */}
+            {project?.timeline.progressBar !== undefined && titleReferenceFrame !== null && durationMs > 0 && (
+              <div aria-hidden="true" data-progress-bar style={{ position: 'absolute', left: 0, [project.timeline.progressBar.edge]: 0, zIndex: 4, pointerEvents: 'none',
+                width: `${Math.min(100, editor.playheadMs / durationMs * 100)}%`, height: `${project.timeline.progressBar.heightPx / titleReferenceFrame.height * 100}%`, background: project.timeline.progressBar.color }} />
+            )}
             {titleFonts.error && <span role="alert">{titleFonts.error}</span>}
             {visibleTitles.length > 0 && titleFonts.ready && (
               <div className="preview-titles" aria-label="Titles at the playhead">

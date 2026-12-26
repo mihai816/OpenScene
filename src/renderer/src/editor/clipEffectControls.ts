@@ -1,3 +1,4 @@
+import { chromaKeySvg } from '../../../shared/chromaKey';
 import { CLIP_EFFECT_RANGES } from '../../../shared/timelineTypes';
 import { fitScale, type SourceSize } from '../../../shared/clipFraming';
 import type { OutputFrame } from '../../../shared/outputFrame';
@@ -86,6 +87,8 @@ export function panelPictureStyle(panel: ClipPanel): CSSProperties {
  */
 export function effectCssFilter(effects: ClipEffects): string | undefined {
   const filters: string[] = [];
+  const key = chromaKeySvg(effects);
+  if (key !== null) filters.push(`url(#${key.id})`);
   if (effects.blur) filters.push(`blur(${effects.blur}px)`);
   if (isGraded(effects)) {
     const colour = clipColour(effects);

@@ -11,7 +11,7 @@ export const TIMELINE_SCHEMA_VERSION = 3 as const;
 export const PROJECT_SCHEMA_VERSION = 4 as const;
 export const CLIP_EFFECT_PROPERTIES = ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume'] as const;
 export const KEYFRAME_INTERPOLATIONS = ['linear', 'hold', 'easeIn', 'easeOut', 'easeInOut'] as const;
-export const TRANSITION_TYPES = ['fade', 'crossfade', 'dipToBlack'] as const;
+export const TRANSITION_TYPES = ['fade', 'crossfade', 'dipToBlack', 'zoom', 'whip'] as const;
 export const CLIP_EFFECT_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const;
 export const CLIP_MOTION_PRESETS = ['none', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'zoomIn', 'zoomOut', 'pop'] as const;
 export const CLIP_CONTINUOUS_MOTIONS = ['none', 'kenBurnsIn', 'kenBurnsOut', 'panLeft', 'panRight'] as const;
@@ -43,6 +43,7 @@ export const CLIP_EFFECT_RANGES = {
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
   denoise: { min: 0, max: 1 },
+  chromaKeyStrength: { min: 0, max: 1 },
   volumeDb: { min: -40, max: 0 },
   fadeInMs: { min: 0, max: CLIP_FADE_MAX_MS },
   fadeOutMs: { min: 0, max: CLIP_FADE_MAX_MS },
@@ -106,6 +107,9 @@ export type ClipEffects = {
   readonly panel?: import('./clipPanel').ClipPanel | undefined;
   /** How hard to clean steady background noise out of the clip's sound. Heard in the export only. */
   readonly denoise?: number;
+  /** Makes a green or blue screen transparent; absent/'none' is neutral. Strength is how much of it goes. */
+  readonly chromaKey?: import('./chromaKey').ChromaKey;
+  readonly chromaKeyStrength?: number;
 };
 
 export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({
@@ -289,6 +293,8 @@ export type TimelineDocument = {
   readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
   /** Overall loudness the export is brought to, in LUFS. Absent leaves levels as mixed. */
   readonly loudnessLufs?: number;
+  /** A line along one edge that fills as the video plays. Absent draws none. */
+  readonly progressBar?: import('./progressBar').ProgressBar;
   /**
    * The frame this cut is made for, in pixels. Absent means the leading clip's
    * own frame, which is what every project written before this key meant.

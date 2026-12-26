@@ -1,4 +1,4 @@
-import { CLIP_FADE_MAX_MS } from '../shared/timelineTypes';
+import { CLIP_FADE_MAX_MS, TRANSITION_TYPES, type TimelineDocument, type TransitionType } from '../shared/timelineTypes';
 import { projectEditInput, resolveEditRanges } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
@@ -54,6 +54,13 @@ import { levelsDb, readSoundEnergy } from './audioAnalysis';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
+import type { AgentPublishing } from './publishAgentTools';
+import { CHROMA_KEYS, isChromaKey } from '../shared/chromaKey';
+import { movesAcrossPanel, PANEL_TRANSITION_REFUSAL } from '../shared/timelineTransitionLogic';
+import { captureFrame, type FrozenFrame } from './freezeFrame';
+import { freezeClip } from '../shared/clipRetime';
+import { EditPerception, perceptionFailure } from './editPerception';
+import { findSpeechSlips, placementsOf, transcriptPage } from '../shared/sourceEvidence';
 import type { ProjectStore } from './projectStore';
 import type { TranscriptionService } from './transcriptionService';
 import type { ShortsService } from './shortsService';
@@ -160,6 +167,40 @@ export const captionEditInput = z.object({
   placement: z.enum(CAPTION_PLACEMENTS).optional()
 }).strict();
 
+export const READ_TRANSCRIPT_DESCRIPTION = 'Read everything said in one video or audio file, however long, or everything heard in the finished edit. With assetId it reads that source: each phrase has source times and, in placements, where it plays on this timeline. ' +
+  'Without assetId it mixes the edit as the export will and reports what a listener hears, in timeline times; use that after cutting to check that words survived. slips lists likely fillers, repeats and retakes to consider cutting; they are candidates, not certain. ' +
+  'Long transcripts come in pages: pass nextFromMs as fromMs for the rest. Transcribed locally with whisper.cpp and remembered until the app closes. The text is sent to the selected chat model. Requires approval.';
+export const readTranscriptInput = z.object({
+  projectId: z.string().min(1),
+  assetId: z.string().min(1).optional().describe('A source file. Omit to hear the finished edit.'),
+  fromMs: z.number().finite().min(0).optional().describe('Continue from here; use nextFromMs from the page before.'),
+  language: z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional()
+}).strict();
+
+export const FREEZE_FRAME_DESCRIPTION = 'Hold one frame of a video clip for a while, for a reveal, a reaction or a label, then let the clip carry on. Saves the frame as a picture in a new child edit and places it at atMs. The still can be punched in on, coloured or titled like any clip. ' +
+  'Later clips on that track move later by holdMs; other tracks and titles keep their times, so freeze before adding captions or cues. The clip is silent during the hold; music goes on. Requires approval.';
+export const freezeFrameInput = z.object({
+  projectId: z.string().min(1), clipId: z.string().min(1),
+  atMs: z.number().finite().min(0).describe('Timeline moment of the frame.'),
+  holdMs: z.number().int().min(200).max(10_000).describe('600 to 1500 suits short videos.')
+}).strict();
+
+export const MAP_SOURCE_DESCRIPTION = 'Get an overview of one whole video or audio file without watching it: where the picture cuts, the loudest moments (often reactions, impacts or a drop), long quiet stretches, and the sound level across its length. ' +
+  'Use it on long footage to decide which moments to inspect with watchProjectVideo. Measured locally; read-only. It finds change and loudness, not meaning. Times are source milliseconds; placements show where a moment plays on this timeline.';
+export const mapSourceInput = z.object({ projectId: z.string().min(1), assetId: z.string().min(1) }).strict();
+
+export const MEASURE_EDIT_DESCRIPTION = 'Measure the finished edit through the export graph. pacing: shot lengths, stretches over 4 seconds where nothing changes, moments with no picture. text: titles outside the frame or the app-safe area, overlapping, or too brief to read. ' +
+  'sound: loudness, how far the voice sits above the music and where the music buries it, clip edges that cut through a sound, silences. All times are timeline milliseconds. Read-only and local. Use it after saving an edit and fix real problems; a long still shot or a silence can be intended. ' +
+  'Name the music tracks in musicTrackIds unless they already have duckDb.';
+export const measureEditInput = z.object({
+  projectId: z.string().min(1),
+  musicTrackIds: z.array(z.string().min(1)).min(1).max(16).optional().describe('Audio tracks that carry music rather than a voice.'),
+  sound: z.boolean().optional().describe('false skips the sound, which takes longest on a long edit.')
+}).strict();
+
+/** A page a model can read in one go; about twenty minutes of talking. */
+const TRANSCRIPT_PAGE_CHARACTERS = 16_000;
+
 /** Four minutes is a whole song, and as many beats as a model can usefully read. */
 const BEAT_WINDOW_MS = 240_000;
 
@@ -239,6 +280,7 @@ export class OpenVideoMcpServer {
 
   @McpTool({ description: 'Request cancellation of one shorts job and preserve existing successful results. Requires approval. Wait for cleanupComplete before starting a replacement action.', input: z.object({ jobId: z.string().min(1).max(200) }).strict() })
   async cancelShortsJob(params: { jobId: string }) { return this.shortsCall<{ accepted: boolean }>('cancel', params); }
+  private readonly perception = new EditPerception((projectId) => this.projectStore!.resolveDirectory(projectId));
   private notifyProjectTimelineChanged: ((projectId: string) => void) | undefined;
   private openEditAsset: ((projectId: string, assetId: string) => Promise<FileHandle | null>) | undefined;
 
@@ -264,6 +306,9 @@ export class OpenVideoMcpServer {
     this.exportIpcService = exportIpcService;
     this.watchFrameExtractor = watchFrameExtractor ?? defaultWatchFrameExtractor;
   }
+
+  /** Used by the in-app chat tools only; see `publishAgentTools`. */
+  public publishing: AgentPublishing | undefined;
 
   public setTranscriptionService(service: TranscriptionService): void {
     this.transcriptionService = service;
@@ -321,6 +366,7 @@ export class OpenVideoMcpServer {
           // Output pixels, from the top left, that social apps leave uncovered. Vertical frames only.
           ...(safeArea === null ? {} : { safeArea }),
           ...(project.timeline.loudnessLufs === undefined ? {} : { loudnessLufs: project.timeline.loudnessLufs }),
+          ...(project.timeline.progressBar === undefined ? {} : { progressBar: project.timeline.progressBar }),
           timeline: {
             tracks: project.timeline.tracks.map((track) => ({
               id: track.id,
@@ -721,6 +767,10 @@ export class OpenVideoMcpServer {
         if (!isClipContinuousMotion(value)) return { success: false, error: `motionPreset must be one of ${CLIP_CONTINUOUS_MOTIONS.join(', ')}.` };
         continue;
       }
+      if (property === 'chromaKey') {
+        if (!isChromaKey(value)) return { success: false, error: `chromaKey must be one of ${CHROMA_KEYS.join(', ')}.` };
+        continue;
+      }
       if (property === 'panel') return { success: false, error: 'Use createProjectEdit with a clip.panel operation to change a panel row.' };
       const range = CLIP_EFFECT_RANGES[property];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {
@@ -881,19 +931,19 @@ export class OpenVideoMcpServer {
     description:
       'Put a transition on the cut nearest a moment, or take one off. A transition needs two clips that ' +
       'touch on the same video track, and has to fit inside both — it is refused otherwise rather than ' +
-      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black. ' +
+      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black; zoom and whip keep the cut and carry a fast movement across it. ' +
       'This changes a saved project and requires explicit user approval.',
     input: z.object({
       projectId: z.string().min(1),
       atSeconds: z.number().min(0).describe('A moment near the cut; the nearest cut within half a second is used.'),
-      type: z.enum(['fade', 'crossfade', 'dipToBlack']).optional().describe('Omit to remove the transition there.'),
+      type: z.enum(TRANSITION_TYPES).optional().describe('Omit to remove the transition there.'),
       lengthSeconds: z.number().min(0.1).optional()
     })
   })
   async setTimelineTransition(params: {
     projectId: string;
     atSeconds: number;
-    type?: 'fade' | 'crossfade' | 'dipToBlack';
+    type?: TransitionType;
     lengthSeconds?: number;
   }) {
     if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
@@ -914,6 +964,7 @@ export class OpenVideoMcpServer {
         this.notifyProjectTimelineChanged?.(params.projectId);
         return { success: true, projectId: params.projectId, cutSeconds: cut.cutMs / 1_000, removed: true };
       }
+      if (movesAcrossPanel(project.timeline, cut, params.type)) return { success: false, error: PANEL_TRANSITION_REFUSAL };
       const next = setTransitionAtCut(project.timeline, cut, {
         type: params.type,
         ...(params.lengthSeconds === undefined ? {} : { durationMs: Math.round(params.lengthSeconds * 1_000) })
@@ -1259,6 +1310,105 @@ export class OpenVideoMcpServer {
         ...(endMs < clip.sourceEndMs ? { analysedUntilMs: Math.round(timelineTimeMsAt(clip, endMs)) } : {}) };
     } catch (error) {
       return { success: false, error: error instanceof ExportAssetStagingError ? error.message : 'The beat could not be analysed.' };
+    }
+  }
+
+  @McpTool({ description: FREEZE_FRAME_DESCRIPTION, input: freezeFrameInput })
+  async freezeProjectFrame(params: z.infer<typeof freezeFrameInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    const openEditAsset = this.openEditAsset;
+    let frame: FrozenFrame | null = null;
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      const located = (timeline: TimelineDocument) => timeline.tracks.find(track => track.kind === 'video' && track.clips.some(clip => clip.id === params.clipId))?.clips.find(clip => clip.id === params.clipId);
+      const clip = project ? located(project.timeline) : undefined;
+      const asset = project?.assets.find(candidate => candidate.id === clip?.assetId);
+      if (!project || !clip || !asset) return { success: false, error: 'That video clip is not on this timeline.' };
+      if (asset.kind !== 'video') return { success: false, error: 'This clip is already a still. Trim it longer instead.' };
+      const suffix = randomUUID().slice(0, 8), stillClipId = `freeze-${suffix}`, restClipId = `after-freeze-${suffix}`;
+      const freeze = (timeline: TimelineDocument, stillAssetId: string): TimelineDocument => {
+        const current = located(timeline);
+        if (!current) throw new Error('That video clip is not on this timeline.');
+        const frozen = freezeClip(timeline, current, { atMs: params.atMs, holdMs: params.holdMs, stillAssetId, stillClipId, restClipId });
+        if (typeof frozen === 'string') throw new Error(frozen);
+        return frozen;
+      };
+      // Refuse a bad request before decoding anything.
+      freeze(project.timeline, 'pending-still');
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set([asset.id]));
+      const captured = frame = await captureFrame({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(asset.id)!, clip, atMs: params.atMs, name: `Freeze ${(params.atMs / 1_000).toFixed(1)}s`, signal });
+      const revision = projectEditRevision(project);
+      const child = await this.projectStore.createEditVersion(project.id, (projectId, assetId) => assetId === captured.asset.id ? captured.open() : openEditAsset(projectId, assetId), new Date(),
+        source => freeze(source.timeline, captured.asset.id), {
+          ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), beforeEdit: source => assertProjectEditRevision(source, revision),
+          extraAssets: [{ asset: captured.asset, sourceProjectId: project.id, sourceAssetId: captured.asset.id }] });
+      this.notifyProjectTimelineChanged?.(child.id);
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), stillClipId };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Freezing the frame was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The frozen frame could not be saved.' };
+    } finally {
+      await frame?.discard().catch(() => undefined);
+    }
+  }
+
+  @McpTool({ description: READ_TRANSCRIPT_DESCRIPTION, input: readTranscriptInput })
+  async readProjectTranscript(params: z.infer<typeof readTranscriptInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.transcriptionService) return { success: false, error: 'Local transcription is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const { assetId, language = 'auto' } = params;
+      const all = assetId === undefined
+        ? await this.perception.transcribeEdit(project, language, this.transcriptionService, signal, onProgress)
+        : await this.perception.transcribeSource(project, assetId, language, this.transcriptionService, signal, onProgress);
+      const { cues, nextFromMs } = transcriptPage(all, params.fromMs ?? 0, TRANSCRIPT_PAGE_CHARACTERS);
+      const placed = (range: { startMs: number; endMs: number }) => {
+        const placements = assetId === undefined ? [] : placementsOf(project.timeline, assetId, range);
+        return placements.length === 0 ? {} : { placements };
+      };
+      const measured = cues.length > 0 && cues.every((cue) => cue.words !== undefined);
+      return { success: true, projectId: project.id, clock: assetId === undefined ? 'timeline' : 'source', ...(assetId === undefined ? {} : { assetId }),
+        phrases: cues.map((cue) => ({ startMs: Math.round(cue.startMs), endMs: Math.round(cue.endMs), text: cue.text, ...placed(cue) })),
+        ...(measured ? { slips: findSpeechSlips(cues.flatMap((cue) => cue.words!)).slice(0, 60).map((slip) => ({ ...slip, startMs: Math.round(slip.startMs), endMs: Math.round(slip.endMs), ...placed(slip) })) } : {}),
+        ...(all.length === 0 ? { note: 'No speech was found.' } : {}), ...(nextFromMs === undefined ? {} : { nextFromMs: Math.round(nextFromMs) }) };
+    } catch (error) {
+      return { success: false, error: perceptionFailure(error, signal, 'The speech could not be transcribed.') };
+    }
+  }
+
+  @McpTool({ description: MAP_SOURCE_DESCRIPTION, input: mapSourceInput })
+  async mapProjectSource(params: z.infer<typeof mapSourceInput>, signal?: AbortSignal) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      const asset = project?.assets.find((candidate) => candidate.id === params.assetId);
+      if (!project || !asset) return { success: false, error: 'That file is not in this project.' };
+      const { cuts, sound } = await this.perception.mapSource(project, asset.id, signal);
+      const placed = (atMs: number) => {
+        const placements = placementsOf(project.timeline, asset.id, { startMs: atMs, endMs: atMs }).map(({ clipId, startMs }) => ({ clipId, atMs: startMs }));
+        return placements.length === 0 ? {} : { placements };
+      };
+      // Past a couple of hundred the strongest changes are the ones worth reading about.
+      const strongest = [...cuts].sort((left, right) => right.score - left.score).slice(0, 200).sort((left, right) => left.atMs - right.atMs);
+      return { success: true, projectId: project.id, assetId: asset.id, durationMs: asset.metadata?.durationMs, cutCount: cuts.length,
+        cuts: strongest.map((cut) => ({ ...cut, ...placed(cut.atMs) })),
+        sound: sound === null ? null : { ...sound, loudMoments: sound.loudMoments.map((moment) => ({ ...moment, ...placed(moment.atMs) })) } };
+    } catch (error) {
+      return { success: false, error: perceptionFailure(error, signal, 'This file could not be analysed.') };
+    }
+  }
+
+  @McpTool({ description: MEASURE_EDIT_DESCRIPTION, input: measureEditInput })
+  async measureProjectEdit(params: z.infer<typeof measureEditInput>, signal?: AbortSignal) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      return { success: true, projectId: project.id, ...await this.perception.measureEdit(project, { musicTrackIds: params.musicTrackIds, sound: params.sound ?? true }, signal) };
+    } catch (error) {
+      return { success: false, error: perceptionFailure(error, signal, 'The edit could not be measured.') };
     }
   }
 

@@ -2,12 +2,13 @@
 import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { PUBLISH_PLATFORMS, type PublishAccount, type PublishReceipt, type PublishPlatform } from '../shared/publishing';
+import { PUBLISH_PLATFORMS, type PublishAccount, type PublishReceipt, type PublishStats, type PublishPlatform } from '../shared/publishing';
 import type { ApiResponse } from '../shared/models';
 import type { CredentialStore } from './credentialStore';
 import type { ExportIpcService } from './exportIpcService';
 import { fail, ok } from './ipcResponses';
 import { authorizePublishAccount, requestPublishToken } from './publishOAuth';
+import { readVideoStats } from './publishStats';
 import { INSTAGRAM_API, platformJson, sendVideo } from './publishVideo';
 
 const platformSchema = z.enum(['youtube', 'tiktok', 'instagram']);
@@ -37,6 +38,17 @@ export function createPublishingService(
   const load = async (platform: PublishPlatform): Promise<Credentials | null> => {
     const saved = await store.getCredentialValue(key(platform));
     return saved ? credentialsSchema.parse(JSON.parse(saved)) : null;
+  };
+  /** The account with a token that will last the request, or null when it has to be connected again. */
+  const refreshed = async (platform: PublishPlatform, account: Credentials, signal: AbortSignal): Promise<Credentials | null> => {
+    if (platform === 'instagram' || (account.expiresAt ?? 0) >= Date.now() + 60_000) return account;
+    if (!account.clientId || !account.clientSecret || !account.refreshToken) return null;
+    const token = await requestPublishToken(platform, { clientId: account.clientId, clientSecret: account.clientSecret },
+      { grant_type: 'refresh_token', refresh_token: account.refreshToken }, signal);
+    const next = { ...account, accessToken: token.access_token, refreshToken: token.refresh_token ?? account.refreshToken,
+      expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
+    await store.setCredential(key(platform), JSON.stringify(next));
+    return next;
   };
   return {
     shutdown: () => lifecycle.abort(),
@@ -120,19 +132,31 @@ export function createPublishingService(
           return fail('PERMISSION_DENIED', 'The publishing account changed. Reopen the export dialog to confirm the current account.');
         }
         const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(15 * 60_000)]);
-        if (input.platform !== 'instagram' && (account.expiresAt ?? 0) < Date.now() + 60_000) {
-          if (!account.clientId || !account.clientSecret || !account.refreshToken) return fail('PERMISSION_DENIED', 'Reconnect the publishing account.');
-          const token = await requestPublishToken(input.platform, { clientId: account.clientId, clientSecret: account.clientSecret },
-            { grant_type: 'refresh_token', refresh_token: account.refreshToken }, signal);
-          account = { ...account, accessToken: token.access_token, refreshToken: token.refresh_token ?? account.refreshToken,
-            expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
-          await store.setCredential(key(input.platform), JSON.stringify(account));
-        }
+        const current = await refreshed(input.platform, account, signal);
+        if (!current) return fail('PERMISSION_DENIED', 'Reconnect the publishing account.');
+        account = current;
         const size = (await stat(output.value)).size;
         if (size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
         return ok(await sendVideo(input, account, output.value, size, signal));
       } catch (error) {
         return fail('UNKNOWN_ERROR', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not acknowledge the upload. Check the account before retrying.');
+      } finally {
+        uploading = false;
+      }
+    },
+    async stats(payload: unknown): Promise<ApiResponse<PublishStats>> {
+      const parsed = z.strictObject({ platform: platformSchema, videoId: z.string().regex(/^[\w~.-]{1,200}$/u) }).safeParse(payload);
+      if (!parsed.success || lifecycle.signal.aborted) return fail('INVALID_INPUT', 'Choose a platform and the id of a published video.');
+      // A refresh may replace the saved token, so it never runs beside a request that uses the old one.
+      if (uploading || connecting.size) return fail('INVALID_INPUT', 'Wait for the active publishing operation.');
+      uploading = true;
+      try {
+        const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(60_000)]), saved = await load(parsed.data.platform);
+        const account = saved && await refreshed(parsed.data.platform, saved, signal);
+        if (!account) return fail('PERMISSION_DENIED', saved ? 'Reconnect the publishing account.' : 'Connect this account in Publishing Accounts first.');
+        return ok(await readVideoStats(parsed.data.platform, parsed.data.videoId, account, signal));
+      } catch (error) {
+        return fail('UNKNOWN_ERROR', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not return statistics for that video.');
       } finally {
         uploading = false;
       }

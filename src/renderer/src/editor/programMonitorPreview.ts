@@ -4,7 +4,7 @@ import { evaluateClipMotion } from '../../../shared/clipMotion';
 import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
-import { crossfadeForClip, dipToBlackOpacityAt, transitionAlphaForClip } from '../../../shared/timelineTransitionLogic';
+import { crossfadeForClip, dipToBlackOpacityAt, transitionAlphaForClip, transitionMoveForClip } from '../../../shared/timelineTransitionLogic';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
 import type {
   AudioTrackMix,
@@ -63,7 +63,7 @@ export type ProgramMonitorPreview = {
   readonly meterLeft: number;
   readonly meterRight: number;
   readonly primaryVisualLayer: ProgramMonitorVisualLayer | null;
-  /** Pictures showing around a panel row, top layer first. Empty while the primary picture fills the frame. */
+  /** Clips on lower video tracks at the same moment, top layer first: what an overlay or a panel row leaves in view, and heard either way. */
   readonly otherVisualLayers: readonly ProgramMonitorVisualLayer[];
 };
 
@@ -139,14 +139,24 @@ function applyTransitionToEffects(
   effects: ClipEffects,
   timeline: TimelineDocument,
   activeClipId: string,
-  playheadMs: number
+  playheadMs: number,
+  frameWidth = 1920
 ): ClipEffects {
   // The rule itself lives in shared, because the phone preview and the FFmpeg
   // graph have to produce the same picture as this does. What used to be here
   // was the only implementation there was, which is how transitions came to be
   // visible in the editor and absent from every export.
   const alpha = transitionAlphaForClip(timeline, activeClipId, playheadMs);
-  return alpha === 1 ? effects : { ...effects, opacity: effects.opacity * alpha };
+  if (effects.panel) return alpha === 1 ? effects : { ...effects, opacity: effects.opacity * alpha };
+  const move = transitionMoveForClip(timeline, activeClipId, playheadMs, frameWidth);
+  if (alpha === 1 && move.scaleMultiplier === 1) return effects;
+  return {
+    ...effects,
+    opacity: effects.opacity * alpha,
+    scale: effects.scale * move.scaleMultiplier,
+    positionX: effects.positionX + move.offsetX,
+    ...(move.blurPx === 0 ? {} : { blur: Math.hypot(effects.blur ?? 0, move.blurPx) })
+  };
 }
 
 
@@ -224,7 +234,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
         const layer: ProgramMonitorVisualLayer = {
           asset: activeAsset,
           clip: activeClip,
-          effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs),
+          effects: applyTransitionToEffects(effects, input.timeline, activeClip.id, input.playheadMs, frameWidth),
           sourceTimeMs,
           trackId: track.id
         };
@@ -233,7 +243,7 @@ export function buildProgramMonitorPreview(input: ProgramMonitorPreviewInput): P
           // Rows are drawn separately, so a crossfade inside one previews as its cut. The export dissolves it.
           dissolve = activeClip.effects.panel ? null : dissolveAt(input, track, activeClip, assetById);
         }
-        else if (primaryVisualLayer.clip.effects.panel) otherVisualLayers.push(layer);
+        else otherVisualLayers.push(layer);
         break;
       }
       case 'audio': {
