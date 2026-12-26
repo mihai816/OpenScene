@@ -15,7 +15,9 @@ import type {
 } from '../shared/timelineTypes';
 import {
   parseCreateProjectInput,
+  parseDeleteProjectEditsInput,
   parseDeleteProjectInput,
+  parseGroupProjectEditsInput,
   parseGetAssetPlaybackUrlInput,
   parseImportProjectAssetsInput,
   parseListProjectsInput,
@@ -161,6 +163,27 @@ export class TimelineIpcService {
       return ok({ deleted: await this.dependencies.projects.delete(input.projectId) });
     } catch (error: unknown) {
       return safeProjectError(error, 'UNKNOWN_ERROR', 'The project could not be deleted.');
+    }
+  }
+
+  async deleteProjectEdits(payload: unknown): Promise<ApiResponse<DeleteProjectEditsResult>> {
+    const input = parseDeleteProjectEditsInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit delete payload was not valid.');
+    try {
+      return ok(await this.dependencies.projects.deleteEdits(input.rootProjectId, input.projectIds));
+    } catch (error: unknown) {
+      return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be deleted.');
+    }
+  }
+
+  async groupProjectEdits(payload: unknown): Promise<ApiResponse<{ readonly grouped: true }>> {
+    const input = parseGroupProjectEditsInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit group payload was not valid.');
+    try {
+      await this.dependencies.projects.groupEdits(input);
+      return ok({ grouped: true });
+    } catch (error: unknown) {
+      return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be grouped.');
     }
   }
 

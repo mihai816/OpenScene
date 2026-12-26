@@ -14,7 +14,9 @@ import {
 import type {
   CreateProjectInput,
   DetachVideoAudioInput,
+  DeleteProjectEditsInput,
   DeleteProjectInput,
+  GroupProjectEditsInput,
   GetAssetPlaybackUrlInput,
   ImportRecordingResultAssetInput,
   ImportProjectAssetsInput,
@@ -55,6 +57,35 @@ export function parseOpenProjectInput(value: unknown): OpenProjectInput | null {
 
 export function parseDeleteProjectInput(value: unknown): DeleteProjectInput | null {
   return parseOpenProjectInput(value);
+}
+
+const MAX_EDITS_PER_REQUEST = 1000;
+
+function parseEditIds(value: unknown, rootProjectId: string): readonly string[] | null {
+  if (!isUnknownArray(value) || value.length > MAX_EDITS_PER_REQUEST) return null;
+  const ids = value.map(id => getOpaqueId({ id }, 'id'));
+  // The first edit is the project itself; it holds the shared chats and is never part of a batch.
+  if (ids.some(id => id === null || id === rootProjectId) || new Set(ids).size !== ids.length) return null;
+  return ids as readonly string[];
+}
+
+export function parseDeleteProjectEditsInput(value: unknown): DeleteProjectEditsInput | null {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['rootProjectId', 'projectIds'])) return null;
+  const rootProjectId = getOpaqueId(value, 'rootProjectId');
+  if (rootProjectId === null) return null;
+  const projectIds = parseEditIds(value.projectIds, rootProjectId);
+  return projectIds === null || projectIds.length === 0 ? null : { rootProjectId, projectIds };
+}
+
+export function parseGroupProjectEditsInput(value: unknown): GroupProjectEditsInput | null {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['rootProjectId', 'name', 'projectIds', 'previousName'])) return null;
+  const rootProjectId = getOpaqueId(value, 'rootProjectId');
+  const name = getTrimmedString(value, 'name', TIMELINE_VALIDATION_LIMITS.nameLength);
+  const previousName = value.previousName === undefined ? undefined : getTrimmedString(value, 'previousName', TIMELINE_VALIDATION_LIMITS.nameLength);
+  if (rootProjectId === null || name === null || previousName === null) return null;
+  const projectIds = parseEditIds(value.projectIds, rootProjectId);
+  if (projectIds === null || (projectIds.length === 0 && previousName === undefined)) return null;
+  return { rootProjectId, name, projectIds, ...(previousName === undefined ? {} : { previousName }) };
 }
 
 export function parseImportProjectAssetsInput(value: unknown): ImportProjectAssetsInput | null {

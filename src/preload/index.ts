@@ -59,7 +59,10 @@ import type { CustomTitleFont, TitleFontData, TitleFontRequest } from '../shared
 import type {
   CreateProjectInput,
   CreateProjectResult,
+  DeleteProjectEditsInput,
+  DeleteProjectEditsResult,
   DeleteProjectInput,
+  GroupProjectEditsInput,
   DetachVideoAudioInput,
   DetachVideoAudioResult,
   GetAssetPlaybackUrlInput,
@@ -150,6 +153,9 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   openProject(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
   openProjectFolder(input?: { readonly projectType: import('../shared/projectTypes').ProjectType }): Promise<ApiResponse<OpenProjectFolderResult>>;
   deleteProject(input: DeleteProjectInput): Promise<ApiResponse<{ readonly deleted: boolean }>>;
+  /** Delete edits of one project; edits based on them move to the nearest remaining edit. */
+  deleteProjectEdits(input: DeleteProjectEditsInput): Promise<ApiResponse<DeleteProjectEditsResult>>;
+  groupProjectEdits(input: GroupProjectEditsInput): Promise<ApiResponse<{ readonly grouped: true }>>;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   importRecordingResultAsset(input: ImportRecordingResultAssetInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
@@ -339,6 +345,8 @@ const videoTool: VideoToolApi = {
   openProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpen, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   openProjectFolder: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsOpenFolder, input) as Promise<ApiResponse<OpenProjectFolderResult>>,
   deleteProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDelete, input) as Promise<ApiResponse<{ readonly deleted: boolean }>>,
+  deleteProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDeleteEdits, input) as Promise<ApiResponse<DeleteProjectEditsResult>>,
+  groupProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsGroupEdits, input) as Promise<ApiResponse<{ readonly grouped: true }>>,
   renameProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsRename, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   importProjectAssets: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
