@@ -320,9 +320,9 @@ export class OpenVideoMcpServer {
 
   @McpTool({
     description:
-      'Watch a project video asset: samples a small set of frames across the video (or a focused startMs–endMs section) ' +
-      'so the model can see what is on screen. Read-only. The frames are attached to the conversation as images with ' +
-      'timestamps. Set perSecond with startMs/endMs for one frame per second in a window of up to 20 seconds; a longer window gets evenly spaced frames instead. ' +
+      'Watch a project video asset so the model can see what is on screen. Read-only. The frames are attached to the conversation as images with timestamps. ' +
+      'To find something, first send only projectId and assetId: the frames then cover the whole video. ' +
+      'After you have seen it in a frame, send perSecond=true with startMs/endMs no more than 20 seconds apart around that frame to get exact times. A longer window gets evenly spaced frames instead. ' +
       'Read visible text from the images when relevant. Use a vision-capable model.',
     input: z.object({
       projectId: z.string().min(1),
@@ -401,6 +401,8 @@ export class OpenVideoMcpServer {
         return { success: false as const, error: 'FFmpeg produced no frames for the requested range.' };
       }
 
+      const [seenFrom, seenTo] = [range?.startMs ?? startMs, range?.endMs ?? requestedEndMs];
+      const unseen = [[0, seenFrom], [seenTo, durationMs]].filter(([from, to]) => to! - from! >= 1000);
       return {
         success: true as const,
         projectId: params.projectId,
@@ -414,6 +416,8 @@ export class OpenVideoMcpServer {
           `${frames.map((frame) => formatFrameTimestamp(frame.timeMs)).join(', ')}. ` +
           'The frames are attached to the conversation as images in chronological order.' +
           (range === null ? '' : ` Inspected ${range.startMs}–${range.endMs} ms of ${durationMs} ms.`) +
+          (unseen.length === 0 ? '' : ` NOT inspected: ${unseen.map(([from, to]) => `${from}–${to} ms`).join(' and ')}. ` +
+            'If these frames do not clearly show what the user asked about, watch the rest before editing. Do not guess.') +
           (spread ? ` That window is too long for one frame per second, so these are spread evenly over ${startMs}–${requestedEndMs} ms, about ${((requestedEndMs - startMs) / frames.length / 1000).toFixed(1)} seconds apart. ` +
             'Anything between them was not seen. For exact times, call again with perSecond and a window of up to 20 seconds around the relevant frame.' : ''),
         frames: frames.map((frame) => ({

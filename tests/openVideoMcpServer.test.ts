@@ -442,7 +442,10 @@ describe('OpenScene TypeMCP Server and Tool declarations', () => {
       if (!whole.success) throw new Error(whole.error);
       expect(whole.frames.at(-1)!.timeMs).toBeGreaterThan(54_000);
       expect(whole.summary).toContain('spread evenly over 0–64000 ms');
+      expect(whole.summary).not.toContain('NOT inspected');
     }
+    const part = await server.watchProjectVideo({ projectId: project.id, assetId: asset.id, startMs: 10_000, endMs: 30_000, perSecond: true });
+    expect(part).toMatchObject({ success: true, summary: expect.stringContaining('NOT inspected: 0–10000 ms and 30000–64000 ms.') });
   });
 
   it('saves an approved canvas connection and notifies the open editor', async () => {
