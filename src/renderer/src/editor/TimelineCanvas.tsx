@@ -593,6 +593,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
     <section
       id={id}
       className="timeline-panel editor-timeline-region"
+      data-guide="timeline"
       data-testid="timeline-canvas"
       data-dirty={editor.hasUnsavedTimeline ? 'true' : 'false'}
       data-saving={editor.isSavingTimeline ? 'true' : 'false'}

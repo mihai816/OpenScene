@@ -308,7 +308,7 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
         {project.assets.length === 0 && <p>Import a video or audio file to start.</p>}
       </div>}
     </aside>
-    <div className="canvas-stage">
+    <div className="canvas-stage" data-guide="canvas">
     <div className="video-canvas__toolbar">
       <strong>{t(viewingWorkflow ? 'Workflow' : 'Current timeline')}</strong>
       {workflowAvailable && <div role="group" aria-label={t('Canvas view')}>

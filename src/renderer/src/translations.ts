@@ -1,3 +1,5 @@
+import { editorGuideTranslations } from './guide/editorGuideTranslations';
+
 /** UI messages keyed by their source copy. Use placeholders for runtime values. */
 export const translations: Readonly<Record<string, { readonly ko: string; readonly en: string }>> = {
   "Fade in / out":{"ko": "페이드인 / 페이드아웃", "en": "Fade in / out"},
@@ -1226,5 +1228,6 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Saving…": { ko: "저장 중…", en: "Saving…" },
   "Save changes (Cmd/Ctrl+S)": { ko: "변경 사항 저장 (Cmd/Ctrl+S)", en: "Save changes (Cmd/Ctrl+S)" },
   "All changes are saved": { ko: "모든 변경 사항이 저장됨", en: "All changes are saved" },
-  "Dismiss message": { ko: "메시지 닫기", en: "Dismiss message" }
+  "Dismiss message": { ko: "메시지 닫기", en: "Dismiss message" },
+  ...editorGuideTranslations
 };

@@ -55,6 +55,7 @@
     "src/renderer/src/projectTabs.ts",
     "src/renderer/src/appWorkspaces.ts",
     "src/renderer/src/firstRunOnboardingPreference.ts",
+    "src/renderer/src/guide/*.ts",
     "src/renderer/src/modelVisibilityPreferences.ts",
     "src/renderer/src/reasoningEffortPreferences.ts",
     "src/renderer/src/theme.ts",

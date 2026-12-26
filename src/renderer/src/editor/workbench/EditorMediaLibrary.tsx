@@ -99,6 +99,7 @@ export function EditorMediaLibrary({
         <button
           type="button"
           className="button asset-bin__toolbar-button"
+          data-guide="import"
           disabled={(!hasProject && !allowImportWithoutProject) || busy}
           onClick={onImport}
         >
