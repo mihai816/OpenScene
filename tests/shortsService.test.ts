@@ -89,14 +89,18 @@ describe('local multi-shorts service', () => {
     }] }));
     const s = await setup({ transcript: false, provider: choose });
     const before = await s.projects.open(s.project.id);
-    s.transcription.get.mockReturnValue({ ...s.transcription.get(), draft: { cues: raw } });
+    const completed = { ...s.transcription.get(), draft: { cues: raw } };
+    let transcriptionSettled = false;
+    s.transcription.get.mockImplementation(() => transcriptionSettled
+      ? completed : { ...completed, status: 'transcribing', progressPercent: 60, draft: { cues: [] } });
+    s.transcription.isSettled.mockImplementation(() => { transcriptionSettled = true; return true; });
     const service = new ShortsService({ ...s.dependencies,
       measureSource: async () => ({ durationMs: 25000, width: 1280, height: 720 }) });
     const job = await settled(service, value(await service.start({ ...s.request, requestedCount: 1, maxDurationMs: 17000 })).id);
     const expected = [...rawF4Cues.slice(0, 3), { ...rawF4Cues[3]!, endMs: 25000 }];
     expect(choose).toHaveBeenCalledOnce();
     expect(choose.mock.calls[0]?.[0]).toMatchObject({ transcript: expected, sourceDurationMs: 25000 });
-    expect(job).toMatchObject({ stage: 'review', captions: expected, items: [],
+    expect(job).toMatchObject({ stage: 'review', transcription: { status: 'completed', progressPercent: 100 }, captions: expected, items: [],
       selection: { candidates: [{ startMs: 4960, endMs: 19960, evidenceIds: ['setup', 'answer'] }] } });
     expect(raw[3]?.endMs).toBe(27960);
     expect(raw[4]?.id).toBe('outside');
