@@ -48,6 +48,22 @@ describe('caption words', () => {
     expect(new Set(titles.map(title => title.id)).size).toBe(titles.length);
   });
 
+  it('regroups captions that were already split, in both directions', () => {
+    const split = (timeline: TimelineDocument, maxWords: number) => restyleCaptions(timeline, { maxWords });
+    const texts = (timeline: TimelineDocument) => timeline.titles!.map(title => title.text);
+    const threes = split(doc([caption()]), 3);
+    expect(texts(split(split(threes, 1), 3))).toEqual(texts(threes));
+    const twos = split(threes, 2);
+    expect(texts(twos)).toEqual(['Stop right', 'there, you', 'need this.']);
+    expect(split(twos, 2)).toEqual(twos);
+    expect(twos.titles!.flatMap(title => title.words!.map(word => title.timelineStartMs + word.startMs))).toEqual(words.map(word => 1000 + word.startMs));
+    // Two different lines stay two captions, as does a piece somebody restyled.
+    const later = caption({ id: 'transcript-caption-a-2', timelineStartMs: 4000, timelineEndMs: 7000 });
+    expect(texts(split(split(doc([caption(), later]), 1), 12))).toHaveLength(2 * texts(split(doc([caption()]), 12)).length);
+    const touched = { ...twos, titles: twos.titles!.map((title, index) => index === 1 ? { ...title, color: '#ff0000' } : title) };
+    expect(texts(split(touched, 12))).toEqual(texts(twos).flatMap(text => text === 'there, you' ? ['there, you'] : [text]));
+  });
+
   it('restyles through the agent operation without touching manual titles', () => {
     const manual: TimelineTitle = { id: 'intro', text: 'My show', timelineStartMs: 0, timelineEndMs: 900, sizePx: 80, color: '#ffffff', positionX: 0, positionY: 0 };
     const result = applyEditorOperations(doc([manual, caption()]), [{ action: 'captions.restyle', maxWords: 2, uppercase: true, highlightColor: '#00ff00' }]);

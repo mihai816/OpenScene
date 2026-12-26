@@ -6,6 +6,8 @@ export const CAPTION_ANIMATION_MS = 180;
 const MAX_WORDS = 200;
 /** How long a caption may linger after its last word before the next one is due. */
 const LINGER_MS = 400;
+/** A longer silence than this inside one line is a pause worth keeping between captions. */
+const REJOIN_GAP_MS = 1_500;
 
 const compact = (text: string): string => text.replace(/\s+/gu, '');
 
@@ -140,6 +142,32 @@ function groupWords(words: readonly CaptionWord[], maxWords: number): readonly (
   return groups;
 }
 
+/** The spoken line a caption was split from. Cuts and earlier splits only add to the end of its id. */
+function spokenLineId(id: string): string {
+  return id.replace(/(?:-w\d+(?:-\d+)?|-range-\d+-\d+)+$/u, '');
+}
+
+/**
+ * Put the pieces of one spoken line back together, so it can be split afresh.
+ *
+ * Without this, captions could only ever get shorter. Pieces somebody has since
+ * restyled or moved apart are left as they are.
+ */
+function rejoinCaptions(titles: readonly TimelineTitle[], selected: (title: TimelineTitle) => boolean): readonly TimelineTitle[] {
+  const look = ({ sizePx, color, positionX, positionY, style }: TimelineTitle): string => JSON.stringify([sizePx, color, positionX, positionY, style]);
+  const joined: TimelineTitle[] = [];
+  for (const title of titles) {
+    const last = joined.at(-1);
+    const gap = last === undefined ? -1 : title.timelineStartMs - last.timelineEndMs;
+    if (last === undefined || !selected(last) || !selected(title) || last.words === undefined || title.words === undefined || last.id === title.id
+      || spokenLineId(last.id) !== spokenLineId(title.id) || gap < 0 || gap > REJOIN_GAP_MS || look(last) !== look(title)) { joined.push(title); continue; }
+    const shift = title.timelineStartMs - last.timelineStartMs;
+    joined[joined.length - 1] = { ...last, text: `${last.text} ${title.text}`, timelineEndMs: title.timelineEndMs,
+      words: [...last.words, ...title.words.map((word) => ({ ...word, startMs: word.startMs + shift, endMs: word.endMs + shift }))] };
+  }
+  return joined;
+}
+
 /** Restyle speech captions together, optionally breaking them into short, word-timed groups. */
 export function restyleCaptions(timeline: TimelineDocument, input: RestyleCaptionsInput): TimelineDocument {
   if (input.preset !== undefined && !CAPTION_STYLE_PRESETS.some((preset) => preset.id === input.preset)) throw new Error('Choose an existing caption preset.');
@@ -154,7 +182,7 @@ export function restyleCaptions(timeline: TimelineDocument, input: RestyleCaptio
   const selected = (title: TimelineTitle): boolean => chosen === null ? isSubtitleCaptionId(title.id) : chosen.has(title.id);
   if (!titles.some(selected)) throw new Error('There are no speech captions to restyle. Add captions first.');
   const taken = new Set(titles.filter((title) => !selected(title)).map((title) => title.id));
-  const next = titles.flatMap((original) => {
+  const next = (input.maxWords === undefined ? titles : rejoinCaptions(titles, selected)).flatMap((original) => {
     if (!selected(original)) return [original];
     let title = input.preset === undefined ? original : applyCaptionPreset(original, input.preset);
     const { highlightColor, ...rest } = resolvedTitleStyle(title);
@@ -175,8 +203,8 @@ export function restyleCaptions(timeline: TimelineDocument, input: RestyleCaptio
       const from = index === 0 ? 0 : group[0]!.startMs;
       const due = groups[index + 1]?.[0]!.startMs ?? title.timelineEndMs - title.timelineStartMs;
       const until = Math.max(from + 1, Math.min(due, Math.max(group.at(-1)!.endMs + LINGER_MS, from + 1)));
-      let id = groups.length === 1 ? title.id : `${title.id.slice(0, 118)}-w${index + 1}`;
-      for (let suffix = 2; taken.has(id); suffix += 1) id = `${title.id.slice(0, 112)}-w${index + 1}-${suffix}`;
+      let id = groups.length === 1 ? title.id : `${spokenLineId(title.id).slice(0, 118)}-w${index + 1}`;
+      for (let suffix = 2; taken.has(id); suffix += 1) id = `${spokenLineId(title.id).slice(0, 112)}-w${index + 1}-${suffix}`;
       taken.add(id);
       return { ...title, id, text: group.map((word) => word.text).join(' '),
         timelineStartMs: title.timelineStartMs + from, timelineEndMs: title.timelineStartMs + until,
