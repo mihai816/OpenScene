@@ -2,7 +2,7 @@ import { RESTYLE_CAPTION_FIELDS, restyleCaptions, type RestyleCaptionsInput } fr
 import { insertTimelineGap } from './timelineInsertGap';
 import { parseTimelineDocument } from './timelineDocumentValidators';
 import { addTrack, removeTrack, renameTrack } from './timelineLogic';
-import { deleteClip, moveClip, placeClip, splitClip, trimClipLeft, trimClipRight, updateClipEffects } from './timelineClipLogic';
+import { deleteClip, moveClip, placeClip, reorderClips, splitClip, trimClipLeft, trimClipRight, updateClipEffects } from './timelineClipLogic';
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
@@ -30,7 +30,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
   'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode'],
-  'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
+  'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
@@ -172,6 +172,16 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           }
           case 'canvas.refreshSources': { const { canvas: _canvas, ...sourceTimeline } = next; changed = { ...next, canvas: { ...graph, sourceTimeline } }; break; }
           case 'clip.delete': { const { clip } = findClip(); changed = deleteClip(next, clip.id); break; }
+          case 'clip.reorder': {
+            const clipIds = op.clipIds;
+            if (!Array.isArray(clipIds) || !clipIds.length) throw new OperationInputError('List the clip ids in their new order.', { code: 'invalid_field', field: 'clipIds', expected: 'list of clip ids' });
+            const track = next.tracks.find(track => track.clips.some(clip => clip.id === clipIds[0]));
+            if (!track) throw new Error('Choose existing timeline clips.');
+            const present = track.clips.map(clip => clip.id), missing = present.filter(clipId => !clipIds.includes(clipId));
+            if (missing.length) throw new Error(`List every clip on the track once. Missing: ${missing.join(', ')}. Delete a clip first to leave it out.`);
+            if (clipIds.length !== present.length || new Set(clipIds).size !== present.length) throw new Error(`List each clip of one track exactly once. This track has: ${present.join(', ')}.`);
+            changed = reorderClips(next, track.id, clipIds as string[]); break;
+          }
           case 'clip.move': changed = moveClip(next, { clipId: id(op.clipId, 'clipId'), targetTrackId: id(op.trackId, 'trackId'), timelineStartMs: number(op.startMs, undefined, 'startMs') }); break;
           case 'clip.split': changed = splitClip(next, { clipId: id(op.clipId), rightClipId: id(op.id), atMs: number(op.atMs) }); break;
           case 'clip.trim': {
@@ -306,6 +316,7 @@ export function editingCapabilities() {
     conventions: { ids: 'Opaque identifiers from the project; new IDs must be unique. Omit layout ids, or use an empty list, to arrange all nodes.',
       inputs: 'Zero-based port numbers. Template sourceIds preserves selection order. Apply a final block to update the timeline.',
       trim: 'clip.trim atMs is an absolute timeline edge. Canvas trim startMs/endMs is relative to its input; endMs=0 means input end.',
+      order: 'clip.reorder clipIds lists every clip of one track in its new order and places them back to back from where the track starts, closing gaps. Use it instead of several clip.move operations. Other tracks, titles and captions keep their times.',
       framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, follow it with clip.effects positionX/positionY in output pixels, up to ±(source size × scale − output size) / 2. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',

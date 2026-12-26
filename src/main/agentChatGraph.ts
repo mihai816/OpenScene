@@ -26,7 +26,7 @@ import { projectEditInput } from '../shared/projectEditBatch';
 import type { OpenVideoMcpServer } from './openVideoMcpServer';
 import { discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
 import { agentAssistantPhase, isInternalVisualEvidence, VISUAL_EVIDENCE_METADATA_KEY } from './agentChatMessageMetadata';
-import { isAgentProposalTool } from './agentChatTools';
+import { AGENT_CHAT_READ_ONLY_TOOL_NAMES, isAgentProposalTool } from './agentChatTools';
 
 import { AGENT_REPLY_CHOICES_POLICY } from '../shared/agentChatChoices';
 
@@ -112,6 +112,19 @@ function getEditProjectContext(rawContext: string | undefined): EditAgentProject
  */
 const FOCUS_ATTEMPT_LIMIT = 3;
 const FOCUS_ATTEMPT_KEY = 'openSceneFocusAttempt';
+
+/**
+ * A small model can stop with nothing said, or describe an edit it was told to
+ * make and never make it. Both are worth asking about once. A question, on
+ * either side, is a real answer and is left alone.
+ */
+function stoppedWithoutEditing(messages: readonly BaseMessage[], reply: string): boolean {
+  if (!reply.trim()) return true;
+  const requestIndex = messages.map(message => isHumanMessage(message) && !isInternalVisualEvidence(message)).lastIndexOf(true);
+  const asked = (text: string): boolean => /[?？]/u.test(text);
+  return requestIndex >= 0 && !asked(messages[requestIndex]!.text) && !asked(reply) &&
+    !messages.slice(requestIndex + 1).some(message => isToolMessage(message) && !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(message.name ?? ''));
+}
 
 function buildAgentSystemPrompt(
   contextAssets: readonly EditAgentContextAsset[],
@@ -392,9 +405,8 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
         return { messages: [new AIMessage(content)], toolFailure: null, consecutiveCommentary: 0 };
       }
       if ((response.tool_calls?.length ?? 0) > 16) throw new Error('At most 16 tool calls per model step.');
-      // A small model can stop with nothing said and nothing done. Ask once more.
-      if (configurable.editFocus !== undefined && configurable.editFocus !== 'everything' && state.consecutiveCommentary === 0
-        && !response.tool_calls?.length && !response.text.trim()) return { consecutiveCommentary: 1 };
+      if (configurable.editFocus !== undefined && configurable.editFocus !== 'everything' && configurable.interactionMode !== 'proposal-only'
+        && state.consecutiveCommentary === 0 && !response.tool_calls?.length && stoppedWithoutEditing(state.messages, response.text)) return { consecutiveCommentary: 1 };
       const consecutiveCommentary = !response.tool_calls?.length && agentAssistantPhase(response) === 'commentary'
         ? state.consecutiveCommentary + 1 : 0;
       if (consecutiveCommentary >= 3) throw new Error(korean

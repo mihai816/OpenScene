@@ -40,10 +40,10 @@ const names = (entries: readonly { readonly id: string }[]): string => entries.m
 
 const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   cuts: {
-    operations: ['timeline.insertGap', 'clip.add', 'clip.move', 'clip.duplicate', 'clip.delete', 'clip.split', 'clip.trim', 'track.add', 'track.remove', 'track.rename', 'track.reorder'],
-    tools: ['transcribeProjectVideoRange'], ranges: true, imports: true,
-    guidance: 'Clips on one track cannot overlap, even between two operations of a batch. To change the order, first move a clip to free space after the end of the edit, then move the others into place from time 0 without gaps. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
-    example: [{ action: 'clip.split', clipId: 'existing-clip-id', id: 'new-clip-id', atMs: 4000 }, { action: 'clip.delete', clipId: 'new-clip-id' }]
+    operations: ['timeline.insertGap', 'clip.add', 'clip.reorder', 'clip.move', 'clip.duplicate', 'clip.delete', 'clip.split', 'clip.trim', 'track.add', 'track.remove', 'track.rename', 'track.reorder'],
+    tools: ['transcribeProjectVideoRange', 'removeProjectPauses', 'findProjectBeats'], ranges: true, imports: true,
+    guidance: 'To change the order, use one clip.reorder. clipIds is the new order, first to last, naming every clip that stays on that track. It places them back to back, so do not also move them, and never delete and add a clip again to move it: that loses its effects. For clips a, b, c: "put the last clip first" is [c, a, b]; "reverse" is [c, b, a]; "remove b and put the last first" is clip.delete b, then [c, a]. Check that clipIds differs from the current order. Clips on one track cannot overlap, even between two operations of a batch. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
+    example: [{ action: 'clip.delete', clipId: 'unwanted-clip-id' }, { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id'] }]
   },
   speed: {
     operations: ['clip.effects', 'clip.move'], effects: ['speed'],
@@ -63,16 +63,16 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }]
   },
   sound: {
-    operations: ['clip.effects', 'track.mix', 'track.add', 'clip.add', 'clip.move', 'clip.trim', 'clip.split', 'clip.delete', ...KEYFRAMES],
-    effects: ['volume', 'fadeInMs', 'fadeOutMs', 'easing'],
+    operations: ['clip.effects', 'track.mix', 'audio.loudness', 'track.add', 'clip.add', 'clip.move', 'clip.trim', 'clip.split', 'clip.delete', ...KEYFRAMES],
+    effects: ['volume', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing'],
     tools: ['transcribeProjectVideoRange', 'getSpeechGenerationOptions', 'generateProjectSpeech', 'saveGeneratedProjectSpeech'], imports: true,
-    guidance: 'On video clips change only volume (1 is normal, 0 is silent). On audio clips you may also add, move, trim, split, delete and fade. track.mix accepts gainDb, pan and muted for an audio track. Animate volume with keyframes to lower music under speech. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
+    guidance: 'On video clips change only volume (1 is normal, 0 is silent) and denoise (start near 0.4). On audio clips you may also add, move, trim, split, delete and fade. track.mix takes mix={gainDb,pan,muted,duckDb} for an audio track. To lower music under speech, set duckDb 10 to 14 on the music track. audio.loudness lufs -14 suits social video; null turns it off. Ducking, denoise and loudness are heard only in the exported video. Narration costs money at the provider: use generateProjectSpeech only when the user asks for it.',
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.3 } }]
   },
   titles: {
-    operations: ['title.add', 'title.update', 'title.remove', 'title.preset', 'title.applyCaptions'],
-    tools: ['transcribeProjectVideoRange', 'exportSpeechSubtitles'],
-    guidance: `changes accepts text, timelineStartMs, timelineEndMs, sizePx, color, positionX, positionY and style. title.preset is one of ${names(CAPTION_STYLE_PRESETS)}. title.applyCaptions copies one title's look to the automatic captions.`,
+    operations: ['title.add', 'title.update', 'title.remove', 'title.preset', 'title.applyCaptions', 'captions.restyle'],
+    tools: ['transcribeProjectVideoRange', 'exportSpeechSubtitles', 'captionProjectEdit'],
+    guidance: `changes accepts text, timelineStartMs, timelineEndMs, sizePx, color, positionX, positionY and style. title.preset is one of ${names(CAPTION_STYLE_PRESETS)}. title.applyCaptions copies one title's look to the automatic captions. To add speech captions, call captionProjectEdit; to change existing ones together, use captions.restyle.`,
     example: [{ action: 'title.add', id: 'new-title-id', atMs: 0, text: 'Opening title' }]
   },
   colour: {
@@ -126,9 +126,9 @@ export function agentFocusRefusal(focus: AgentEditFocus, toolName: string, args:
   return null;
 }
 
-/** Everything about a video clip except how loud it is. */
+/** Everything about a video clip except its sound. */
 function pictureOf(clip: PersistedTimelineClip): unknown {
-  const { volume: _volume, ...effects } = clip.effects;
+  const { volume: _volume, denoise: _denoise, ...effects } = clip.effects;
   return { ...clip, effects, keyframes: clip.keyframes.filter(keyframe => keyframe.property !== 'volume') };
 }
 
@@ -140,7 +140,7 @@ export function agentFocusResultViolation(before: TimelineDocument, after: Timel
   }
   if (focus === 'sound') {
     const picture = (timeline: TimelineDocument) => JSON.stringify(timeline.tracks.filter(track => track.kind === 'video').map(track => ({ ...track, clips: track.clips.map(pictureOf) })));
-    return picture(before) === picture(after) ? null : 'The "Sound" focus changes only the volume of video clips; their placement, length and fades stay as they are. Nothing was changed.';
+    return picture(before) === picture(after) ? null : 'The "Sound" focus changes only the volume and noise of video clips; their placement, length and fades stay as they are. Nothing was changed.';
   }
   return null;
 }

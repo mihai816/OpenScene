@@ -112,11 +112,34 @@ it('lets a focused edit be corrected after the editor rejects it, and leaves unf
   }
 });
 
-it('asks once more when a focused model answers with nothing', async () => {
+it('asks once more when a focused model answers with nothing or only describes the edit', async () => {
   const empty = () => new AIMessage('');
   const recovered = chat([empty(), edit('1', { action: 'clip.fit', mode: 'cover' })]);
   expect((await recovered.send('framing')).pendingApproval?.toolCallId).toBe('1');
+  const described = chat([new AIMessage('I will fill the frame with every clip.'), edit('2', { action: 'clip.fit', mode: 'cover' }), new AIMessage('Filled.')]);
+  expect((await described.send('framing')).pendingApproval?.toolCallId).toBe('2');
+  // Its report after the edit is not mistaken for another description.
+  await described.session.respondToApproval({ conversationId: 'c', toolCallId: '2', decision: 'approve' });
+  expect(described.prompts).toHaveLength(3);
+  const asking = chat([new AIMessage('Fill or fit?'), new AIMessage('unused')]);
+  expect((await asking.send('framing')).messages.at(-1)?.text).toBe('Fill or fit?');
   const silent = chat([empty(), empty(), new AIMessage('unused')]);
   expect(await silent.send('framing')).toMatchObject({ status: 'idle' });
   expect(silent.prompts).toHaveLength(2);
+});
+
+it('does not offer a proposal that leaves the focus, and applies an accepted one under that focus', async () => {
+  const createProjectEdit = vi.fn(async (..._args: unknown[]) => ({ success: true, name: 'Edit 2' }));
+  const draftFor = (operation: object) => new AIMessage('```openscene-edit-draft\n' + JSON.stringify({ projectId: 'current', operations: [operation] }) + '\n```');
+  const replies = [draftFor({ action: 'clip.delete', clipId: 'a' }), draftFor({ action: 'clip.fit', mode: 'cover' })];
+  const session = new AgentChatSessionManager(buildAgentChatGraph({
+    tools: [], mutatingToolNames: new Set(), createModel: () => ({ invoke: async () => replies.shift()! })
+  }), { getProjectEditDraftRevision: async () => 'r1', validateProjectEditDraft: async () => true, createProjectEdit } as never);
+  const input = { conversationId: 'p', modelId: 'qwen2.5-coder', editFocus: 'framing' as const, activeProject: { projectId: 'current', name: 'Current', assetCount: 1, trackCount: 1 } };
+  const propose = () => session.sendMessage({ ...input, text: 'Fill the frame', interactionMode: 'proposal-only' });
+  expect((await propose()).editDraft).toBeUndefined();
+  const { editDraft } = await propose();
+  // Widening the focus afterwards does not widen what was proposed.
+  await session.sendMessage({ ...input, text: 'Apply', editFocus: 'everything', hasUnsavedTimeline: false, applyEditDraftId: editDraft!.id });
+  expect(createProjectEdit.mock.calls[0]!.at(-1)).toBe('framing');
 });
