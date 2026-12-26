@@ -14,9 +14,9 @@ import { applyCanvasBlock } from './videoCanvasBlocks';
 import { createCanvasTemplate, CANVAS_TEMPLATES, type CanvasTemplateId } from './canvasTemplates';
 import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelineTransitionLogic';
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
-import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
+import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type PersistedTimelineClip, type TimelineDocument, type TransitionType } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
-import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
+import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, SHAKE_RANGES, shakeClip, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, TITLE_FONT_FAMILIES } from './titleTypography';
 import { CANVAS_LAYOUT_MODES, layoutCanvas, type CanvasLayoutMode } from './canvasLayout';
@@ -29,7 +29,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'canvas.apply': ['id'], 'canvas.refreshSources': [],
   'canvas.layout': ['mode', 'ids'],
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
-  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'],
+  'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
@@ -269,6 +269,16 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             changed = replaceClip(next, punchIn(clip, assets.find(asset => asset.id === clip.assetId), outputFrameFor({ timeline: next, assets }),
               { atMs, endMs: number(op.endMs, clipTimelineEndMs(clip), 'endMs'), zoom, rampMs: number(op.rampMs, 0, 'rampMs'), point: picturePoint(op) })); break;
           }
+          case 'clip.shake': {
+            const { clip, track } = findClip();
+            if (track.kind !== 'video') throw new Error('Choose a video clip to shake.');
+            const durationMs = number(op.durationMs, 400, 'durationMs'), strength = number(op.strength, 0.5, 'strength');
+            for (const [field, value] of [['durationMs', durationMs], ['strength', strength]] as const) {
+              const { min, max } = SHAKE_RANGES[field];
+              if (value < min || value > max) return badField(`${field} runs from ${min} to ${max}.`, field, `number from ${min} to ${max}`);
+            }
+            changed = replaceClip(next, shakeClip(clip, outputFrameFor({ timeline: next, assets }), { atMs: number(op.atMs, undefined, 'atMs'), durationMs, strength })); break;
+          }
           case 'clip.look': changed = updateClipEffects(next, { clipId: id(op.clipId), effects: visualEffectValues(op.preset as VisualEffectPresetId, number(op.amount, 1)) }); break;
           case 'clip.duplicate': {
             const { clip, track } = findClip(), destination = next.tracks.find(candidate => candidate.id === (op.trackId ?? track.id));
@@ -324,7 +334,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (action === 'transition.remove') changed = removeTransitionAtCut(next, cut);
             else {
               if (!(TRANSITION_TYPES as readonly unknown[]).includes(op.type)) throw new Error('Choose a supported transition.');
-              changed = setTransitionAtCut(next, cut, { type: op.type as 'fade' | 'crossfade' | 'dipToBlack', durationMs: number(op.durationMs, 400) });
+              changed = setTransitionAtCut(next, cut, { type: op.type as TransitionType, durationMs: number(op.durationMs, 400) });
             } break;
           }
         }
@@ -351,14 +361,14 @@ export function editingCapabilities() {
       inputs: 'Zero-based port numbers. Template sourceIds preserves selection order. Apply a final block to update the timeline.',
       trim: 'clip.trim atMs is an absolute timeline edge. Canvas trim startMs/endMs is relative to its input; endMs=0 means input end.',
       order: 'clip.reorder clipIds lists every clip of one track in its new order and places them back to back from where the track starts, closing gaps. Use it instead of several clip.move operations. Other tracks, titles and captions keep their times.',
-      framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, give pointX and pointY: where the subject is in the source picture, 0 at its left/top edge and 1 at its right/bottom, as seen with watchProjectVideo. The crop centres there without showing a black edge. For a subject that moves, give clipId and path=[{atMs,pointX,pointY}] with rising timeline times; both replace earlier scale and position keyframes. clip.punch jumps closer to a point from atMs until endMs (default the end of the clip): zoom 1.1-1.2 to vary a talking shot, up to 1.5 for emphasis; rampMs 0 cuts in hard, 150-400 pushes in. Without a point it zooms on what is already centred. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
+      framing: 'Clips are drawn at source pixel size × scale, centred in the output frame. output.set fixes that frame: shape portrait (1080x1920), landscape (1920x1080), square (1080x1080), or an even width and height; shape source follows the leading clip again. clip.fit then sets scale and recentres: contain shows the whole picture with black bars, cover fills the frame and crops the overflow equally from both sides. Omit clipId to fit every video clip, including overlays. For sources of different sizes, use output.set first, add clips, then clip.fit in the same batch. To choose what a cover crop keeps, give pointX and pointY: where the subject is in the source picture, 0 at its left/top edge and 1 at its right/bottom, as seen with watchProjectVideo. The crop centres there without showing a black edge. For a subject that moves, give clipId and path=[{atMs,pointX,pointY}] with rising timeline times; both replace earlier scale and position keyframes. clip.punch jumps closer to a point from atMs until endMs (default the end of the clip): zoom 1.1-1.2 to vary a talking shot, up to 1.5 for emphasis; rampMs 0 cuts in hard, 150-400 pushes in. Without a point it zooms on what is already centred. clip.shake jolts the picture from atMs and dies away over durationMs (100-2000, default 400), strength 0.1-1; use it on an impact or a beat drop, not throughout. Fits do not follow later output changes, and canvas.apply restores source framing, so fit again after either.',
       sourceRanges: 'Canvas processing keeps original source ranges. Reapply safely; canvas.refreshSources deliberately takes current timeline edits as fresh input.',
       keyframes: 'keyframe={property,timelineTimeMs,value,interpolation}; interpolation is linear, hold, easeIn, easeOut or easeInOut and shapes the segment starting at that keyframe. Before the first and after the last keyframe the value holds. Keyframes render in the exported video. update/remove identify the old property and atMs.',
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
-      transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black.',
+      transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off. Ducking, denoise and loudness are heard in the exported video, not in the editor preview.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },

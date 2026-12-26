@@ -1,5 +1,6 @@
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
+import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
@@ -236,7 +237,8 @@ function videoFilter(
   reach: CrossfadeReach,
   fades: readonly string[] = [],
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 },
-  frameAtMs?: number
+  frameAtMs?: number,
+  blurs: TransitionMoveExprs['blurs'] = []
 ): string {
   const speed = clipSpeed(clip);
   const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
@@ -270,6 +272,7 @@ function videoFilter(
     ...(staticScaleFilter ? [staticScaleFilter] : []),
     'format=rgba',
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
+    ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
     `rotate=${rotation}:fillcolor=black@0`,
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity
@@ -372,7 +375,8 @@ function transitionFades(clip: PersistedTimelineClip, transitions: readonly Tran
   for (const transition of transitions) {
     // A dip to black is drawn as its own layer over the finished picture, the
     // way the preview draws it — the clips keep their own opacity.
-    if (transition.type === 'dipToBlack') continue;
+    // A zoom or a whip moves the pictures and keeps the cut; see `transitionMoveExprs`.
+    if (transition.type !== 'fade' && transition.type !== 'crossfade') continue;
     const halfMs = transition.durationMs / 2;
     if (halfMs <= 0) continue;
     if (transition.type === 'crossfade') {
@@ -680,9 +684,15 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   videoClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
-    const motion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    const ownMotion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    const move = transitionMoveExprs(clip, input.timeline.transitions, input.width);
+    const motion: FfmpegClipMotionExprs = move.scaleFactors.length === 0 ? ownMotion : {
+      ...ownMotion,
+      scaleExpr: [ownMotion.scaleExpr ?? String(clip.effects.scale), ...move.scaleFactors].join('*'),
+      offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null
+    };
     const reach = reachOf(clip);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs));
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move.blurs));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;

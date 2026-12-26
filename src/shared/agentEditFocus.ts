@@ -51,15 +51,15 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { speed: 1.5 } }]
   },
   framing: {
-    operations: ['output.set', 'clip.fit', 'clip.punch', 'clip.effects', ...KEYFRAMES],
+    operations: ['output.set', 'clip.fit', 'clip.punch', 'clip.shake', 'clip.effects', ...KEYFRAMES],
     effects: ['scale', 'positionX', 'positionY', 'rotation', 'motionPreset', 'easing'],
-    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. To keep a subject in view, watch the clip and give pointX and pointY: where the subject is in the picture, from 0 (left, top) to 1 (right, bottom). If it moves, send path=[{atMs,pointX,pointY}] instead. clip.punch zooms in on a point from atMs to endMs; zoom 1.15 is subtle, 1.4 is strong. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
+    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. To keep a subject in view, watch the clip and give pointX and pointY: where the subject is in the picture, from 0 (left, top) to 1 (right, bottom). If it moves, send path=[{atMs,pointX,pointY}] instead. clip.punch zooms in on a point from atMs to endMs; zoom 1.15 is subtle, 1.4 is strong. clip.shake jolts the picture at atMs, for an impact; strength is 0.1 to 1. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
     example: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover', pointX: 0.7, pointY: 0.4 }]
   },
   transitions: {
     operations: ['transition.set', 'transition.remove', 'clip.effects', ...KEYFRAMES],
     effects: ['fadeInMs', 'fadeOutMs', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'easing', 'opacity'],
-    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; the others pass through black. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
+    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; fade and dipToBlack pass through black; zoom and whip move fast across the cut and suit durationMs 200 to 400. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
     example: [{ action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }]
   },
   sound: {

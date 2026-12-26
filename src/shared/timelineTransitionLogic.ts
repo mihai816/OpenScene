@@ -1,6 +1,6 @@
 import { setTransition, removeTransition } from './timelineMetadataLogic';
 import { clipTimelineEndMs } from './timelineClipGeometry';
-import type { TimelineDocument, TransitionDescriptor, TransitionType } from './timelineTypes';
+import type { PersistedTimelineClip, TimelineDocument, TransitionDescriptor, TransitionType } from './timelineTypes';
 
 /**
  * Putting a transition on a cut, and taking it off again.
@@ -181,6 +181,58 @@ export function crossfadeForClip(timeline: TimelineDocument, clipId: string, tim
     };
   }
   return null;
+}
+
+/**
+ * How a zoom or a whip moves the pictures either side of its cut.
+ *
+ * The cut stays a cut. The outgoing clip speeds up towards it and the incoming
+ * one arrives still moving and settles, so the eye reads one movement. The
+ * picture grows by twice as much as it travels, which keeps its edge outside the
+ * frame: one that filled the frame before still fills it at full swing.
+ */
+const ZOOM_TRANSITION_GROWTH = 0.5;
+const WHIP_TRAVEL = 0.3;
+const WHIP_BLUR_PX = 12;
+export type TransitionMove = { readonly scaleMultiplier: number; readonly offsetX: number; readonly blurPx: number };
+const NO_MOVE: TransitionMove = Object.freeze({ scaleMultiplier: 1, offsetX: 0, blurPx: 0 });
+
+const isMoving = (transition: TransitionDescriptor): boolean =>
+  (transition.type === 'zoom' || transition.type === 'whip') && transition.durationMs > 0;
+
+export function transitionMoveForClip(timeline: TimelineDocument, clipId: string, timeMs: number, frameWidth: number): TransitionMove {
+  const span = spanAt(timeline, timeMs);
+  if (span === null || !isMoving(span.transition)) return NO_MOVE;
+  const { transition, cutMs, halfMs } = span, leaving = transition.fromClipId === clipId;
+  if (!leaving && transition.toClipId !== clipId) return NO_MOVE;
+  const near = clamp(1 - (leaving ? cutMs - timeMs : timeMs - cutMs) / halfMs, 0, 1), swing = near ** 2;
+  if (transition.type === 'zoom') return { scaleMultiplier: 1 + ZOOM_TRANSITION_GROWTH * swing, offsetX: 0, blurPx: 0 };
+  return { scaleMultiplier: 1 + 2 * WHIP_TRAVEL * swing, offsetX: (leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth * swing, blurPx: near >= 0.5 ? WHIP_BLUR_PX : 0 };
+}
+
+export type TransitionMoveExprs = {
+  readonly scaleFactors: readonly string[];
+  readonly offsetXTerms: readonly string[];
+  readonly blurs: readonly { readonly sigma: number; readonly startMs: number; readonly endMs: number }[];
+};
+
+/** The same movement for the FFmpeg graph, in timeline seconds. */
+export function transitionMoveExprs(clip: PersistedTimelineClip, transitions: readonly TransitionDescriptor[], frameWidth: number): TransitionMoveExprs {
+  const scaleFactors: string[] = [], offsetXTerms: string[] = [];
+  const blurs: { sigma: number; startMs: number; endMs: number }[] = [];
+  const number = (value: number): string => Number(value.toFixed(6)).toString();
+  for (const transition of transitions) {
+    const leaving = transition.fromClipId === clip.id;
+    if (!isMoving(transition) || (!leaving && transition.toClipId !== clip.id)) continue;
+    const halfMs = transition.durationMs / 2, cutMs = leaving ? clipTimelineEndMs(clip) : clip.timelineStartMs;
+    const cut = number(cutMs / 1_000), away = leaving ? `${cut}-t` : `t-${cut}`;
+    const swing = `pow(clip(1-(${away})/${number(halfMs / 1_000)},0,1),2)`;
+    scaleFactors.push(`(1+${number(transition.type === 'zoom' ? ZOOM_TRANSITION_GROWTH : 2 * WHIP_TRAVEL)}*${swing})`);
+    if (transition.type !== 'whip') continue;
+    offsetXTerms.push(`(${number((leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth)}*${swing})`);
+    blurs.push({ sigma: WHIP_BLUR_PX, startMs: leaving ? cutMs - halfMs / 2 : cutMs, endMs: leaving ? cutMs : cutMs + halfMs / 2 });
+  }
+  return { scaleFactors, offsetXTerms, blurs };
 }
 
 /** How black the frame is over everything, which is 0 unless a dip is running. */

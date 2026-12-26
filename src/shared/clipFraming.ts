@@ -85,6 +85,26 @@ export function followInFrame(clip: PersistedTimelineClip, asset: MediaAsset | u
   return first.success ? { ...clip, effects: { ...clip.effects, ...first.effects }, keyframes: [...without(clip.keyframes, FRAMING), ...keyframes] } : first.error;
 }
 
+type Framing = Record<(typeof FRAMING)[number], number>;
+const ALREADY_MOVES = 'The framing of this clip already moves during that time. Choose another time or remove those keyframes first.';
+
+/** The framing a clip holds for a whole stretch, or null when it changes during it. */
+function stillFraming(clip: PersistedTimelineClip, atMs: number, endMs: number, returns = true): Framing | null {
+  const base = Object.fromEntries(FRAMING.map((property) => [property, keyframedValue(clip, property, atMs)])) as Framing;
+  const moves = clip.keyframes.some((keyframe) => (FRAMING as readonly string[]).includes(keyframe.property) && keyframe.timelineTimeMs > atMs && keyframe.timelineTimeMs < endMs) ||
+    FRAMING.some((property) => Math.abs(keyframedValue(clip, property, returns ? endMs : endMs - 1) - base[property]) > 0.001);
+  return moves ? null : base;
+}
+
+/** Add framing keyframes, holding the framing before them so they begin where they say. */
+function withKeyframes(clip: PersistedTimelineClip, atMs: number, base: Framing, added: readonly ClipKeyframe[]): PersistedTimelineClip {
+  const holds = FRAMING.filter((property) => atMs > clip.timelineStartMs && !clip.keyframes.some((keyframe) => keyframe.property === property))
+    .map((property): ClipKeyframe => ({ property, timelineTimeMs: clip.timelineStartMs, value: base[property], interpolation: 'hold' }));
+  const all = [...holds, ...added], taken = new Set(all.map((keyframe) => `${keyframe.property}@${keyframe.timelineTimeMs}`));
+  return { ...clip, keyframes: [...clip.keyframes.filter((keyframe) => !taken.has(`${keyframe.property}@${keyframe.timelineTimeMs}`)), ...all]
+    .sort((left, right) => left.timelineTimeMs - right.timelineTimeMs || left.property.localeCompare(right.property)) };
+}
+
 export type PunchIn = { readonly atMs: number; readonly endMs: number; readonly zoom: number; readonly rampMs: number; readonly point: PicturePoint | null };
 export const PUNCH_ZOOM = { min: 1.02, max: 4 } as const;
 
@@ -102,27 +122,49 @@ export function punchIn(clip: PersistedTimelineClip, asset: MediaAsset | undefin
   const endMs = Math.min(punch.endMs, clipEndMs), returns = endMs < clipEndMs - 1;
   if (atMs < startMs || atMs >= clipEndMs || endMs - atMs < 100) return `A punch-in must last at least 100 ms inside the clip, ${Math.round(startMs)} to ${Math.round(clipEndMs)} ms.`;
   if (rampMs < 0 || (returns && rampMs > 0 ? rampMs * 2 >= endMs - atMs : rampMs > endMs - atMs)) return 'The ramps are longer than the punch-in. Use a shorter rampMs or a later endMs.';
-  if ((clip.keyframes ?? []).some((keyframe) => (FRAMING as readonly string[]).includes(keyframe.property) && keyframe.timelineTimeMs > atMs && keyframe.timelineTimeMs < endMs)) {
-    return 'The framing of this clip already moves during that time. Choose another time or remove those keyframes first.';
-  }
-  const base = Object.fromEntries(FRAMING.map((property) => [property, keyframedValue(clip, property, atMs)])) as Record<(typeof FRAMING)[number], number>;
-  if (FRAMING.some((property) => Math.abs(keyframedValue(clip, property, endMs) - base[property]) > 0.001)) return 'The framing of this clip already moves during that time. Choose another time or remove those keyframes first.';
+  const base = stillFraming(clip, atMs, endMs, returns);
+  if (base === null) return ALREADY_MOVES;
   const scale = base.scale * zoom;
   if (scale > CLIP_EFFECT_RANGES.scale.max) return `That zoom enlarges the source too far (limit ${CLIP_EFFECT_RANGES.scale.max}×).`;
   // With no point given, the middle of what is on screen now stays in the middle.
   const near = offsetFor({ width, height }, frame, scale, punch.point ?? { x: 0.5 - base.positionX / (width * base.scale), y: 0.5 - base.positionY / (height * base.scale) });
   const close = { scale, ...near };
-  const added = FRAMING.flatMap((property): ClipKeyframe[] => {
+  return withKeyframes(clip, atMs, base, FRAMING.flatMap((property): ClipKeyframe[] => {
     const key = (timelineTimeMs: number, value: number, interpolation: KeyframeInterpolation): ClipKeyframe => ({ property, timelineTimeMs, value, interpolation });
-    const existing = clip.keyframes.some((keyframe) => keyframe.property === property);
     return [
-      // Holds the wide framing from the start, so the ramp begins here and not at the clip's edge.
-      ...(!existing && atMs > startMs ? [key(startMs, base[property], 'hold')] : []),
       ...(rampMs > 0 ? [key(atMs, base[property], 'easeOut'), key(atMs + rampMs, close[property], 'hold')] : [key(atMs, close[property], 'hold')]),
       ...(!returns ? [] : rampMs > 0 ? [key(endMs - rampMs, close[property], 'easeInOut'), key(endMs, base[property], 'hold')] : [key(endMs, base[property], 'hold')])
     ];
-  });
-  const taken = new Set(added.map((keyframe) => `${keyframe.property}@${keyframe.timelineTimeMs}`));
-  return { ...clip, keyframes: [...clip.keyframes.filter((keyframe) => !taken.has(`${keyframe.property}@${keyframe.timelineTimeMs}`)), ...added]
-    .sort((left, right) => left.timelineTimeMs - right.timelineTimeMs || left.property.localeCompare(right.property)) };
+  }));
+}
+
+export type Shake = { readonly atMs: number; readonly durationMs: number; readonly strength: number };
+export const SHAKE_RANGES = { durationMs: { min: 100, max: 2_000 }, strength: { min: 0.1, max: 1 } } as const;
+const SHAKE_STEP_MS = 40;
+/** At full strength, how far the picture jumps as a part of the frame's short side. */
+const SHAKE_TRAVEL = 0.03;
+// Fixed rather than random, so the same edit always renders the same picture.
+const SHAKE_X = [1, -0.8, 0.6, -1, 0.9, -0.5], SHAKE_Y = [-0.6, 1, -0.9, 0.4, -0.7, 0.8];
+
+/**
+ * Jolt the picture on a beat or an impact, dying away to where it was.
+ *
+ * It grows by twice what it jumps, so its edge stays outside the frame.
+ */
+export function shakeClip(clip: PersistedTimelineClip, frame: OutputFrame, shake: Shake): PersistedTimelineClip | string {
+  const { atMs } = shake, endMs = Math.min(atMs + shake.durationMs, clipTimelineEndMs(clip));
+  if (atMs < clip.timelineStartMs || endMs - atMs < SHAKE_RANGES.durationMs.min) {
+    return `A shake needs at least ${SHAKE_RANGES.durationMs.min} ms inside the clip, ${Math.round(clip.timelineStartMs)} to ${Math.round(clipTimelineEndMs(clip))} ms.`;
+  }
+  const base = stillFraming(clip, atMs, endMs);
+  if (base === null) return ALREADY_MOVES;
+  const shortSide = Math.min(frame.width, frame.height), travel = shake.strength * SHAKE_TRAVEL * shortSide;
+  if (base.scale * (1 + 2 * travel / shortSide) > CLIP_EFFECT_RANGES.scale.max) return 'This clip is already enlarged as far as it goes, so there is no room to shake it.';
+  const steps = Math.ceil((endMs - atMs) / SHAKE_STEP_MS), added: ClipKeyframe[] = [];
+  for (let step = 0; step <= steps; step += 1) {
+    const last = step === steps, reach = last ? 0 : travel * (1 - step / steps), growth = 1 + 2 * reach / shortSide;
+    const values = { scale: base.scale * growth, positionX: base.positionX * growth + reach * SHAKE_X[step % SHAKE_X.length]!, positionY: base.positionY * growth + reach * SHAKE_Y[step % SHAKE_Y.length]! };
+    for (const property of FRAMING) added.push({ property, timelineTimeMs: last ? endMs : atMs + step * SHAKE_STEP_MS, value: values[property], interpolation: last ? 'hold' : 'linear' });
+  }
+  return withKeyframes(clip, atMs, base, added);
 }

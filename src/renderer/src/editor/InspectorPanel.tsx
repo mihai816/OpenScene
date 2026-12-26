@@ -46,7 +46,9 @@ type InspectorContentProps = {
 const TRANSITION_LABELS: Readonly<Record<TransitionType, string>> = {
   fade: 'Fade',
   crossfade: 'Crossfade',
-  dipToBlack: 'Dip to black'
+  dipToBlack: 'Dip to black',
+  zoom: 'Zoom',
+  whip: 'Whip pan'
 };
 
 function TransitionControls({ editor }: InspectorContentProps): ReactElement {

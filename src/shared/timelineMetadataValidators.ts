@@ -5,7 +5,8 @@ import { parseTimelineTitleStyle } from './captionStyle';
 import {
   AUDIO_TRACK_MIX_RANGES,
   CLIP_EFFECT_PROPERTIES,
-  CLIP_EFFECT_RANGES
+  CLIP_EFFECT_RANGES,
+  TRANSITION_TYPES
 } from './timelineTypes';
 import type {
   AudioTrackMix,
@@ -86,8 +87,7 @@ export function isValidAudioTrackMix(mix: AudioTrackMix): boolean {
 }
 
 function getTransitionType(value: unknown): TransitionType | null {
-  if (value === 'fade' || value === 'crossfade' || value === 'dipToBlack') return value;
-  return null;
+  return TRANSITION_TYPES.find((type) => type === value) ?? null;
 }
 
 export function transitionsAreValid(transitions: readonly TransitionDescriptor[], tracks: readonly TimelineTrack[]): boolean {

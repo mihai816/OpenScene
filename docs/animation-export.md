@@ -9,3 +9,11 @@
 A `crossfade` is a true dissolve in the exported file. Clips on a track touch and never overlap, so each side borrows up to half the transition from footage trimmed off that clip, and holds its edge frame where there is none. Timeline positions, source ranges and sound are unchanged. `fade` and `dipToBlack` still pass through black.
 
 The Program Monitor dissolves too: `crossfadeForClip` gives both pictures and their strength at a moment, and `ProgramMonitorDissolve.tsx` draws them. Both are loaded shortly before the crossfade. If one is not ready in time, the preview shows a plain cut.
+
+## Zoom and whip transitions
+
+`zoom` and `whip` keep the cut and move the pictures across it: the outgoing clip speeds up towards the cut, and the incoming one arrives still moving and settles. A whip also blurs around the cut. No extra footage is needed. The picture grows by twice what it travels, so one that filled the frame still fills it at full swing. The rule is `transitionMoveForClip` for the preview and `transitionMoveExprs` for the export, in `src/shared/timelineTransitionLogic.ts`.
+
+## Shake
+
+`clip.shake` jolts a clip from `atMs` and dies away over `durationMs` (100 to 2000, default 400). `strength` is 0.1 to 1. It writes ordinary scale and position keyframes, always the same ones for the same edit, and refuses a stretch where the framing already moves.

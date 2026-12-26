@@ -1,4 +1,4 @@
-import { CLIP_FADE_MAX_MS } from '../shared/timelineTypes';
+import { CLIP_FADE_MAX_MS, TRANSITION_TYPES, type TransitionType } from '../shared/timelineTypes';
 import { projectEditInput } from '../shared/projectEditBatch';
 export { projectEditInput } from '../shared/projectEditBatch';
 import { prepareProjectAssetImports, resolveImportedAssetAliases } from './projectAssetComposition';
@@ -887,19 +887,19 @@ export class OpenVideoMcpServer {
     description:
       'Put a transition on the cut nearest a moment, or take one off. A transition needs two clips that ' +
       'touch on the same video track, and has to fit inside both — it is refused otherwise rather than ' +
-      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black. ' +
+      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black; zoom and whip keep the cut and carry a fast movement across it. ' +
       'This changes a saved project and requires explicit user approval.',
     input: z.object({
       projectId: z.string().min(1),
       atSeconds: z.number().min(0).describe('A moment near the cut; the nearest cut within half a second is used.'),
-      type: z.enum(['fade', 'crossfade', 'dipToBlack']).optional().describe('Omit to remove the transition there.'),
+      type: z.enum(TRANSITION_TYPES).optional().describe('Omit to remove the transition there.'),
       lengthSeconds: z.number().min(0.1).optional()
     })
   })
   async setTimelineTransition(params: {
     projectId: string;
     atSeconds: number;
-    type?: 'fade' | 'crossfade' | 'dipToBlack';
+    type?: TransitionType;
     lengthSeconds?: number;
   }) {
     if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
