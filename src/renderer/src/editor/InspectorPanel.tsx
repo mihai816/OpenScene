@@ -4,7 +4,8 @@ import { TypographyInspector } from './TypographyInspector';
 import { VisualEffectsInspector } from './VisualEffectsInspector';
 import { useEffect, useState, type ReactElement } from 'react';
 
-import { CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
+import { fitClipToFrame, type ClipFitMode } from '../../../shared/clipFraming';
+import { CLIP_EFFECT_RANGES, CLIP_SCALE_CONTROL_MAX, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
 import type { TransitionType } from '../../../shared/timelineTypes';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
@@ -19,6 +20,7 @@ import {
   effectUnitToPercent,
   effectVolumeToDb
 } from './clipEffectControls';
+import { useExportFrame } from './exportFramePreference';
 import type { InspectorTabId } from './TimelineEditor';
 import type { TimelineEditorController } from './useTimelineEditor';
 
@@ -107,6 +109,9 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
   const opacityPercent = effectUnitToPercent(effects.opacity);
   const scalePercent = effectUnitToPercent(effects.scale);
   const volumeDb = effectVolumeToDb(effects.volume);
+  const frame = useExportFrame(editor.project);
+  const fitTo = (mode: ClipFitMode) => clip === null || frame === null ? null : fitClipToFrame(clip.asset ?? undefined, frame, mode);
+  const fits = { contain: fitTo('contain'), cover: fitTo('cover') };
   const canCut = clip !== null && editor.playheadMs > clip.clip.timelineStartMs && editor.playheadMs < clipTimelineEndMs(clip.clip);
   const projectTimelineDurationMs = editor.project === null ? 0 : timelineDurationMs(editor.project.timeline);
   useEffect(() => {
@@ -237,6 +242,22 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           </PropertyGroup>
 
           <PropertyGroup title="Transform" onReset={() => editor.updateSelectedClipEffects({ positionX: 0, positionY: 0, scale: 1, rotation: 0 })}>
+            <div className="inspector-action-grid" role="toolbar" aria-label="Fit clip to the output frame">
+              {(['contain', 'cover'] as const).map((mode) => {
+                const fit = fits[mode];
+                return (
+                  <Button
+                    key={mode}
+                    className="inspector-action"
+                    disabled={fit === null || !fit.success}
+                    title={fit?.success === false ? fit.error : mode === 'contain' ? 'Show the whole picture inside the frame' : 'Fill the frame, cropping what does not fit'}
+                    onClick={() => { if (fit?.success) editor.updateSelectedClipEffects(fit.effects); }}
+                  >
+                    {mode === 'contain' ? 'Fit frame' : 'Fill frame'}
+                  </Button>
+                );
+              })}
+            </div>
             <PropertyRow label="Position">
               <span className="property-axis-label" aria-hidden="true">X</span>
               <input
@@ -265,7 +286,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
                 type="range"
                 aria-label="Clip effect scale"
                 min={CLIP_EFFECT_RANGES.scale.min * 100}
-                max={CLIP_EFFECT_RANGES.scale.max * 100}
+                max={Math.max(CLIP_SCALE_CONTROL_MAX * 100, scalePercent)}
                 value={scalePercent}
                 onChange={(event) => editor.updateSelectedClipEffects({ scale: effectPercentToScale(Number(event.currentTarget.value)) })}
               />

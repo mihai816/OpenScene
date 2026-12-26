@@ -18,6 +18,7 @@ import { unsupportedFontCharacters } from '../shared/fontGlyphCoverage';
 import { readTitleFontFile } from './titleFontData';
 import type { TitleFontFamily, TitleFontKey } from '../shared/titleTypography';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
+import { outputFrameFor } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { ExportAssetStagingError, removeExportStaging, stageExportAssets, type StagedExportAssets } from './exportAssetStaging';
@@ -444,17 +445,9 @@ export class ExportIpcService {
     if (input.width !== undefined && input.height !== undefined) {
       return { width: input.width, height: input.height };
     }
-    const videoMetadata = project.assets.find((asset) => asset.kind === 'video' && asset.metadata?.width !== undefined && asset.metadata.height !== undefined)?.metadata;
-    return {
-      width: this.normalizedDimension(videoMetadata?.width, EXPORT_DEFAULTS.width, 7_680),
-      height: this.normalizedDimension(videoMetadata?.height, EXPORT_DEFAULTS.height, 4_320)
-    };
-  }
-
-  private normalizedDimension(value: number | undefined, fallback: number, maximum: number): number {
-    if (value === undefined || !Number.isInteger(value) || value < 16) return fallback;
-    const bounded = Math.min(value, maximum);
-    return bounded - bounded % 2;
+    // The same rule the editor previews and clip.fit scales against. Reading the
+    // first asset instead gave an export its own idea of the frame.
+    return outputFrameFor({ timeline: project.timeline, assets: project.assets });
   }
 
   private async verifyDeliveryMetadata(prepared: PreparedExport): Promise<MetadataPrivacyVerification> {

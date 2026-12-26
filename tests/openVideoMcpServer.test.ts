@@ -80,7 +80,7 @@ describe('OpenScene TypeMCP Server and Tool declarations', () => {
       project: {
         id: project.id,
         name: 'Planning-safe timeline',
-        assets: [{ id: asset.id, displayName: asset.displayName, kind: 'video', durationMs: 8_000 }]
+        assets: [{ id: asset.id, displayName: asset.displayName, kind: 'video', durationMs: 8_000, width: 1920, height: 1080 }]
       }
     });
     expect(JSON.stringify(result)).not.toContain('projectRelativePath');

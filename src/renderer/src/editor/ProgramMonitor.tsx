@@ -1,5 +1,5 @@
 import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
 import { effectCssFilter, effectCssTransform } from './clipEffectControls';
@@ -20,8 +20,7 @@ import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
-import { outputFrameFor } from '../../../shared/outputFrame';
-import { DEFAULT_EXPORT_FRAME, EXPORT_FRAME_CHANGE_EVENT, readExportFramePreference } from './exportFramePreference';
+import { useExportFrame } from './exportFramePreference';
 import { useI18n } from '../i18n';
 
 type ProgramMonitorProps = {
@@ -81,10 +80,13 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const nextPreviewAttemptIdRef = useRef(0);
   const playbackRequestRevisionRef = useRef(0);
   const project = editor.project;
+  const titleReferenceFrame = useExportFrame(project);
+  // Evaluated in output pixels, like every saved position; the pane's own size
+  // comes in once, when the result is drawn.
   const previewState = project === null ? null : buildProgramMonitorPreview({
     assets: project.assets,
-    frameHeight: frameSize.height > 0 ? frameSize.height : undefined,
-    frameWidth: frameSize.width > 0 ? frameSize.width : undefined,
+    frameHeight: titleReferenceFrame?.height,
+    frameWidth: titleReferenceFrame?.width,
     playheadMs: editor.playheadMs,
     timeline: project.timeline
   });
@@ -104,7 +106,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
   const activeVideoStyle: CSSProperties | undefined = activeClipEffects === null ? undefined : {
     opacity: activeClipEffects.opacity,
-    transform: effectCssTransform(activeClipEffects),
+    transform: effectCssTransform(activeClipEffects, titleReferenceFrame === null ? undefined : { source: primaryVisualLayer?.asset?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width }),
     // The grade, shown where the change is meant to be visible. Undefined when
     // the clip is neutral, so the monitor carries no filter that does nothing.
     filter: effectCssFilter(activeClipEffects)
@@ -244,26 +246,6 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
 
   const visibleTitles = titlesAt(editor.project?.timeline.titles, editor.playheadMs);
   const titleFonts = useTitleFontFaces(visibleTitles);
-  const [framePreference, setFramePreference] = useState(DEFAULT_EXPORT_FRAME);
-  const frameDefault = editor.project?.editVersion?.kind === 'shorts' ? 'portrait' : DEFAULT_EXPORT_FRAME;
-  useEffect(() => {
-    const projectId = editor.project?.id;
-    setFramePreference(projectId === undefined ? DEFAULT_EXPORT_FRAME : readExportFramePreference(projectId, frameDefault));
-    const onFrameChange = (event: Event): void => {
-      const detail = (event as CustomEvent<{ readonly projectId: string }>).detail;
-      if (projectId !== undefined && detail?.projectId === projectId) {
-        setFramePreference(readExportFramePreference(projectId, frameDefault));
-      }
-    };
-    window.addEventListener(EXPORT_FRAME_CHANGE_EVENT, onFrameChange);
-    return () => window.removeEventListener(EXPORT_FRAME_CHANGE_EVENT, onFrameChange);
-  }, [editor.project?.id, frameDefault]);
-  const titleReferenceFrame = useMemo(
-    () => editor.project === null
-      ? null
-      : outputFrameFor({ timeline: editor.project.timeline, assets: editor.project.assets, preference: framePreference }),
-    [editor.project, framePreference]
-  );
 
   let preview: ReactElement;
   if (asset === null || project === null) {
