@@ -1312,7 +1312,6 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "The preview could not be loaded. Check the connection and try again.": { ko: "미리듣기를 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.", en: "The preview could not be loaded. Check the connection and try again." },
   "Instagram could not be reached. Check the connection and try again.": { ko: "Instagram에 연결하지 못했습니다. 연결을 확인한 후 다시 시도하세요.", en: "Instagram could not be reached. Check the connection and try again." },
   "Connect Instagram in Publishing Accounts to see its songs.": { ko: "음악을 보려면 게시 계정에서 Instagram을 연결하세요.", en: "Connect Instagram in Publishing Accounts to see its songs." },
-  "The song you use is added when you publish this project as a reel. It is not placed on the timeline.": { ko: "선택한 음악은 이 프로젝트를 릴스로 게시할 때 추가됩니다. 타임라인에는 배치되지 않습니다.", en: "The song you use is added when you publish this project as a reel. It is not placed on the timeline." },
   "Open a project to use one of these songs.": { ko: "음악을 사용하려면 프로젝트를 여세요.", en: "Open a project to use one of these songs." },
   "Sound in this export": { ko: "이 파일에 넣을 사운드", en: "Sound in this export" },
   "Clear a sound to leave it out of this file, for example a song you will add in TikTok or Instagram. The project keeps it.": { ko: "TikTok이나 Instagram에서 추가할 음악처럼 이 파일에서 뺄 사운드의 선택을 해제하세요. 프로젝트에는 그대로 남습니다.", en: "Clear a sound to leave it out of this file, for example a song you will add in TikTok or Instagram. The project keeps it." },
@@ -1324,8 +1323,13 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Song volume: {value}%": { ko: "음악 음량: {value}%", en: "Song volume: {value}%" },
   "Video volume: {value}%": { ko: "영상 음량: {value}%", en: "Video volume: {value}%" },
   "This MP4 already contains sound from an audio track, so both will be heard. To avoid that, clear it under Sound in this export and export again.": { ko: "이 MP4에는 이미 오디오 트랙의 소리가 들어 있어 둘 다 들립니다. 원하지 않으면 ‘이 파일에 넣을 사운드’에서 선택을 해제하고 다시 내보내세요.", en: "This MP4 already contains sound from an audio track, so both will be heard. To avoid that, clear it under Sound in this export and export again." },
-  "Instagram adds the song when it publishes. The start of the song cannot be chosen here, and the reel cannot be previewed with it.": { ko: "음악은 Instagram이 게시할 때 추가합니다. 시작 지점은 여기서 고를 수 없으며, 음악이 들어간 릴스는 미리 볼 수 없습니다.", en: "Instagram adds the song when it publishes. The start of the song cannot be chosen here, and the reel cannot be previewed with it." },
   "Look up Instagram songs": { ko: "Instagram 음악 찾기", en: "Look up Instagram songs" },
   "OpenScene asks Instagram for its songs with your connected account and sends their names to the selected chat model.": { ko: "OpenScene이 연결된 계정으로 Instagram에 음악 목록을 요청하고, 제목을 선택한 채팅 모델에 보냅니다.", en: "OpenScene asks Instagram for its songs with your connected account and sends their names to the selected chat model." },
+  "The song you use plays with the video in the preview, and is added when you publish this project as a reel. It is not in the timeline or the MP4.": { ko: "선택한 음악은 미리보기에서 영상과 함께 재생되고, 이 프로젝트를 릴스로 게시할 때 추가됩니다. 타임라인과 MP4에는 들어가지 않습니다.", en: "The song you use plays with the video in the preview, and is added when you publish this project as a reel. It is not in the timeline or the MP4." },
+  "Instagram adds the song when it publishes. The start of the song cannot be chosen here, so it may differ from the preview.": { ko: "음악은 Instagram이 게시할 때 추가합니다. 시작 지점은 여기서 고를 수 없어 미리보기와 다를 수 있습니다.", en: "Instagram adds the song when it publishes. The start of the song cannot be chosen here, so it may differ from the preview." },
+  "Instagram song": { ko: "Instagram 음악", en: "Instagram song" },
+  "Loading song…": { ko: "음악을 불러오는 중…", en: "Loading song…" },
+  "Preview ends at {time}": { ko: "미리듣기는 {time}에 끝납니다", en: "Preview ends at {time}" },
+  "Heard here from the first frame. Instagram may start the song at another point.": { ko: "여기서는 첫 화면부터 재생됩니다. Instagram에서는 다른 지점에서 시작할 수 있습니다.", en: "Heard here from the first frame. Instagram may start the song at another point." },
   ...editorGuideTranslations
 };

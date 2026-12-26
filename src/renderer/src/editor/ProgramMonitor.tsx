@@ -15,12 +15,15 @@ import {
   type TimelineMediaEffectsElement
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
+import { REEL_VOLUME } from '../../../shared/publishing';
 import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
 import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { chromaKeySvg } from '../../../shared/chromaKey';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { FinishedSoundAudio } from './FinishedSoundAudio';
 import { SubjectPickLayer } from './SubjectPickLayer';
+import { InstagramSongPreview } from './InstagramSongPreview';
+import { useInstagramSong } from './instagramSongPreference';
 import { useFinishedSound } from './useFinishedSound';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';
@@ -108,6 +111,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const finishedSound = useFinishedSound(project);
   // The clips go quiet while the finished sound plays in their place.
   const clipsMuted = previewMuted || finishedSound.status === 'ready' || finishedSound.status === 'silent';
+  const { song, setVolumes } = useInstagramSong(project?.id);
+  const [songOn, setSongOn] = useState(true);
+  // Instagram turns the whole video down by this when it joins the song.
+  const soundLevel = song !== null && songOn ? song.videoVolume / REEL_VOLUME.max : 1;
   const titleReferenceFrame = useExportFrame(project);
   const safeArea = titleReferenceFrame === null ? null : socialSafeArea(titleReferenceFrame);
   // Evaluated in output pixels, like every saved position; the pane's own size
@@ -131,7 +138,8 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const readyPreviewIsActivePlaybackClip = activePreviewAssetId !== null && readyPreviewAssetId === activePreviewAssetId;
   const activeClipEffects = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects ?? null : null;
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
-  const mediaVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
+  const clipVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
+  const mediaVolume = clipVolume === null ? null : Math.min(1, clipVolume * soundLevel);
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
   const pictureStyle = (effects: ClipEffects, source: MediaAsset | null | undefined): CSSProperties => {
     const geometry = titleReferenceFrame === null ? undefined : { source: source?.metadata, output: titleReferenceFrame, paneWidth: frameSize.width };
@@ -341,9 +349,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
       <h2 id="program-monitor-title" className="visually-hidden">{t('Program Monitor')}</h2>
       {projectId !== null && audioLayers.map(layer => (
         <ProgramMonitorAudio key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-          projectId={projectId} layer={layer} playing={editor.isPlaying} muted={clipsMuted} />
+          projectId={projectId} layer={layer} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} />
       ))}
-      {finishedSound.status === 'ready' && <FinishedSoundAudio key={finishedSound.url} url={finishedSound.url} playheadMs={editor.playheadMs} playing={editor.isPlaying} muted={previewMuted} />}
+      {finishedSound.status === 'ready' && <FinishedSoundAudio key={finishedSound.url} url={finishedSound.url} playheadMs={editor.playheadMs} playing={editor.isPlaying} muted={previewMuted} level={soundLevel} />}
 
       <div className="monitor-container">
         {(finishedSound.status === 'preparing' || finishedSound.status === 'failed') && (
@@ -366,7 +374,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             )}
             {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (
               <ProgramMonitorPicture key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} style={pictureStyle(layer.effects, layer.asset)} />
+                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} style={pictureStyle(layer.effects, layer.asset)} />
             ))}
             {preview}
             {projectId !== null && dissolve !== null && (
@@ -526,6 +534,8 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
           {exportControl}
         </div>
       </div>
+      {song !== null && <InstagramSongPreview song={song} on={songOn} onToggle={setSongOn} onVolumes={setVolumes}
+        playheadMs={editor.playheadMs} durationMs={durationMs} playing={editor.isPlaying} muted={previewMuted} />}
     </section>
   );
 }

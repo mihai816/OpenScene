@@ -102,6 +102,17 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
     return [...sounds.values()];
   };
 
+  /** A song chosen on an earlier day is not in this session's lists, and its old address has expired. */
+  const lookUpPreview = async (id: string): Promise<string | null> => {
+    const account = await deps.account();
+    if (!account) return null;
+    const response = await fetch(`${INSTAGRAM_API}/${id}?${new URLSearchParams({ user_id: account.accountId })}`, { headers: { Authorization: `Bearer ${account.accessToken}` }, redirect: 'error', signal: signal() });
+    if (!response.ok) throw new InstagramSoundError(`Instagram did not return this song (HTTP ${response.status}).${await refusalReason(response)}`);
+    const parsed = z.object({ download_url: z.string().nullish() }).safeParse(await response.json()), url = parsed.success ? previewUrl(parsed.data.download_url) : null;
+    if (url) previews.set(id, url);
+    return url;
+  };
+
   const check = async (account: Account, kind: InstagramSoundKind): Promise<Fetched> => {
     const sounds = await request(account, kind), at = now();
     const fetched = { at: at.getTime(), accountId: account.accountId, sounds };
@@ -159,12 +170,20 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
     },
     async preview(payload: unknown): Promise<ApiResponse<InstagramSoundPreview>> {
       const parsed = z.strictObject({ id: soundId }).safeParse(payload);
-      const url = parsed.success && !lifecycle.signal.aborted ? previews.get(parsed.data.id) : undefined;
-      if (!url) return fail('INVALID_INPUT', 'Instagram gave no preview for this song. Refresh the list and try again.');
+      if (!parsed.success || lifecycle.signal.aborted) return fail('INVALID_INPUT', 'Choose a song from the list.');
+      const { id } = parsed.data;
       try {
-        const response = await fetch(url, { redirect: 'error', signal: signal() });
-        if (!response.ok || !response.body) {
+        const known = previews.get(id), first = known ?? await lookUpPreview(id);
+        if (!first) return fail('INVALID_INPUT', 'Instagram gave no preview for this song.');
+        const play = (url: string): Promise<Response> => fetch(url, { redirect: 'error', signal: signal() });
+        let response = await play(first);
+        if (!response.ok && known !== undefined) {
           await response.body?.cancel();
+          const fresh = await lookUpPreview(id);
+          if (fresh) response = await play(fresh);
+        }
+        if (!response.ok || !response.body) {
+          if (!response.bodyUsed) await response.body?.cancel();
           return fail('UNKNOWN_ERROR', 'This preview has expired. Refresh the list and try again.');
         }
         const chunks: Uint8Array[] = [];
@@ -176,7 +195,8 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
         }
         const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
         return ok({ bytes: new Uint8Array(Buffer.concat(chunks)), mimeType: /^(audio\/[\w.+-]+|video\/mp4)$/u.test(type) ? type : 'audio/mp4' });
-      } catch {
+      } catch (error) {
+        if (error instanceof InstagramSoundError) return fail('UNKNOWN_ERROR', error.message);
         return fail('UNKNOWN_ERROR', 'The preview could not be loaded. Check the connection and try again.');
       }
     }

@@ -26,10 +26,8 @@ export function ExportDelivery({ job, projectId, hasAudioTracks, name, onOpenAcc
   const [audience, setAudience] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [song, setSong] = useInstagramSong(projectId);
+  const { song, choose, setVolumes } = useInstagramSong(projectId);
   const [songsOpen, setSongsOpen] = useState(false);
-  const [songVolume, setSongVolume] = useState<number>(REEL_VOLUME.max);
-  const [videoVolume, setVideoVolume] = useState<number>(REEL_VOLUME.max);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   const account = accounts.find(item => item.platform === destination);
   const completed = job?.state.kind === 'completed';
@@ -43,7 +41,7 @@ export function ExportDelivery({ job, projectId, hasAudioTracks, name, onOpenAcc
     }).catch(() => { if (live) setStatus({ text: 'Could not load publishing accounts.', error: true }); });
     return () => { live = false; };
   }, []);
-  useEffect(() => { setConfirmed(false); setStatus(null); }, [job?.id, destination, account?.id, title, caption, privacy, audience, song?.id, songVolume, videoVolume]);
+  useEffect(() => { setConfirmed(false); setStatus(null); }, [job?.id, destination, account?.id, title, caption, privacy, audience, song?.id, song?.songVolume, song?.videoVolume]);
   const deliver = async (): Promise<void> => {
     if (!job || !completed || busy || (destination !== 'file' && (!account || !confirmed)) ||
       (destination === 'youtube' && (!title.trim() || !audience))) return;
@@ -61,7 +59,7 @@ export function ExportDelivery({ job, projectId, hasAudioTracks, name, onOpenAcc
       if (!account) return;
       const result = await window.videoTool.uploadExport({
         jobId: job.id, accountId: account.id, platform: destination, title: title.trim() || name.slice(0, 100) || 'OpenScene', caption, privacy, madeForKids: audience === 'kids',
-        ...(destination === 'instagram' && song ? { song: { id: song.id, title: song.title, songVolume, videoVolume } } : {})
+        ...(destination === 'instagram' && song ? { song: { id: song.id, title: song.title, songVolume: song.songVolume, videoVolume: song.videoVolume } } : {})
       });
       if (!result.ok) {
         setStatus({ text: result.error.message, error: true });
@@ -97,17 +95,17 @@ export function ExportDelivery({ job, projectId, hasAudioTracks, name, onOpenAcc
         <strong>{song ? [song.title, song.by].filter(Boolean).join(' · ') : t('None')}</strong>
         <div className="export-delivery__song-actions">
           <Button size="sm" onClick={() => setSongsOpen(true)}>{t(song ? 'Change song' : 'Choose a song')}</Button>
-          {song && <Button size="sm" onClick={() => setSong(null)}>{t('Remove song')}</Button>}
+          {song && <Button size="sm" onClick={() => choose(null)}>{t('Remove song')}</Button>}
         </div>
         {song && <>
-          <label>{t('Song volume: {value}%', { value: songVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={songVolume}
-            onChange={event => setSongVolume(Number(event.target.value))} /></label>
-          <label>{t('Video volume: {value}%', { value: videoVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={videoVolume}
-            onChange={event => setVideoVolume(Number(event.target.value))} /></label>
+          <label>{t('Song volume: {value}%', { value: song.songVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={song.songVolume}
+            onChange={event => setVolumes({ songVolume: Number(event.target.value) })} /></label>
+          <label>{t('Video volume: {value}%', { value: song.videoVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={song.videoVolume}
+            onChange={event => setVolumes({ videoVolume: Number(event.target.value) })} /></label>
           {completed && hasAudioTracks && <p role="status">{t('This MP4 already contains sound from an audio track, so both will be heard. To avoid that, clear it under Sound in this export and export again.')}</p>}
-          <p>{t('Instagram adds the song when it publishes. The start of the song cannot be chosen here, and the reel cannot be previewed with it.')}</p>
+          <p>{t('Instagram adds the song when it publishes. The start of the song cannot be chosen here, so it may differ from the preview.')}</p>
         </>}
-        {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={setSong} />}
+        {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={choose} />}
       </div>}
       {destination === 'youtube' && <>
         <label>{t('Video title')}<Input maxLength={100} value={title} onChange={event => setTitle(event.target.value)} /></label>

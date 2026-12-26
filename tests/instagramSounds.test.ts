@@ -89,15 +89,31 @@ describe('Instagram songs', () => {
     expect(await make().list({ kind: 'music' })).toMatchObject({ ok: true });
     expect(JSON.parse(await readFile(historyFile, 'utf8')).days).toHaveLength(1);
   });
-  it('plays previews only for listed songs and only from Meta', async () => {
+  it('plays previews only from Meta', async () => {
     const fetch = stub().mockResolvedValueOnce(answer(song('1'), song('2', { download_url: 'https://fbcdn.net.example.com/a' }), song('3', { download_url: null })))
       .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }));
     const service = make();
     expect(await service.list({ kind: 'music' })).toMatchObject({ value: { sounds: [{ canPreview: true }, { canPreview: false }, { canPreview: false }] } });
     expect(await service.preview({ id: '1' })).toEqual({ ok: true, value: { bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/mpeg' } });
     expect(fetch.mock.calls[1]?.[1]?.headers).toBeUndefined();
+    fetch.mockResolvedValueOnce(Response.json(song('2', { download_url: 'https://fbcdn.net.example.com/a' })));
     expect(await service.preview({ id: '2' })).toMatchObject({ ok: false });
-    expect(await service.preview({ id: '404' })).toMatchObject({ ok: false });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await service.preview({ id: '../2' })).toMatchObject({ ok: false });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(await make(null).preview({ id: '1' })).toMatchObject({ ok: false });
+  });
+  it('looks up a song chosen earlier, and one whose address has expired', async () => {
+    const sound = () => new Response(new Uint8Array([7]), { headers: { 'content-type': 'video/mp4' } });
+    const fetch = stub().mockResolvedValueOnce(Response.json(song('5'))).mockResolvedValueOnce(sound());
+    const service = make();
+    expect(await service.preview({ id: '5' })).toMatchObject({ ok: true, value: { mimeType: 'video/mp4' } });
+    const url = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(url.pathname).toMatch(/\/5$/u);
+    expect(url.searchParams.get('user_id')).toBe('99');
+    fetch.mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json(song('5', { download_url: `${PREVIEW}2` }))).mockResolvedValueOnce(sound());
+    expect(await service.preview({ id: '5' })).toMatchObject({ ok: true });
+    expect(String(fetch.mock.calls[4]?.[0])).toBe(`${PREVIEW}2`);
+    fetch.mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(new Response(null, { status: 400 }));
+    expect(await service.preview({ id: '5' })).toMatchObject({ ok: false, error: { message: expect.stringContaining('HTTP 400') } });
   });
 });

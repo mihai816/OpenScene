@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactElement } from 'react';
 const TOLERANCE_SECONDS = 0.12;
 
 /** One file for the whole edit, held to the playhead. */
-export function FinishedSoundAudio({ url, playheadMs, playing, muted }: { readonly url: string; readonly playheadMs: number; readonly playing: boolean; readonly muted: boolean }): ReactElement {
+export function FinishedSoundAudio({ url, playheadMs, playing, muted, level }: { readonly url: string; readonly playheadMs: number; readonly playing: boolean; readonly muted: boolean; readonly level: number }): ReactElement {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const audio = ref.current;
@@ -16,5 +16,6 @@ export function FinishedSoundAudio({ url, playheadMs, playing, muted }: { readon
     void audio.play().catch(() => undefined);
     return () => audio.pause();
   }, [url, playing]);
+  useEffect(() => { if (ref.current) ref.current.volume = level; }, [url, level]);
   return <audio hidden ref={ref} src={url} muted={muted} preload="auto" />;
 }

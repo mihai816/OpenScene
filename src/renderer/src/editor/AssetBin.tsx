@@ -31,7 +31,7 @@ function durationLabel(asset: MediaAsset, failureMessage: string | undefined): s
 export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel, onUseAsset, allowUnreadyPlacement, allowImportWithoutProject }: AssetBinProps): ReactElement {
   const project = editor.project;
   const [songsOpen, setSongsOpen] = useState(false);
-  const [song, setSong] = useInstagramSong(project?.id);
+  const { song, choose } = useInstagramSong(project?.id);
   const usage = project === null ? new Map<string, number>() : countTimelineAssetUsage(project.timeline);
   const kind = filter ?? 'video';
   const availableAssets = project?.assets.filter((asset) => asset.kind === kind) ?? [];
@@ -80,6 +80,6 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
       event.dataTransfer.effectAllowed = 'copy';
     }}
   />
-  {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={project === null ? undefined : setSong} />}
+  {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={project === null ? undefined : choose} />}
   </>;
 }

@@ -5,12 +5,14 @@ import { syncTimelineMediaPlayback, syncTimelineMediaTime, syncTimelineMediaVolu
 import type { ProgramMonitorVisualLayer } from './programMonitorPreview';
 
 /** A picture shown together with the main one, such as another row of a stacked layout. */
-export function ProgramMonitorPicture({ projectId, layer, frame, playing, muted, style: placed }: {
+export function ProgramMonitorPicture({ projectId, layer, frame, playing, muted, level, style: placed }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorVisualLayer;
   readonly frame: { readonly width: number; readonly height: number };
   readonly playing: boolean;
   readonly muted: boolean;
+  /** Turns every sound of the edit down together. */
+  readonly level: number;
   /** Placement and look, worked out by the monitor as for its own picture. */
   readonly style: CSSProperties;
 }): ReactElement | null {
@@ -28,8 +30,8 @@ export function ProgramMonitorPicture({ projectId, layer, frame, playing, muted,
 
   useEffect(() => {
     syncTimelineMediaTime(videoRef.current, layer.sourceTimeMs);
-    syncTimelineMediaVolume({ media: videoRef.current, volume: layer.effects.volume });
-  }, [url, layer.sourceTimeMs, layer.effects.volume]);
+    syncTimelineMediaVolume({ media: videoRef.current, volume: Math.min(1, layer.effects.volume * level) });
+  }, [url, layer.sourceTimeMs, layer.effects.volume, level]);
 
   const speed = clipSpeed(layer.clip);
   useEffect(() => {

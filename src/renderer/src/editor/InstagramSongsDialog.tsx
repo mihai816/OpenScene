@@ -110,7 +110,7 @@ export function InstagramSongsDialog({ open, onOpenChange, chosen, onChoose }: {
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="instagram-songs-dialog" aria-describedby={undefined}>
       <DialogTitle>{t('Instagram songs')}</DialogTitle>
-      <p className="instagram-songs__note">{t(onChoose ? 'The song you use is added when you publish this project as a reel. It is not placed on the timeline.' : 'Open a project to use one of these songs.')}</p>
+      <p className="instagram-songs__note">{t(onChoose ? 'The song you use plays with the video in the preview, and is added when you publish this project as a reel. It is not in the timeline or the MP4.' : 'Open a project to use one of these songs.')}</p>
       <InstagramSongs chosen={chosen} onChoose={onChoose} />
     </DialogContent>
   </Dialog>;
