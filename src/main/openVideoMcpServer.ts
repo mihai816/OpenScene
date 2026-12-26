@@ -43,7 +43,11 @@ import { CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, isAutomaticCaptionId } from '..
 import { restyleCaptions } from '../shared/captionWords';
 import { propertyIsEverPositive } from '../shared/clipKeyframes';
 import { applyTranscriptionCues, type TranscriptionDraft } from '../shared/transcription';
-import { renderEditedFrames } from './editedFrameRenderer';
+import { findBeats, keptRanges, pauseThresholdDb, speechPauses, type VoiceLevels } from '../shared/audioRhythm';
+import { clipSpeed, timelineTimeMsAt } from '../shared/timelineClipGeometry';
+import { levelsDb, readSoundEnergy } from './audioAnalysis';
+import { ExportAssetStagingError } from './exportAssetStaging';
+import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import type { ProjectStore } from './projectStore';
 import type { TranscriptionService } from './transcriptionService';
@@ -86,6 +90,16 @@ async function defaultWatchFrameExtractor(input: {
   return extractVideoFrames({ ffmpegPath: ffmpeg.executablePath, filePath, timestampsMs: input.timestampsMs });
 }
 
+export const REMOVE_PAUSES_DESCRIPTION = 'Tighten a talking edit: listens to the voice clips on the timeline locally, cuts the pauses between phrases from every track and timed title together, and saves a new child edit. ' +
+  'Music tracks that duck under speech (track.mix duckDb) play straight through; other tracks are cut with the voice. Pass assetIds to say which assets carry the voice when music or noise shares the edit. ' +
+  'Sound level only: it does not find filler words. Requires approval.';
+export const removePausesInput = z.object({
+  projectId: z.string().min(1),
+  assetIds: z.array(z.string().min(1)).min(1).max(32).optional().describe('The assets that carry the voice. Omit for every audible clip outside ducked music tracks.'),
+  minPauseMs: z.number().int().min(200).max(5_000).optional().describe('Shortest pause to cut. Default 450; 300 feels fast, 700 relaxed.'),
+  paddingMs: z.number().int().min(0).max(500).optional().describe('Breath left on each side of a cut. Default 90.')
+}).strict();
+
 export const CAPTION_EDIT_DESCRIPTION = 'Caption an edit from its own speech: transcribes the audible clips on the timeline locally with whisper.cpp, times every word, and saves a new child edit with short animated captions. ' +
   'Replaces earlier speech captions and keeps manual titles. Defaults to 3 words at a time with a pop and a highlighted word. Pass assetIds to caption only the clips with a voice. The transcript is not sent to the model. Requires approval.';
 export const captionEditInput = z.object({
@@ -100,6 +114,9 @@ export const captionEditInput = z.object({
   sizePx: z.number().min(8).max(400).optional(),
   placement: z.enum(CAPTION_PLACEMENTS).optional()
 }).strict();
+
+/** Four minutes is a whole song, and as many beats as a model can usefully read. */
+const BEAT_WINDOW_MS = 240_000;
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
@@ -1042,6 +1059,71 @@ export class OpenVideoMcpServer {
         ...(imported.aliases.size ? { importedAssets: [...imported.aliases].map(([alias, assetId]) => ({ alias, assetId })) } : {}) };
     } catch (error) {
       return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
+    }
+  }
+
+  @McpTool({ description: REMOVE_PAUSES_DESCRIPTION, input: removePausesInput })
+  async removeProjectPauses(params: z.infer<typeof removePausesInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const music = new Set(project.timeline.tracks.filter(track => track.kind === 'audio' && (track.mix.duckDb ?? 0) > 0).map(track => track.id));
+      const voices = project.timeline.tracks.filter(track => !music.has(track.id) && (track.kind === 'video' || !track.mix.muted))
+        .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume')
+          && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image'
+          && (params.assetIds === undefined || params.assetIds.includes(clip.assetId)));
+      if (voices.length === 0) return { success: false, error: 'No audible voice clip on this timeline matches.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set(voices.map(clip => clip.assetId)));
+      const heard: VoiceLevels[] = [];
+      for (const clip of voices) {
+        const energy = await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(clip.assetId)!, startMs: clip.sourceStartMs, endMs: clip.sourceEndMs, signal });
+        signal?.throwIfAborted();
+        // No sound at all, such as a silent cutaway, is not somebody pausing.
+        if (energy === null) continue;
+        const levels = levelsDb(energy.full);
+        const thresholdDb = pauseThresholdDb(levels);
+        // Steady sound has no pauses in it, so nothing under it may be cut.
+        if (thresholdDb !== null || levels.some(level => level > -60)) heard.push({ startMs: clip.timelineStartMs, endMs: clipTimelineEndMs(clip), levelsDb: levels, thresholdDb: thresholdDb ?? -Infinity });
+      }
+      const before = timelineDurationMs(project.timeline);
+      const pauses = speechPauses(heard, before, { minPauseMs: params.minPauseMs ?? 450, paddingMs: params.paddingMs ?? 90 });
+      if (pauses.length === 0) return { success: false, error: 'No pauses long enough to cut were found. If music or noise plays under the voice, name the voice assets with assetIds.' };
+      const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source =>
+        retainTimelineRanges(source.timeline, keptRanges(pauses, before), { maxRanges: 500, continuousTrackIds: music }), { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      this.notifyProjectTimelineChanged?.(child.id);
+      const durationMs = timelineDurationMs(child.timeline);
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs, pausesCut: pauses.length, removedMs: Math.round(before - durationMs) };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Cutting pauses was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The tightened edit could not be saved.' };
+    }
+  }
+
+  @McpTool({
+    description: 'Find the beat of a music clip already on the timeline. Returns the tempo and beat times in timeline milliseconds, ready to use as cut points. Analysed locally; read-only. Low confidence means the music has no steady beat. Beats are not grouped into bars.',
+    input: z.object({ projectId: z.string().min(1), clipId: z.string().min(1) }).strict()
+  })
+  async findProjectBeats(params: { projectId: string; clipId: string }) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      const clip = project?.timeline.tracks.flatMap(track => track.clips).find(candidate => candidate.id === params.clipId);
+      if (!project || !clip) return { success: false, error: 'That clip is not on this timeline.' };
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set([clip.assetId]));
+      const endMs = Math.min(clip.sourceEndMs, clip.sourceStartMs + BEAT_WINDOW_MS);
+      const energy = await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(clip.assetId)!, startMs: clip.sourceStartMs, endMs });
+      if (energy === null) return { success: false, error: 'This clip has no readable sound.' };
+      const found = findBeats(energy.bass, energy.full);
+      if (found === null) return { success: false, error: 'No steady beat was found in this clip.' };
+      return { success: true, clipId: clip.id, bpm: Math.round(found.bpm * clipSpeed(clip) * 10) / 10, confidence: found.confidence,
+        beatsMs: found.beatsMs.map(beat => Math.round(timelineTimeMsAt(clip, clip.sourceStartMs + beat))),
+        ...(endMs < clip.sourceEndMs ? { analysedUntilMs: Math.round(timelineTimeMsAt(clip, endMs)) } : {}) };
+    } catch (error) {
+      return { success: false, error: error instanceof ExportAssetStagingError ? error.message : 'The beat could not be analysed.' };
     }
   }
 

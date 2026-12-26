@@ -13,6 +13,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Framing mixed sources](clip-framing.md): output shape, Fit frame and Fill frame.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
+- [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.
 
 - [Desktop-first scope](desktop-focus.md): mobile suspension and restoration boundary.

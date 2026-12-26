@@ -69,16 +69,18 @@ export function sortClipKeyframes(keyframes: readonly ClipKeyframe[]): readonly 
 }
 
 export function parseAudioTrackMix(value: unknown): AudioTrackMix | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['gainDb', 'pan', 'muted'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['gainDb', 'pan', 'muted', 'duckDb'])) return null;
   const gainDb = getBoundedNumber(value.gainDb, AUDIO_TRACK_MIX_RANGES.gainDb.min, AUDIO_TRACK_MIX_RANGES.gainDb.max);
   const pan = getBoundedNumber(value.pan, AUDIO_TRACK_MIX_RANGES.pan.min, AUDIO_TRACK_MIX_RANGES.pan.max);
-  return gainDb === null || pan === null || typeof value.muted !== 'boolean' ? null : { gainDb, pan, muted: value.muted };
+  const duckDb = value.duckDb === undefined ? undefined : getBoundedNumber(value.duckDb, AUDIO_TRACK_MIX_RANGES.duckDb.min, AUDIO_TRACK_MIX_RANGES.duckDb.max);
+  return gainDb === null || pan === null || duckDb === null || typeof value.muted !== 'boolean' ? null : { gainDb, pan, muted: value.muted, ...(duckDb === undefined ? {} : { duckDb }) };
 }
 
 export function isValidAudioTrackMix(mix: AudioTrackMix): boolean {
   return (
     getBoundedNumber(mix.gainDb, AUDIO_TRACK_MIX_RANGES.gainDb.min, AUDIO_TRACK_MIX_RANGES.gainDb.max) !== null &&
     getBoundedNumber(mix.pan, AUDIO_TRACK_MIX_RANGES.pan.min, AUDIO_TRACK_MIX_RANGES.pan.max) !== null &&
+    (mix.duckDb === undefined || getBoundedNumber(mix.duckDb, AUDIO_TRACK_MIX_RANGES.duckDb.min, AUDIO_TRACK_MIX_RANGES.duckDb.max) !== null) &&
     typeof mix.muted === 'boolean'
   );
 }

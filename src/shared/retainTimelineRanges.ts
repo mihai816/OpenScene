@@ -9,11 +9,16 @@ import { parseTimelineDocument } from './timelineValidators';
 export type TimelineRange = { readonly startMs: number; readonly endMs: number };
 
 /** Ripple all tracks and timed text together in the timeline clock. */
-export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonly TimelineRange[]): TimelineDocument {
+export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonly TimelineRange[], options: {
+  readonly maxRanges?: number;
+  /** Tracks that play straight through instead of being cut, such as a music bed. They end where the edit now ends. */
+  readonly continuousTrackIds?: ReadonlySet<string>;
+} = {}): TimelineDocument {
+  const maxRanges = options.maxRanges ?? 32;
   const duration = timelineDurationMs(timeline);
   let offset = 0;
   let previousEnd = 0;
-  if (ranges.length === 0 || ranges.length > 32) throw new Error('Choose between 1 and 32 timeline ranges.');
+  if (ranges.length === 0 || ranges.length > maxRanges) throw new Error(`Choose between 1 and ${maxRanges} timeline ranges.`);
   const cuts = ranges.map(({ startMs, endMs }) => {
     if (!Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) ||
       startMs < previousEnd || endMs <= startMs || endMs > duration) {
@@ -26,7 +31,11 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
   });
   const tracks = timeline.tracks.map(track => ({
     ...track,
-    clips: cuts.flatMap((cut, index) => track.clips.flatMap(clip => {
+    clips: options.continuousTrackIds?.has(track.id) === true ? track.clips.flatMap(clip => {
+      if (clip.timelineStartMs >= offset) return [];
+      const endMs = Math.min(offset, clipTimelineEndMs(clip));
+      return [{ ...clip, sourceEndMs: Math.min(sourceTimeMsAt(clip, endMs), clip.sourceEndMs), keyframes: sliceKeyframes(clip.keyframes, clip.timelineStartMs, endMs) }];
+    }) : cuts.flatMap((cut, index) => track.clips.flatMap(clip => {
       const startMs = Math.max(cut.startMs, clip.timelineStartMs);
       const endMs = Math.min(cut.endMs, clipTimelineEndMs(clip));
       if (endMs <= startMs) return [];
@@ -64,7 +73,8 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
     }];
   }));
   const child = parseTimelineDocument(pruneInvalidTransitions({ schemaVersion: timeline.schemaVersion, tracks, transitions, titles,
-    ...(timeline.output === undefined ? {} : { output: timeline.output }) }));
+    ...(timeline.output === undefined ? {} : { output: timeline.output }),
+    ...(timeline.loudnessLufs === undefined ? {} : { loudnessLufs: timeline.loudnessLufs }) }));
   if (!child) throw new Error('The resulting edit exceeds the timeline limits or contains invalid clips.');
   return child;
 }

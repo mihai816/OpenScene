@@ -4,7 +4,7 @@ import { parseVideoCanvasGraph } from './videoCanvasGraph';
 import { parseTimelineClip, parseTimelineClipV1, parseTimelineClipV2 } from './timelineClipValidators';
 import { parseAudioTrackMix, parseTitles, parseTransitions } from './timelineMetadataValidators';
 import type { MediaKind, PersistedTimelineClip, TimelineDocument, TimelineTrack } from './timelineTypes';
-import { DEFAULT_AUDIO_TRACK_MIX, TIMELINE_SCHEMA_VERSION } from './timelineTypes';
+import { DEFAULT_AUDIO_TRACK_MIX, LOUDNESS_RANGE, TIMELINE_SCHEMA_VERSION } from './timelineTypes';
 import {
   TIMELINE_VALIDATION_LIMITS,
   getMediaKind,
@@ -92,7 +92,7 @@ function parseDocument(
 ): TimelineDocument | null {
   const allowedKeys =
     schemaVersion === TIMELINE_SCHEMA_VERSION
-      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output']
+      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output', 'loudnessLufs']
       : ['schemaVersion', 'tracks'];
   if (!isPlainRecord(value) || !hasAllowedKeys(value, allowedKeys) || value.schemaVersion !== schemaVersion) return null;
   const rawTracks = value.tracks;
@@ -124,6 +124,8 @@ function parseDocument(
   if (canvas?.blocks.some(block => clipIds.has(block.id))) return null;
   const output = value.output === undefined ? undefined : parseOutputFrame(value.output);
   if (output === null) return null;
+  const { loudnessLufs } = value;
+  if (loudnessLufs !== undefined && (typeof loudnessLufs !== 'number' || !(loudnessLufs >= LOUDNESS_RANGE.min && loudnessLufs <= LOUDNESS_RANGE.max))) return null;
   // The key is left off when there is nothing in it, so a document that had no
   // titles is written back exactly as it came: absent and empty already mean the
   // same thing to every reader, and inventing the key would rewrite files that
@@ -132,7 +134,8 @@ function parseDocument(
     schemaVersion: TIMELINE_SCHEMA_VERSION, tracks, transitions,
     ...(titles.length === 0 ? {} : { titles }),
     ...(canvas === undefined ? {} : { canvas }),
-    ...(output === undefined ? {} : { output })
+    ...(output === undefined ? {} : { output }),
+    ...(loudnessLufs === undefined ? {} : { loudnessLufs })
   };
 }
 

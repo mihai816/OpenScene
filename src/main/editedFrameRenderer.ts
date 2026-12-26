@@ -31,9 +31,8 @@ function run(executablePath: string, args: readonly string[]): Promise<boolean> 
 }
 
 /** Media read in place, but only from inside the project's own folder. */
-async function confinedAssetPaths(project: LocalProjectSnapshot, projectDirectory: string): Promise<ReadonlyMap<string, string>> {
+export async function confinedAssetPaths(project: LocalProjectSnapshot, projectDirectory: string, used: ReadonlySet<string>): Promise<ReadonlyMap<string, string>> {
   const root = await realpath(projectDirectory);
-  const used = new Set(project.timeline.tracks.filter((track) => track.kind === 'video').flatMap((track) => track.clips.map((clip) => clip.assetId)));
   const paths = new Map<string, string>();
   for (const asset of project.assets) {
     if (!used.has(asset.id)) continue;
@@ -62,7 +61,8 @@ export async function renderEditedFrames(input: {
   const output = outputFrameFor({ timeline: project.timeline, assets: project.assets });
   const directory = await mkdtemp(join(tmpdir(), 'openscene-edit-frames-'));
   try {
-    const assetPaths = await confinedAssetPaths(project, input.projectDirectory);
+    const pictured = new Set(project.timeline.tracks.filter((track) => track.kind === 'video').flatMap((track) => track.clips.map((clip) => clip.assetId)));
+    const assetPaths = await confinedAssetPaths(project, input.projectDirectory, pictured);
     const visibleTitles = (project.timeline.titles ?? []).filter((title) =>
       input.timestampsMs.some((atMs) => atMs >= title.timelineStartMs - 100 && atMs <= title.timelineEndMs + 100));
     const fonts = await prepareTimelineTitleFonts(ffmpeg.executablePath, visibleTitles);

@@ -338,6 +338,7 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Some decoders/tempo filters emit missing or non-monotonic timestamps.
     // Rebuild from the output sample count before adding timeline silence.
     'asetpts=N/SR/TB',
+    ...denoiseFilters(clip),
     ...volumeFilters(clip, clipOnlyGain(clip), 1),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
@@ -537,6 +538,20 @@ function movingCaptionFilters(
   return draws.length === 0 ? [`[${inputLabel}]null[${outputLabel}]`] : [`[${inputLabel}]${draws.join(',')}[${outputLabel}]`];
 }
 
+/**
+ * Cleaning runs before any level change, so the noise it looks for is the noise that was recorded.
+ *
+ * The floor is fixed rather than tracked: FFmpeg's tracking removed under 1 dB
+ * of ordinary hiss. It stops at -40 dB because above that soft "s" sounds go too.
+ */
+function denoiseFilters(clip: PersistedTimelineClip): readonly string[] {
+  const amount = clip.effects.denoise ?? 0;
+  return amount <= 0 ? [] : ['highpass=f=80', `afftdn=nr=${Number((6 + 12 * amount).toFixed(2))}:nf=${Number((12 * amount - 52).toFixed(2))}`];
+}
+
+/** Both ends of a comparison have to arrive in the same shape. */
+const MIX_FORMAT = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+
 function trackGain(track: AudioTimelineTrack, clip: PersistedTimelineClip): number {
   if (track.mix.muted) {
     return 0;
@@ -553,6 +568,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     'asetpts=PTS-STARTPTS',
     ...tempoFilters(clipSpeed(clip)),
     'asetpts=N/SR/TB',
+    ...denoiseFilters(clip),
     ...volumeFilters(clip, trackGain(track, clip), track.mix.muted ? 0 : Number((10 ** (track.mix.gainDb / 20)).toFixed(8))),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
@@ -742,18 +758,42 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
 
   const audioLabels: string[] = [];
+  const ducked = new Map<string, { readonly duckDb: number; readonly labels: string[] }>();
   audioClips.forEach(({ track, clip, inputIndex: clipInputIndex }, index) => {
     const label = `audio-clip-${index}`;
     filters.push(audioFilter(track, clip, clipInputIndex, label));
-    audioLabels.push(`[${label}]`);
+    const duckDb = track.mix.duckDb ?? 0;
+    if (duckDb <= 0) { audioLabels.push(`[${label}]`); return; }
+    const group = ducked.get(track.id) ?? { duckDb, labels: [] };
+    group.labels.push(`[${label}]`);
+    ducked.set(track.id, group);
   });
   videoAudioClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const label = `video-audio-${index}`;
     filters.push(videoAudioFilter(clip, clipInputIndex, label));
     audioLabels.push(`[${label}]`);
   });
+  const mixed = (labels: readonly string[]): string => `${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0`;
+  if (ducked.size > 0 && audioLabels.length > 0) {
+    // The compressor stops when either side does, so the voice is padded to the
+    // end. `mix` sets the floor: however hard it squeezes, the untouched share
+    // keeps the music from dropping further than asked.
+    const groups = [...ducked.values()];
+    filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad=whole_dur=${seconds(durationMs)},asplit=${groups.length + 1}[voice]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
+    audioLabels.push('[voice]');
+    groups.forEach(({ duckDb, labels }, index) => {
+      const mix = Number((1 - 10 ** (-duckDb / 20)).toFixed(4));
+      filters.push(`${mixed(labels)},${MIX_FORMAT}[bed-${index}]`,
+        `[bed-${index}][voice-key-${index}]sidechaincompress=threshold=0.01:ratio=20:attack=40:release=500:mix=${mix}[ducked-${index}]`);
+      audioLabels.push(`[ducked-${index}]`);
+    });
+  } else {
+    audioLabels.push(...[...ducked.values()].flatMap(({ labels }) => labels));
+  }
   if (audioLabels.length > 0) {
-    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,asetpts=N/SR/TB[audio-out]`);
+    // `loudnorm` works at 192 kHz internally and would leave the file there.
+    const loudness = input.timeline.loudnessLufs === undefined ? '' : `,loudnorm=I=${input.timeline.loudnessLufs}:TP=-1.5:LRA=11,aresample=48000`;
+    filters.push(`${mixed(audioLabels)}${loudness},asetpts=N/SR/TB[audio-out]`);
   }
 
   args.push('-filter_complex', filters.join(';'), '-map', '[video-out]');

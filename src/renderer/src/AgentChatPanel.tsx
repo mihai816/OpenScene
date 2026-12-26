@@ -27,6 +27,8 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   createProjectEdit: 'Create child edit',
   captionProjectEdit: 'Add spoken captions',
   watchProjectEdit: 'Watch the edit',
+  removeProjectPauses: 'Cut the pauses',
+  findProjectBeats: 'Find the beat',
   createAutoClipShorts: 'AutoClip 쇼츠 만들기',
   transcribeProjectVideoRange: 'Transcribe media range',
   exportProjectVideo: 'Export video',
