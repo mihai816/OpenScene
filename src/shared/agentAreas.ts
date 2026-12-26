@@ -37,9 +37,9 @@ const JOBS: Record<AgentJob, { readonly purpose: string; readonly tools: readonl
     guidance: 'For requested voice narration, discover getSpeechGenerationOptions, select a connected provider/voice and use generateProjectSpeech only after exact per-call approval. Script text is sent to that provider and may incur charges. Never silently regenerate or reuse an always approval for another voice request. Returned audio asset IDs can be placed through a separate createProjectEdit batch in the same verified project family. Generated speech should be listened to before claiming exact wording.'
   },
   publish: {
-    purpose: 'uploading to YouTube, Instagram or TikTok, or reading the numbers of a published video',
-    tools: ['listPublishingAccounts', 'publishExportedVideo', 'getPublishedVideoStats'],
-    guidance: 'To publish, call listPublishingAccounts, use a finished export, then publishExportedVideo for the platform the user named. Never publish without being asked. Read results with getPublishedVideoStats.'
+    purpose: 'uploading to YouTube, Instagram or TikTok, trending Instagram songs, or reading the numbers of a published video',
+    tools: ['listPublishingAccounts', 'findInstagramSounds', 'publishExportedVideo', 'getPublishedVideoStats'],
+    guidance: 'To publish, call listPublishingAccounts, use a finished export, then publishExportedVideo for the platform the user named. Never publish without being asked. For a trending song on a reel, call findInstagramSounds and let the user pick. Read results with getPublishedVideoStats.'
   },
   generate: {
     purpose: 'creating new video or images with Google Flow',

@@ -4,6 +4,7 @@ import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type Configu
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
 import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
 import { COMFY_SHOT_CHANNELS, type ComfyShotJob, type ComfyShotStart, type ComfyShotJobRequest } from '../shared/comfyShot';
@@ -97,6 +98,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   disconnectPublishingAccount(platform: PublishPlatform): Promise<ApiResponse<{ disconnected: boolean }>>;
   uploadExport(input: PublishVideo): Promise<ApiResponse<PublishReceipt>>;
   saveExportFile(input: { readonly jobId: string; readonly name: string }): Promise<ApiResponse<{ saved: boolean }>>;
+  listInstagramSounds(input: ListInstagramSounds): Promise<ApiResponse<InstagramSoundListing>>;
+  previewInstagramSound(input: { readonly id: string }): Promise<ApiResponse<InstagramSoundPreview>>;
   importShotReference(input: ImportShotReferenceInput): Promise<ApiResponse<MediaAsset>>;
   generateReferenceImage(input: GenerateReferenceImageInput): Promise<ApiResponse<MediaAsset>>;
   onSpeechSaved(listener: (projectId: string, asset: import('../shared/timelineTypes').MediaAsset) => void): () => void;
@@ -266,6 +269,8 @@ const videoTool: VideoToolApi = {
   disconnectPublishingAccount: platform => ipcRenderer.invoke(PUBLISH_CHANNELS.disconnect, platform),
   uploadExport: input => ipcRenderer.invoke(PUBLISH_CHANNELS.upload, input),
   saveExportFile: input => ipcRenderer.invoke(PUBLISH_CHANNELS.saveFile, input),
+  listInstagramSounds: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.list, input),
+  previewInstagramSound: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.preview, input),
   importShotReference: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.importReference, input),
   generateReferenceImage: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.generateImage, input),
   onSpeechSaved: listener => {

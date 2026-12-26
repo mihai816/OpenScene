@@ -17,7 +17,7 @@ const youtubeVideo = (channelId = 'channel-1') => Response.json({ items: [{ snip
 describe('publishing tools', () => {
   it('ask before every upload and stay out of the MCP server', async () => {
     const names = (await createAgentChatTools(new OpenVideoMcpServer())).map((tool) => tool.name), served = (getOpenVideoMcpDefinition()?.tools ?? []).map((tool) => tool.name);
-    for (const name of ['publishExportedVideo', 'getPublishedVideoStats']) {
+    for (const name of ['publishExportedVideo', 'getPublishedVideoStats', 'findInstagramSounds']) {
       expect(names).toContain(name); expect(served).not.toContain(name);
       expect(AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name) || FULL_ACCESS_TOOL_NAMES.has(name) || FULL_ACCESS_LOCAL_MODEL_TOOL_NAMES.has(name)).toBe(false);
       expect(agentApprovalGroup(name)).toBeUndefined();
@@ -35,6 +35,17 @@ describe('publishing tools', () => {
     const input = { platform: 'tiktok', jobId: 'job-1', accountId: 'me', title: 'Title', caption: '', privacy: 'private', madeForKids: false };
     expect(JSON.parse(await call('publishExportedVideo', input))).toMatchObject({ success: true, id: 'draft-1', kind: 'draft' });
     expect(upload).toHaveBeenCalledWith(input);
+  });
+  it('publish a song only under the title Instagram gave it', async () => {
+    const server = new OpenVideoMcpServer(), upload = vi.fn(async () => ok({ id: 'reel-1', kind: 'published' as const }));
+    server.publishing = { ...service({}).publishing, upload };
+    server.instagramSounds = { list: vi.fn(async () => ok({ kind: 'music' as const, sounds: [], droppedOff: [] })), titleOf: id => id === '1' ? 'Real title' : undefined };
+    const tools = await createAgentChatTools(server), call = async (name: string, args: object) => JSON.parse(String(await tools.find((tool) => tool.name === name)!.invoke(args)));
+    expect(await call('findInstagramSounds', { kind: 'music' })).toMatchObject({ success: true, sounds: [] });
+    const input = { platform: 'instagram', jobId: 'job-1', accountId: 'me', title: 'Title', caption: '', privacy: 'public', madeForKids: false, song: { id: '1', title: 'Another title', songVolume: 100, videoVolume: 50 } };
+    expect(await call('publishExportedVideo', input)).toMatchObject({ success: false });
+    expect(upload).not.toHaveBeenCalled();
+    expect(await call('publishExportedVideo', { ...input, song: { ...input.song, title: 'Real title' } })).toMatchObject({ success: true, id: 'reel-1' });
   });
 });
 

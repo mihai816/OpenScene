@@ -61,7 +61,9 @@ import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
 import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
+import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
+import { createInstagramSoundService } from './instagramSounds';
 import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
 import { fail, ok } from './ipcResponses';
 import { resolvePreloadScriptPath } from './preloadPath';
@@ -229,6 +231,7 @@ const publishingService = createPublishingService(credentialStore, exportIpcServ
     ? await dialog.showSaveDialog(reaAnalysisWindow, options) : await dialog.showSaveDialog(options);
   return result.canceled ? undefined : result.filePath;
 });
+const instagramSounds = createInstagramSoundService({ account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json') });
 
 function notifyProjectTimelineChanged(projectId: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -558,6 +561,11 @@ async function installIpcHandlers(): Promise<void> {
     ipcMain.handle(PUBLISH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
       ? publishingService[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
   }
+  for (const action of ['list', 'preview'] as const) {
+    ipcMain.handle(INSTAGRAM_SOUND_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
+      ? instagramSounds[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
+  }
+  instagramSounds.startDailyChecks();
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
@@ -738,6 +746,7 @@ async function installIpcHandlers(): Promise<void> {
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
   mcpServerInstance.publishing = publishingService;
+  mcpServerInstance.instagramSounds = instagramSounds;
   mcpServerInstance.subjectTracking = () => subjectTracking.mode;
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
@@ -866,6 +875,7 @@ let shutdownComplete = false;
 app.on('before-quit', event => {
   productionAssets.shutdown();
   publishingService.shutdown();
+  instagramSounds.shutdown();
   if (shutdownComplete) return;
   event.preventDefault();
   if (shutdownStarted) return;

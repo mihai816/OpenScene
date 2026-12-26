@@ -22,6 +22,15 @@ export type ConnectPublishAccount = {
   readonly instagramAccountId?: string;
 };
 
+/** Instagram accepts 1 to 100 for both, so neither can be silenced here. */
+export const REEL_VOLUME = { min: 1, max: 100 } as const;
+export type ReelSong = {
+  readonly id: string;
+  readonly title: string;
+  readonly songVolume: number;
+  readonly videoVolume: number;
+};
+
 export type PublishVideo = {
   readonly jobId: string;
   readonly accountId: string;
@@ -30,6 +39,8 @@ export type PublishVideo = {
   readonly caption: string;
   readonly privacy: 'private' | 'unlisted' | 'public';
   readonly madeForKids: boolean;
+  /** Instagram only: a song from its library, joined to the reel by Instagram when it is published. */
+  readonly song?: ReelSong;
 };
 
 export type PublishStats = {

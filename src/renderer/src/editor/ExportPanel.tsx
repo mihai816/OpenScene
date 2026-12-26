@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import type { LocalExportJob } from '../../../shared/exportTypes';
 import { DEFAULT_METADATA_PRIVACY_MODE, METADATA_PRIVACY_MODES, metadataPrivacyPlan, metadataPrivacyVerificationSummary, type MetadataPrivacyMode } from '../../../shared/metadataPrivacy';
 import { automaticCaptionTitles, DEFAULT_SUBTITLE_DELIVERY, SUBTITLE_SIDECAR_FORMATS, type SubtitleDelivery, type SubtitleSidecarFormat } from '../../../shared/subtitleDelivery';
+import { exportableAudioTracks } from '../../../shared/exportSound';
 import { outputFrameFor, type FramePreference } from '../../../shared/outputFrame';
 import {
   DEFAULT_EXPORT_FRAME,
@@ -64,7 +65,13 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
   const [subtitleDelivery, setSubtitleDelivery] = useState<SubtitleDelivery>(DEFAULT_SUBTITLE_DELIVERY);
   const [metadataPrivacyMode, setMetadataPrivacyMode] = useState<MetadataPrivacyMode>(DEFAULT_METADATA_PRIVACY_MODE);
 
+  /** Left out of the next export only. Everything is kept unless somebody says otherwise. */
+  const [excludedAudioTrackIds, setExcludedAudioTrackIds] = useState<readonly string[]>([]);
+  const audioTracks = useMemo(() => project === null ? [] : exportableAudioTracks(project.timeline), [project]);
+  const [audioTracksByJob, setAudioTracksByJob] = useState<ReadonlyMap<string, number>>(() => new Map());
+
   useEffect(() => {
+    setExcludedAudioTrackIds([]);
     setUnavailableReason('');
     setActionStatus(null);
     setSubtitleDelivery(DEFAULT_SUBTITLE_DELIVERY);
@@ -139,21 +146,26 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
     setIsStarting(true);
     setActionStatus(null);
     setUnavailableReason('');
+    const excluded = audioTracks.filter(track => excludedAudioTrackIds.includes(track.id)).map(track => track.id);
     try {
       const response = await window.videoTool.startExportJob({
         projectId: project.id,
         ...(frame === null ? {} : { width: frame.width, height: frame.height }),
         subtitleDelivery,
-        metadataPrivacyMode
+        metadataPrivacyMode,
+        ...(excluded.length === 0 ? {} : { excludedAudioTrackIds: excluded })
       });
-      if (response.ok) setJob(response.value);
+      if (response.ok) {
+        setJob(response.value);
+        setAudioTracksByJob(current => new Map(current).set(response.value.id, audioTracks.length - excluded.length));
+      }
       else setUnavailableReason(errorMessage(response.error));
     } catch {
       setUnavailableReason(t('Could not start the MP4 export.'));
     } finally {
       setIsStarting(false);
     }
-  }, [actionState.canStart, frame, metadataPrivacyMode, project, setJob, subtitleDelivery, t]);
+  }, [actionState.canStart, audioTracks, excludedAudioTrackIds, frame, metadataPrivacyMode, project, setJob, subtitleDelivery, t]);
 
   const cancelExport = useCallback(async (): Promise<void> => {
     if (job === null || !actionState.canCancel) return;
@@ -234,6 +246,18 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
       </label>
       <span>{t('Sidecars contain automatic captions only; manual timeline titles remain in the MP4.')}</span>
     </fieldset>
+    {project !== null && audioTracks.length > 0 && <fieldset className="export-panel__captions" disabled={isStarting || actionState.canCancel}>
+      <legend>{t('Sound in this export')}</legend>
+      {audioTracks.map(track => {
+        const names = [...new Set(track.clips.map(clip => project.assets.find(asset => asset.id === clip.assetId)?.displayName))].filter(Boolean).join(', ');
+        return <label key={track.id}>
+          <input type="checkbox" checked={!excludedAudioTrackIds.includes(track.id)}
+            onChange={event => setExcludedAudioTrackIds(current => event.target.checked ? current.filter(id => id !== track.id) : [...current, track.id])} />
+          {names === '' ? track.name : `${track.name}: ${names}`}
+        </label>;
+      })}
+      <span>{t('Clear a sound to leave it out of this file, for example a song you will add in TikTok or Instagram. The project keeps it.')}</span>
+    </fieldset>}
     <fieldset className="export-panel__privacy" disabled={!hasProject || isStarting || actionState.canCancel}>
       <legend>{t('Metadata and provenance')}</legend>
       <label htmlFor="export-metadata-privacy">
@@ -270,7 +294,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
       <progress id="export-progress" max={100} value={statusView.progressValue} aria-valuetext={`${statusView.progressValue}%`} />
     </label>
     {project && (!dialog || dialog.open) && <ExportDelivery key={project.id}
-      job={job} name={project.name} onOpenAccounts={onOpenPublishing} onBusyChange={setDeliveryBusy} />}
+      job={job} projectId={project.id} hasAudioTracks={job !== null && (audioTracksByJob.get(job.id) ?? 0) > 0} name={project.name} onOpenAccounts={onOpenPublishing} onBusyChange={setDeliveryBusy} />}
     {actionStatus !== null && <StatusCard className="export-panel__status" tone={actionStatus.tone}>{actionStatus.text}</StatusCard>}
   </>;
 

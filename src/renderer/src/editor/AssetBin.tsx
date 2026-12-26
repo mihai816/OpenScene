@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 
 import { EditorMediaLibrary, type MediaLibraryAsset } from './workbench/EditorMediaLibrary';
 import { formatBytes, formatDuration } from '../format';
@@ -6,6 +6,8 @@ import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFil
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
+import { InstagramSongsDialog } from './InstagramSongsDialog';
+import { useInstagramSong } from './instagramSongPreference';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type AssetBinProps = {
@@ -28,6 +30,8 @@ function durationLabel(asset: MediaAsset, failureMessage: string | undefined): s
 
 export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel, onUseAsset, allowUnreadyPlacement, allowImportWithoutProject }: AssetBinProps): ReactElement {
   const project = editor.project;
+  const [songsOpen, setSongsOpen] = useState(false);
+  const [song, setSong] = useInstagramSong(project?.id);
   const usage = project === null ? new Map<string, number>() : countTimelineAssetUsage(project.timeline);
   const kind = filter ?? 'video';
   const availableAssets = project?.assets.filter((asset) => asset.kind === kind) ?? [];
@@ -43,7 +47,8 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
-  return <EditorMediaLibrary
+  return <>
+  <EditorMediaLibrary
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}
@@ -57,6 +62,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     onFiltersChange={onFiltersChange}
     onImport={() => { void editor.importAssets([kind], { placeFirstVideo: true }); }}
     {...(filter === undefined ? { onImportReference: () => { void editor.importAssets(['image']); } } : {})}
+    {...(filter === 'audio' ? { onBrowseSongs: () => setSongsOpen(true) } : {})}
     onSelect={(assetId) => {
       editor.setSelectedAssetId(assetId);
       editor.setSelectedClipId('');
@@ -73,5 +79,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
       event.dataTransfer.setData(TIMELINE_MEDIA_DRAG_TYPE, JSON.stringify({ kind: 'asset', assetId }));
       event.dataTransfer.effectAllowed = 'copy';
     }}
-  />;
+  />
+  {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={project === null ? undefined : setSong} />}
+  </>;
 }

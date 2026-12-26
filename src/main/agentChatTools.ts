@@ -3,7 +3,7 @@ import type { InstanceResolver } from '@theorvane/type-mcp';
 import { createLangChainTools } from '@theorvane/type-mcp/langchain';
 import {
   CAPTION_EDIT_DESCRIPTION, captionEditInput, MAP_SOURCE_DESCRIPTION, mapSourceInput, MEASURE_EDIT_DESCRIPTION, measureEditInput, OpenVideoMcpServer,
-  FOLLOW_SUBJECT_DESCRIPTION, followSubjectInput, FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
+  EXCLUDED_AUDIO_DESCRIPTION, excludedAudioInput, FOLLOW_SUBJECT_DESCRIPTION, followSubjectInput, FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
 } from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
@@ -136,14 +136,15 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     schema: z.object({ jobId: z.string().min(1), resultProjectIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
   const exportVideo = tool(async (args, config) => {
     const report = toolProgressReporter(config);
-    const { projectId, metadataPrivacyMode } = args;
+    const { projectId, metadataPrivacyMode, excludedAudioTrackIds } = args;
     return JSON.stringify(await instance.exportProjectVideoForChat({
-      projectId, ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode })
+      projectId, ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode }),
+      ...(excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds })
     }, config?.signal, percent => report?.({ stage: 'rendering', percent })));
   }, {
     name: 'exportProjectVideo',
-    description: 'Render the current saved project timeline to a local MP4 and wait for the real export result. Requires approval.',
-    schema: z.object({ projectId: z.string().min(1), metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional() }).strict()
+    description: 'Render the current saved project timeline to a local MP4 and wait for the real export result. ' + EXCLUDED_AUDIO_DESCRIPTION + ' Requires approval.',
+    schema: z.object({ projectId: z.string().min(1), metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional(), excludedAudioTrackIds: excludedAudioInput }).strict()
   });
   const createEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
@@ -213,7 +214,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
   return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
-    ...createPublishAgentTools(() => instance.publishing), openTools];
+    ...createPublishAgentTools(() => instance.publishing, () => instance.instagramSounds), openTools];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

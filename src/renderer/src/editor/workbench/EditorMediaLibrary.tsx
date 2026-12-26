@@ -30,6 +30,7 @@ export type EditorMediaLibraryProps = {
   readonly onFiltersChange: (filters: MediaLibraryFilters) => void;
   readonly onImport: () => void;
   readonly onImportReference?: () => void;
+  readonly onBrowseSongs?: () => void;
   readonly onSelect: (assetId: string) => void;
   readonly onPlace: () => void;
   readonly placeLabel?: string;
@@ -70,6 +71,7 @@ export function EditorMediaLibrary({
   onFiltersChange,
   onImport,
   onImportReference,
+  onBrowseSongs,
   onSelect,
   onPlace,
   placeLabel = 'Place on timeline',
@@ -116,6 +118,8 @@ export function EditorMediaLibrary({
         >
           {t(placeLabel)}
         </button>
+        {onBrowseSongs && <button type="button" className="button asset-bin__toolbar-button asset-bin__remove"
+          onClick={onBrowseSongs}>{t('Trending on Instagram')}</button>}
         {onRemove && <button type="button" className="button asset-bin__toolbar-button asset-bin__remove"
           disabled={busy || selectedAsset === null || removalBlocked}
           title={t(removalBlocked ? 'Remove the file’s clips from the timeline or canvas first.' : 'Remove selected file from project')}

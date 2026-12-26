@@ -99,7 +99,8 @@ export async function sendVideo(input: PublishVideo, account: { accessToken: str
 
   if (input.caption.length > 2200) throw new Error('Instagram captions are limited to 2200 characters.');
   const accountPath = `${INSTAGRAM_API}/${encodeURIComponent(account.accountId)}`;
-  const container = json({ media_type: 'REELS', upload_type: 'resumable', caption: input.caption });
+  const container = json({ media_type: 'REELS', upload_type: 'resumable', caption: input.caption,
+    ...(input.song === undefined ? {} : { audio_configuration: { audio_id: input.song.id, audio_volume: input.song.songVolume, video_volume: input.song.videoVolume } }) });
   const { id, uri } = await platformJson(`${accountPath}/media`, idResponse.extend({ uri: z.string() }),
     { method: 'POST', signal, body: container.body, headers: { ...headers, ...container.headers } });
   const uploaded = await sendFile(uploadUrl(uri, ['rupload.facebook.com']), path, {

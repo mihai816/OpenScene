@@ -19,6 +19,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Publishing from the agent](agent-publishing.md): uploads with approval, and reading a video's numbers.
 - [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
+- [Trending songs and sound left out of an export](instagram-songs.md): Instagram's song list, daily tracking, and exporting without a track.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
 - [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.

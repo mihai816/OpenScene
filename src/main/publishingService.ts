@@ -2,7 +2,7 @@
 import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { PUBLISH_PLATFORMS, type PublishAccount, type PublishReceipt, type PublishStats, type PublishPlatform } from '../shared/publishing';
+import { PUBLISH_PLATFORMS, REEL_VOLUME, type PublishAccount, type PublishReceipt, type PublishStats, type PublishPlatform } from '../shared/publishing';
 import type { ApiResponse } from '../shared/models';
 import type { CredentialStore } from './credentialStore';
 import type { ExportIpcService } from './exportIpcService';
@@ -13,10 +13,12 @@ import { INSTAGRAM_API, platformJson, sendVideo } from './publishVideo';
 
 const platformSchema = z.enum(['youtube', 'tiktok', 'instagram']);
 const jobId = z.string().regex(/^[\w-]{1,128}$/u);
+const volume = z.number().int().min(REEL_VOLUME.min).max(REEL_VOLUME.max);
 const uploadSchema = z.strictObject({
   platform: platformSchema, jobId, accountId: z.string().min(1).max(200), title: z.string().trim().min(1).max(100), caption: z.string().max(5000),
-  privacy: z.enum(['private', 'unlisted', 'public']), madeForKids: z.boolean()
-});
+  privacy: z.enum(['private', 'unlisted', 'public']), madeForKids: z.boolean(),
+  song: z.strictObject({ id: z.string().regex(/^\d{1,40}$/u), title: z.string().min(1).max(300), songVolume: volume, videoVolume: volume }).optional()
+}).refine(input => input.song === undefined || input.platform === 'instagram');
 const credentialsSchema = z.object({
   accountId: z.string(), label: z.string(), accessToken: z.string(),
   refreshToken: z.string().optional(), expiresAt: z.number().optional(),
@@ -52,6 +54,11 @@ export function createPublishingService(
   };
   return {
     shutdown: () => lifecycle.abort(),
+    /** For other main-process services only; it carries the token, so it is never an IPC action. */
+    async instagramAccount(): Promise<{ readonly accountId: string; readonly accessToken: string } | null> {
+      const saved = await load('instagram');
+      return saved && { accountId: saved.accountId, accessToken: saved.accessToken };
+    },
     async accounts(): Promise<ApiResponse<readonly PublishAccount[]>> {
       try {
         const accounts = await Promise.all(PUBLISH_PLATFORMS.map(async ({ id }) => {
@@ -137,7 +144,8 @@ export function createPublishingService(
         account = current;
         const size = (await stat(output.value)).size;
         if (size <= 0) return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video is empty.');
-        return ok(await sendVideo(input, account, output.value, size, signal));
+        const { song, ...video } = input;
+        return ok(await sendVideo(song === undefined ? video : { ...video, song }, account, output.value, size, signal));
       } catch (error) {
         return fail('UNKNOWN_ERROR', error instanceof Error && !(error instanceof z.ZodError) ? error.message : 'The platform did not acknowledge the upload. Check the account before retrying.');
       } finally {

@@ -89,6 +89,22 @@ describe('export delivery', () => {
     }
   });
 
+  it('hands a chosen song to Instagram with the reel, and to no other platform', async () => {
+    const song = { id: '587784541076604', title: 'Song', songVolume: 80, videoVolume: 1 };
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: 'container-id', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/container-id' }))
+      .mockResolvedValueOnce(Response.json({ success: true })).mockResolvedValueOnce(Response.json({ status_code: 'FINISHED' })).mockResolvedValueOnce(Response.json({ id: 'reel-id' }));
+    vi.stubGlobal('fetch', fetch);
+    const store = { setCredential: vi.fn(), getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({ ...account, label: 'Me' })) };
+    const service = createPublishingService(store, { completedOutput: vi.fn().mockResolvedValue(ok(file)) }, vi.fn(), async () => undefined);
+
+    await expect(service.upload({ ...input, song })).resolves.toMatchObject({ ok: false });
+    await expect(service.upload({ ...input, platform: 'instagram', song: { ...song, videoVolume: 0 } })).resolves.toMatchObject({ ok: false });
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(service.upload({ ...input, platform: 'instagram', song })).resolves.toEqual(ok({ id: 'reel-id', kind: 'published' }));
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ media_type: 'REELS', audio_configuration: { audio_id: song.id, audio_volume: 80, video_volume: 1 } });
+  });
+
   it('checks the confirmed account before any network calls and saves the local MP4 independently', async () => {
     const saved = join(directory, 'chosen.mp4');
     const store = { setCredential: vi.fn(), getCredentialValue: vi.fn().mockResolvedValue(JSON.stringify({ ...account, accountId: 'other-id', label: 'Other account' })) };
