@@ -5,7 +5,7 @@ import { prepareProjectAssetImports, resolveImportedAssetAliases } from './proje
 import { getSavedProjectFamily } from './projectEditFamily';
 import { planAutoClipEdit } from '../shared/autoClipPlan';
 import { getMcpServerDefinition, McpResource, McpServer, McpTool } from '@theorvane/type-mcp';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
@@ -25,11 +25,12 @@ import {
   CLIP_MOTION_PRESETS,
   DEFAULT_CLIP_EFFECTS,
   type ClipEffects,
+  type LocalProjectSnapshot,
   type TimelineTrack
 } from '../shared/timelineTypes';
 import { connectVideoClips } from '../shared/videoCanvas';
 import { agentFocusResultViolation, type AgentEditFocus } from '../shared/agentEditFocus';
-import { applyEditorOperations, editingCapabilities } from '../shared/editorOperations';
+import { applyEditorOperations, editingCapabilities, type EditorOperationIssue } from '../shared/editorOperations';
 import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
@@ -40,7 +41,16 @@ import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
 import { resolveVideoInspectionRange, sampleVideoInspectionSeconds } from '../shared/videoInspectionRange';
 import type { ExportIpcService } from './exportIpcService';
-import { renderEditedFrames } from './editedFrameRenderer';
+import { CAPTION_ANIMATIONS, CAPTION_PLACEMENTS, isAutomaticCaptionId } from '../shared/captionStyle';
+import { socialSafeArea } from '../shared/socialSafeArea';
+import { restyleCaptions } from '../shared/captionWords';
+import { propertyIsEverPositive } from '../shared/clipKeyframes';
+import { applyTranscriptionCues, type TranscriptionDraft } from '../shared/transcription';
+import { findBeats, keptRanges, pauseThresholdDb, speechPauses, type VoiceLevels } from '../shared/audioRhythm';
+import { clipSpeed, timelineTimeMsAt } from '../shared/timelineClipGeometry';
+import { levelsDb, readSoundEnergy } from './audioAnalysis';
+import { ExportAssetStagingError } from './exportAssetStaging';
+import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import type { ProjectStore } from './projectStore';
 import type { TranscriptionService } from './transcriptionService';
@@ -60,6 +70,41 @@ import {
 
 /** Clip length used only when an asset has no probed duration yet. */
 const FALLBACK_CLIP_DURATION_MS = 5_000;
+
+function projectEditRevision(source: LocalProjectSnapshot): string {
+  return createHash('sha256').update(JSON.stringify([source.id, source.updatedAt, source.timeline, source.assets])).digest('hex');
+}
+
+function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevision: string): void {
+  if (projectEditRevision(source) !== expectedRevision) {
+    throw new Error('The saved project changed. Create a fresh proposal before applying it.');
+  }
+}
+
+class ProjectEditValidationError extends Error {
+  constructor(message: string, readonly issue: EditorOperationIssue) { super(message); }
+}
+
+function applyProjectEditTimeline(
+  source: LocalProjectSnapshot,
+  edit: z.infer<typeof projectEditInput>,
+  operations: readonly Record<string, unknown>[],
+  editFocus: AgentEditFocus
+) {
+  if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
+  if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) {
+    throw new Error('An import alias conflicts with an existing asset.');
+  }
+  const result = applyEditorOperations(source.timeline, operations, source.assets);
+  if (!result.success) {
+    if (result.issue) throw new ProjectEditValidationError(result.error, result.issue);
+    throw new Error(result.error);
+  }
+  const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
+  if (violation) throw new Error(violation);
+  return result.timeline;
+}
+
 /** Injectable frame extractor so tests never need a real FFmpeg runtime. */
 export type WatchFrameExtractor = (input: {
   readonly filePath: string;
@@ -82,6 +127,34 @@ async function defaultWatchFrameExtractor(input: {
   }
   return extractVideoFrames({ ffmpegPath: ffmpeg.executablePath, filePath, timestampsMs: input.timestampsMs });
 }
+
+export const REMOVE_PAUSES_DESCRIPTION = 'Tighten a talking edit: listens to the voice clips on the timeline locally, cuts the pauses between phrases from every track and timed title together, and saves a new child edit. ' +
+  'Music tracks that duck under speech (track.mix duckDb) play straight through; other tracks are cut with the voice. Pass assetIds to say which assets carry the voice when music or noise shares the edit. ' +
+  'Sound level only: it does not find filler words. Requires approval.';
+export const removePausesInput = z.object({
+  projectId: z.string().min(1),
+  assetIds: z.array(z.string().min(1)).min(1).max(32).optional().describe('The assets that carry the voice. Omit for every audible clip outside ducked music tracks.'),
+  minPauseMs: z.number().int().min(200).max(5_000).optional().describe('Shortest pause to cut. Default 450; 300 feels fast, 700 relaxed.'),
+  paddingMs: z.number().int().min(0).max(500).optional().describe('Breath left on each side of a cut. Default 90.')
+}).strict();
+
+export const CAPTION_EDIT_DESCRIPTION = 'Caption an edit from its own speech: transcribes the audible clips on the timeline locally with whisper.cpp, times every word, and saves a new child edit with short animated captions. ' +
+  'Replaces earlier speech captions and keeps manual titles. Defaults to 3 words at a time with a pop and a highlighted word. Pass assetIds to caption only the clips with a voice. The transcript is not sent to the model. Requires approval.';
+export const captionEditInput = z.object({
+  projectId: z.string().min(1),
+  assetIds: z.array(z.string().min(1)).min(1).max(32).optional().describe('Only these timeline assets. Omit for every audible clip.'),
+  language: z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional(),
+  preset: z.enum(['clean', 'boxed', 'cinema', 'social']).optional(),
+  maxWords: z.number().int().min(1).max(12).optional(),
+  highlightColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe('null turns the lit word off.'),
+  animation: z.enum(CAPTION_ANIMATIONS).optional(),
+  uppercase: z.boolean().optional(),
+  sizePx: z.number().min(8).max(400).optional(),
+  placement: z.enum(CAPTION_PLACEMENTS).optional()
+}).strict();
+
+/** Four minutes is a whole song, and as many beats as a model can usefully read. */
+const BEAT_WINDOW_MS = 240_000;
 
 @McpServer({ name: 'openvideo-mcp-server', version: '0.1.0' })
 export class OpenVideoMcpServer {
@@ -219,6 +292,8 @@ export class OpenVideoMcpServer {
         return { success: false, error: `Project ${params.projectId} not found.` };
       }
 
+      const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
+      const safeArea = socialSafeArea(frame);
       return {
         success: true,
         project: {
@@ -235,10 +310,10 @@ export class OpenVideoMcpServer {
             height: asset.metadata?.height
           })),
           // The frame an export renders into, and whether output.set chose it.
-          output: {
-            ...outputFrameFor({ timeline: project.timeline, assets: project.assets }),
-            setBy: project.timeline.output === undefined ? 'leading-clip' : 'project'
-          },
+          output: { ...frame, setBy: project.timeline.output === undefined ? 'leading-clip' : 'project' },
+          // Output pixels, from the top left, that social apps leave uncovered. Vertical frames only.
+          ...(safeArea === null ? {} : { safeArea }),
+          ...(project.timeline.loudnessLufs === undefined ? {} : { loudnessLufs: project.timeline.loudnessLufs }),
           timeline: {
             tracks: project.timeline.tracks.map((track) => ({
               id: track.id,
@@ -264,7 +339,7 @@ export class OpenVideoMcpServer {
             })),
             // Both were invisible: an agent asked about a caption could not tell
             // one existed, let alone edit it.
-            titles: project.timeline.titles ?? [],
+            titles: (project.timeline.titles ?? []).map(({ words, ...title }) => ({ ...title, ...(words === undefined ? {} : { wordTimed: true }) })),
             transitions: project.timeline.transitions,
             canvas: project.timeline.canvas ?? EMPTY_CANVAS_GRAPH
           }
@@ -783,7 +858,7 @@ export class OpenVideoMcpServer {
     description:
       'Put a transition on the cut nearest a moment, or take one off. A transition needs two clips that ' +
       'touch on the same video track, and has to fit inside both — it is refused otherwise rather than ' +
-      'shortened silently. All three kinds render as a dip through black, because clips do not overlap. ' +
+      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black. ' +
       'This changes a saved project and requires explicit user approval.',
     input: z.object({
       projectId: z.string().min(1),
@@ -1002,30 +1077,157 @@ export class OpenVideoMcpServer {
       retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
   }
 
+  async getProjectEditDraftRevision(projectId: string): Promise<string | null> {
+    const source = await this.projectStore?.open(projectId);
+    return source ? projectEditRevision(source) : null;
+  }
+
+  async validateProjectEditDraft(edit: z.infer<typeof projectEditInput>, expectedRevision: string, signal?: AbortSignal, editFocus: AgentEditFocus = 'everything'): Promise<boolean> {
+    try {
+      const source = await this.projectStore?.open(edit.projectId);
+      if (!source || !this.projectStore) return false;
+      assertProjectEditRevision(source, expectedRevision);
+      const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
+      const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
+      applyProjectEditTimeline({ ...source, assets: [...source.assets, ...imported.copies.map(copy => copy.asset)] }, edit, operations, editFocus);
+      return true;
+    } catch {
+      signal?.throwIfAborted();
+      return false;
+    }
+  }
+
   @McpTool({ description: 'Create an editable child of the selected project and apply the complete edit atomically there. Send either an editing operations batch or ranges. For a shorter cut or highlight reel, ranges are ordered non-overlapping timeline milliseconds to retain. Video, separate audio and timed titles/captions are cut and rippled together. Optional imports use related sourceProjectId/assetId/as aliases; timeline.insertGap then clip.add places rendered intro/chapter media without a file picker. Returns the saved child ID and duration. Requires approval.',
     input: projectEditInput })
-  async createProjectEdit(params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, editFocus: AgentEditFocus = 'everything') {
+  async createProjectEdit(
+    params: z.infer<typeof projectEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, expectedRevision?: string,
+    editFocus: AgentEditFocus = 'everything'
+  ) {
     if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
     const input = projectEditInput.safeParse(params);
     if (!input.success) return { success: false, error: 'Provide either valid operations (with optional same-project imports) or ordered ranges. Imports accept sourceProjectId, assetId and as only.' };
     const edit = input.data;
     try {
       const imported = await prepareProjectAssetImports(this.projectStore, edit.projectId, edit.imports ?? [], signal);
-      const operations = edit.operations ? resolveImportedAssetAliases(edit.operations, imported.aliases) : undefined;
-      const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(), source => {
-        if (edit.ranges) return retainTimelineRanges(source.timeline, edit.ranges);
-        if (edit.imports?.some(entry => source.assets.some(asset => asset.id === entry.as))) throw new Error('An import alias conflicts with an existing asset.');
-        const result = applyEditorOperations(source.timeline, operations!, source.assets);
-        if (!result.success) throw new Error(result.error);
-        const violation = agentFocusResultViolation(source.timeline, result.timeline, editFocus);
-        if (violation) throw new Error(violation);
-        return result.timeline;
-      }, { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), extraAssets: imported.copies });
+      const operations = resolveImportedAssetAliases(edit.operations ?? [], imported.aliases);
+      const child = await this.projectStore.createEditVersion(edit.projectId, this.openEditAsset, new Date(),
+        source => applyProjectEditTimeline(source, edit, operations, editFocus), {
+          ...(signal ? { signal } : {}),
+          ...(onProgress ? { onProgress } : {}),
+          ...(expectedRevision === undefined ? {} : { beforeEdit: (source: LocalProjectSnapshot) => assertProjectEditRevision(source, expectedRevision) }),
+          extraAssets: imported.copies
+        });
       this.notifyProjectTimelineChanged?.(child.id);
       return { success: true, projectId: child.id, parentProjectId: edit.projectId, name: child.name, durationMs: timelineDurationMs(child.timeline),
         ...(imported.aliases.size ? { importedAssets: [...imported.aliases].map(([alias, assetId]) => ({ alias, assetId })) } : {}) };
     } catch (error) {
+      if (!signal?.aborted && error instanceof ProjectEditValidationError) {
+        // Only the timeline callback can produce this error. The store runs it before staging child assets.
+        return { success: false, error: error.message, validation: { phase: 'pre-write' as const, issue: error.issue } };
+      }
       return { success: false, error: error instanceof Error && !('code' in error) ? error.message : 'The child edit could not be saved.' };
+    }
+  }
+
+  @McpTool({ description: REMOVE_PAUSES_DESCRIPTION, input: removePausesInput })
+  async removeProjectPauses(params: z.infer<typeof removePausesInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset) return { success: false, error: 'Child edit storage is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const music = new Set(project.timeline.tracks.filter(track => track.kind === 'audio' && (track.mix.duckDb ?? 0) > 0).map(track => track.id));
+      const voices = project.timeline.tracks.filter(track => !music.has(track.id) && (track.kind === 'video' || !track.mix.muted))
+        .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume')
+          && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image'
+          && (params.assetIds === undefined || params.assetIds.includes(clip.assetId)));
+      if (voices.length === 0) return { success: false, error: 'No audible voice clip on this timeline matches.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set(voices.map(clip => clip.assetId)));
+      const heard: VoiceLevels[] = [];
+      for (const clip of voices) {
+        const energy = await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(clip.assetId)!, startMs: clip.sourceStartMs, endMs: clip.sourceEndMs, signal });
+        signal?.throwIfAborted();
+        // No sound at all, such as a silent cutaway, is not somebody pausing.
+        if (energy === null) continue;
+        const levels = levelsDb(energy.full);
+        const thresholdDb = pauseThresholdDb(levels);
+        // Steady sound has no pauses in it, so nothing under it may be cut.
+        if (thresholdDb !== null || levels.some(level => level > -60)) heard.push({ startMs: clip.timelineStartMs, endMs: clipTimelineEndMs(clip), levelsDb: levels, thresholdDb: thresholdDb ?? -Infinity });
+      }
+      const before = timelineDurationMs(project.timeline);
+      const pauses = speechPauses(heard, before, { minPauseMs: params.minPauseMs ?? 450, paddingMs: params.paddingMs ?? 90 });
+      if (pauses.length === 0) return { success: false, error: 'No pauses long enough to cut were found. If music or noise plays under the voice, name the voice assets with assetIds.' };
+      const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source =>
+        retainTimelineRanges(source.timeline, keptRanges(pauses, before), { maxRanges: 500, continuousTrackIds: music }), { ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      this.notifyProjectTimelineChanged?.(child.id);
+      const durationMs = timelineDurationMs(child.timeline);
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs, pausesCut: pauses.length, removedMs: Math.round(before - durationMs) };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Cutting pauses was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The tightened edit could not be saved.' };
+    }
+  }
+
+  @McpTool({
+    description: 'Find the beat of a music clip already on the timeline. Returns the tempo and beat times in timeline milliseconds, ready to use as cut points. Analysed locally; read-only. Low confidence means the music has no steady beat. Beats are not grouped into bars.',
+    input: z.object({ projectId: z.string().min(1), clipId: z.string().min(1) }).strict()
+  })
+  async findProjectBeats(params: { projectId: string; clipId: string }) {
+    if (!this.projectStore) return { success: false, error: 'ProjectStore service is not available.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      const clip = project?.timeline.tracks.flatMap(track => track.clips).find(candidate => candidate.id === params.clipId);
+      if (!project || !clip) return { success: false, error: 'That clip is not on this timeline.' };
+      const ffmpeg = await discoverFfmpeg();
+      if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
+      const paths = await confinedAssetPaths(project, await this.projectStore.resolveDirectory(project.id), new Set([clip.assetId]));
+      const endMs = Math.min(clip.sourceEndMs, clip.sourceStartMs + BEAT_WINDOW_MS);
+      const energy = await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: paths.get(clip.assetId)!, startMs: clip.sourceStartMs, endMs });
+      if (energy === null) return { success: false, error: 'This clip has no readable sound.' };
+      const found = findBeats(energy.bass, energy.full);
+      if (found === null) return { success: false, error: 'No steady beat was found in this clip.' };
+      return { success: true, clipId: clip.id, bpm: Math.round(found.bpm * clipSpeed(clip) * 10) / 10, confidence: found.confidence,
+        beatsMs: found.beatsMs.map(beat => Math.round(timelineTimeMsAt(clip, clip.sourceStartMs + beat))),
+        ...(endMs < clip.sourceEndMs ? { analysedUntilMs: Math.round(timelineTimeMsAt(clip, endMs)) } : {}) };
+    } catch (error) {
+      return { success: false, error: error instanceof ExportAssetStagingError ? error.message : 'The beat could not be analysed.' };
+    }
+  }
+
+  @McpTool({
+    description: CAPTION_EDIT_DESCRIPTION,
+    input: captionEditInput
+  })
+  async captionProjectEdit(params: z.infer<typeof captionEditInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    if (!this.projectStore || !this.openEditAsset || !this.transcriptionService) return { success: false, error: 'Local captioning is unavailable.' };
+    try {
+      const project = await this.projectStore.open(params.projectId);
+      if (!project) return { success: false, error: 'Project not found.' };
+      const heard = project.timeline.tracks.filter(track => track.kind === 'video' || !track.mix.muted)
+        .flatMap(track => track.clips).filter(clip => propertyIsEverPositive(clip, 'volume') && project.assets.find(asset => asset.id === clip.assetId)?.kind !== 'image');
+      const assetIds = [...new Set(heard.map(clip => clip.assetId))].filter(id => params.assetIds === undefined || params.assetIds.includes(id));
+      if (assetIds.length === 0) return { success: false, error: 'No audible clip on this timeline matches.' };
+      const drafts: TranscriptionDraft[] = [];
+      for (const [index, assetId] of assetIds.entries()) {
+        const clips = heard.filter(clip => clip.assetId === assetId);
+        const result = await this.transcriptionService.transcribeWords({ projectId: project.id, assetId, language: params.language ?? 'auto', signal,
+          startMs: Math.floor(Math.min(...clips.map(clip => clip.sourceStartMs))), endMs: Math.ceil(Math.max(...clips.map(clip => clip.sourceEndMs))),
+          onProgress: percent => onProgress?.(Math.round((index + percent / 100) / assetIds.length * 100)) });
+        if (!result.success) return result;
+        if (result.cues.length > 0) drafts.push({ id: `words-${assetId}`, sourceAssetId: assetId, engine: 'whisper.cpp', modelName: result.modelName, language: params.language ?? 'auto', createdAt: new Date().toISOString(), status: 'approved', cues: result.cues });
+      }
+      if (drafts.length === 0) return { success: false, error: 'No speech was found in the clips on this timeline.' };
+      const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
+      const { projectId: _projectId, assetIds: _assetIds, language: _language, ...style } = params;
+      const child = await this.projectStore.createEditVersion(project.id, this.openEditAsset, new Date(), source => restyleCaptions(applyTranscriptionCues(source.timeline, drafts), {
+        preset: 'clean', maxWords: 3, highlightColor: '#ffe14a', animation: 'pop', sizePx: Math.round(Math.min(frame.width, frame.height) * 0.075), ...(socialSafeArea(frame) === null ? {} : { placement: 'lower' as const }), ...style
+      }), signal ? { signal } : {});
+      this.notifyProjectTimelineChanged?.(child.id);
+      const captions = (child.timeline.titles ?? []).filter(title => isAutomaticCaptionId(title.id));
+      return { success: true, projectId: child.id, parentProjectId: project.id, name: child.name, durationMs: timelineDurationMs(child.timeline), captionCount: captions.length,
+        measuredWordTimes: drafts.every(draft => draft.cues.every(cue => cue.words !== undefined)) };
+    } catch (error) {
+      return { success: false, error: signal?.aborted ? 'Captioning was cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The captioned edit could not be saved.' };
     }
   }
 

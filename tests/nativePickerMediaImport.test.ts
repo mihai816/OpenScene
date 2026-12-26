@@ -137,7 +137,7 @@ describe('native picker media import', () => {
     // Then
     expect(imported).toEqual({
       ok: false,
-      error: { code: 'INVALID_INPUT', message: 'A selected media file is not supported.' }
+      error: { code: 'INVALID_INPUT', message: '"notes.txt" is not a supported file type for this import.' }
     });
     expect(JSON.stringify(imported)).not.toContain(mediaFixture.filePath);
     expect(JSON.stringify(imported)).not.toContain(unsupportedPath);

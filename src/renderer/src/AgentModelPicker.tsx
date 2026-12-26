@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 
 import type { ReasoningEffort } from '../../shared/openAiAuth';
+import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE } from '../../shared/agentChat';
 import type { LocalChatModel, LocalChatModelRuntime, LocalChatRuntime } from '../../shared/agentChat';
 import { Button, Input } from '../components/ui';
@@ -58,15 +59,15 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties>({});
 
   const activeModel = selectedModel('edit-agent');
+  const activeSelectionKey = aiDomainModelSelectionKey(activeModel);
   const activeLocalConnection = localChatRuntime ? LOCAL_CONNECTIONS[localChatRuntime] : null;
   // The variant control is offered only for models that list effort levels.
   const efforts = localChatRuntime ? localChatModel?.efforts ?? [] : activeModel.efforts ?? [];
   const modelGroups = buildAgentModelGroups({
-    activeModelId: activeModel.id,
+    activeModelId: activeSelectionKey,
     credentialStatus,
     chatGptConnected: chatGptAuth.isConnected,
-    ...(models === undefined ? {} : { linkedModelIds: models.filter(model => model.openAiAuthMode === 'chatgpt').map(model => model.id) }),
-    ...(models === undefined ? {} : { models })
+    models
   });
   const localConnections = onLocalChatRuntimeChange ? Object.entries(LOCAL_CONNECTIONS) as [LocalChatRuntime, typeof LOCAL_CONNECTIONS[LocalChatRuntime]][] : [];
   const groups = [...modelGroups];
@@ -198,12 +199,13 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
           {visibleGroups.map(group => <section key={group.providerId} className="agent-model-picker__group" aria-label={group.providerLabel}>
           <h3 className="agent-model-picker__group-title">{group.providerLabel}</h3>
           {group.models.map(model => {
-            const isActive = !localChatRuntime && model.id === activeModel.id;
+            const selectionKey = aiDomainModelSelectionKey(model);
+            const isActive = !localChatRuntime && selectionKey === activeSelectionKey;
             return (
-              <button key={model.id} type="button" aria-pressed={isActive}
+              <button key={selectionKey} type="button" aria-pressed={isActive}
                 className="agent-model-picker__option" title={model.description}
                 disabled={runtimeLocked && Boolean(localChatRuntime)}
-                onClick={() => { onLocalChatRuntimeChange?.(null); setSelectedModelId('edit-agent', model.id); }}>
+                onClick={() => { onLocalChatRuntimeChange?.(null); setSelectedModelId('edit-agent', selectionKey); }}>
                 <span className="agent-model-picker__option-copy">
                   <span className="agent-model-picker__option-label">{model.label}</span>
                   {model.providerId === 'openai' && <small>{model.openAiAuthMode === 'chatgpt' ? t('ChatGPT sign-in for Codex') : t('API key')}</small>}
@@ -259,7 +261,7 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
         title={t('Model selection')}
         onClick={() => { setQuery(''); setProviderId(null); setIsOpen(!isOpen); }}
       >
-        <span className="agent-model-picker__trigger-label">{localChatModel?.label ?? activeLocalConnection?.label ?? activeModel.label}</span>
+        <span className="agent-model-picker__trigger-label">{localChatModel?.label ?? activeLocalConnection?.label ?? t(activeModel.label)}</span>
         <span className="agent-model-picker__trigger-provider">{activeLocalConnection?.providerLabel ?? activeModel.providerLabel}</span>
         {reasoningEffort !== undefined && <span className="agent-model-picker__trigger-provider">{effortLabel(reasoningEffort)}</span>}
         <span aria-hidden="true" className="agent-model-picker__trigger-caret">▾</span>

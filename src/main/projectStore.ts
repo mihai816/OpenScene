@@ -247,7 +247,12 @@ export class ProjectStore {
     openAsset: (projectId: string, assetId: string) => Promise<FileHandle | null>,
     now = new Date(),
     editTimeline?: (source: LocalProjectSnapshot) => TimelineDocument,
-    copyOptions?: { readonly signal?: AbortSignal; readonly onProgress?: (percent: number) => void; readonly extraAssets?: readonly ProjectEditAssetCopy[] }
+    copyOptions?: {
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (percent: number) => void;
+      readonly extraAssets?: readonly ProjectEditAssetCopy[];
+      readonly beforeEdit?: (source: LocalProjectSnapshot) => void;
+    }
   ): Promise<LocalProjectSnapshot> {
     const initial = await this.requireProject(projectId);
     const rootProjectId = initial.editVersion?.rootProjectId ?? initial.id;
@@ -255,6 +260,7 @@ export class ProjectStore {
       const create = async (): Promise<LocalProjectSnapshot> => {
         const source = await this.requireProject(projectId);
         copyOptions?.signal?.throwIfAborted();
+        copyOptions?.beforeEdit?.(source);
         const extraAssets = copyOptions?.extraAssets ?? [];
         const assets = [...source.assets, ...extraAssets.map(copy => copy.asset)];
         if (new Set(assets.map(asset => asset.id)).size !== assets.length || new Set(assets.map(asset => asset.projectRelativePath)).size !== assets.length) throw new ProjectStoreError('Imported media IDs and paths must be unique.');
@@ -273,7 +279,7 @@ export class ProjectStore {
           timeline,
           assets,
           id,
-          name: `편집 ${number}`,
+          name: `Edit ${number}`,
           editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}) },
           createdAt: timestamp,
           updatedAt: timestamp
@@ -352,7 +358,7 @@ export class ProjectStore {
     return this.mutateProject(rootProjectId, async () => {
       const number = await this.nextEditVersionNumber(rootProjectId);
       return this.saveTimeline(projectId, timeline, new Date(), beforePublish, {
-        name: `쇼츠 ${number - 1}`,
+        name: `Shorts ${number - 1}`,
         editVersion: { rootProjectId, parentProjectId: sourceProjectId, number, kind: 'shorts', ...(autoClipRunId ? { autoClipRunId } : {}) }
       });
     });

@@ -1,3 +1,4 @@
+import { CHILD_EDIT_TOOL_NAMES } from '../../shared/agentApprovalGroups';
 /** Transcript reconciliation and tool result summaries. */
 
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
@@ -28,7 +29,7 @@ export interface AgentChatToolResult {
 export type SavedVideoEdit = { readonly id: string; readonly name: string };
 
 export function savedVideoEditForTool(message: AgentChatDisplayMessage, activeProjectId: string | null): SavedVideoEdit | null {
-  if (message.role !== 'tool' || (message.toolName !== 'createProjectEdit' && message.toolName !== 'renderHyperframesTitle') || !activeProjectId) return null;
+  if (message.role !== 'tool' || !CHILD_EDIT_TOOL_NAMES.has(message.toolName ?? '') || !activeProjectId) return null;
   try {
     const record = JSON.parse(message.text) as Record<string, unknown>;
     if (record.success !== true || record.parentProjectId !== activeProjectId || typeof record.projectId !== 'string' ||

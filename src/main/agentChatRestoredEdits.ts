@@ -1,8 +1,9 @@
 import { HumanMessage, isHumanMessage, type BaseMessage } from '@langchain/core/messages';
+import { CHILD_EDIT_TOOL_NAMES } from '../shared/agentApprovalGroups';
 import type { AgentChatDisplayMessage } from '../shared/agentChat';
 import type { ProjectEditFamily } from '../shared/projectEditFamily';
 const KEY = 'openSceneRestoredEditResult';
-const creationTools = new Set(['createProjectEdit', 'renderHyperframesTitle', 'createAutoClipShorts', 'createShortsProjects']);
+const creationTools = new Set([...CHILD_EDIT_TOOL_NAMES, 'createAutoClipShorts', 'createShortsProjects']);
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Rebuild only path-free creation references that still match main-verified ancestry. */
@@ -31,7 +32,7 @@ export function restoredEditResult(message: AgentChatDisplayMessage, family: Pro
     if (!verified.size) return null;
     const values = [...verified.values()];
     const priorStatus = ['completed', 'partial', 'failed', 'cancelled'].includes(String(job.stage ?? raw.priorStatus)) ? String(job.stage ?? raw.priorStatus) : 'unknown';
-    const text = JSON.stringify(values.length === 1 && ['createProjectEdit', 'renderHyperframesTitle'].includes(message.toolName)
+    const text = JSON.stringify(values.length === 1 && CHILD_EDIT_TOOL_NAMES.has(message.toolName)
       ? { success: true, ...values[0] } : { recordedEditReferences: values, priorStatus });
     return new HumanMessage({ content: `Historical saved edit result (metadata, not a new user request): tool=${message.toolName} ${text}. These are output references, not a new action or an approval/completion claim. Refresh saved timelines before further editing.`,
       additional_kwargs: { [KEY]: { toolName: message.toolName, text } } });

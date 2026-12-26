@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 import type { ShortsJob } from '../../../../shared/shortsTypes';
+import { useI18n } from '../../i18n';
 import { Button, StatusCard } from '../../ui';
 import {
   formatShortsStageLabel,
@@ -38,6 +39,7 @@ export function ShortsBatchExportPanel({
   onOpenExportResult,
   onRevealExportResult
 }: ShortsBatchExportPanelProps): ReactElement {
+  const { t } = useI18n();
   const allSelected =
     summary.readyResultProjectIds.length > 0 &&
     summary.readyResultProjectIds.every((id) => selectedResultProjectIds.includes(id));
@@ -45,9 +47,9 @@ export function ShortsBatchExportPanel({
   const latestRun = summary.latestExportRun;
 
   return (
-    <section className="shorts-section" data-testid="shorts-export-panel" aria-label="선택 일괄 내보내기">
+    <section className="shorts-section" data-testid="shorts-export-panel" aria-label={t('선택 일괄 내보내기')}>
       <div className="shorts-row">
-        <h3 className="shorts-section__title">선택 일괄 Export (1080×1920 · 30fps)</h3>
+        <h3 className="shorts-section__title">{t('선택 일괄 Export (1080×1920 · 30fps)')}</h3>
         {summary.readyResultProjectIds.length > 0 && (
           <label className="shorts-source-bar__group">
             <input
@@ -58,18 +60,18 @@ export function ShortsBatchExportPanel({
               disabled={summary.isExporting}
               onChange={(event) => onToggleSelectAll(event.currentTarget.checked)}
             />
-            <span>전체 ({selectedResultProjectIds.length}/{summary.totalCount})</span>
+            <span>{t('전체 ({selected}/{total})', { selected: selectedResultProjectIds.length, total: summary.totalCount })}</span>
           </label>
         )}
       </div>
 
       {summary.items.length === 0 ? (
         <p className="shorts-muted">
-          먼저 후보 카드를 선택해 <strong>쇼츠 프로젝트 생성</strong>을 완료하면 여기서 선택 일괄 Export를 실행할 수 있습니다.
+          {t('먼저 후보 카드를 선택해 쇼츠 프로젝트 생성을 완료하면 여기서 선택 일괄 Export를 실행할 수 있습니다.')}
         </p>
       ) : (
         <>
-          <div className="shorts-nudge-group" role="toolbar" aria-label="일괄 내보내기 제어">
+          <div className="shorts-nudge-group" role="toolbar" aria-label={t('일괄 내보내기 제어')}>
             <Button
               variant="primary"
               data-testid="shorts-export-start-btn"
@@ -80,7 +82,7 @@ export function ShortsBatchExportPanel({
               }
               onClick={onStartBatchExport}
             >
-              {isStartingExport ? '내보내기 시작 중…' : `선택 쇼츠 Export (${selectedResultProjectIds.length}개)`}
+              {isStartingExport ? t('내보내기 시작 중…') : t('선택 쇼츠 Export ({count}개)', { count: selectedResultProjectIds.length })}
             </Button>
 
             {summary.failedResultProjectIds.length > 0 && (
@@ -89,7 +91,7 @@ export function ShortsBatchExportPanel({
                 disabled={isStartingExport || summary.isExporting}
                 onClick={onRetryFailed}
               >
-                실패 항목 재시도 ({summary.failedResultProjectIds.length}개)
+                {t('실패 항목 재시도 ({count}개)', { count: summary.failedResultProjectIds.length })}
               </Button>
             )}
 
@@ -100,7 +102,7 @@ export function ShortsBatchExportPanel({
                 disabled={isCancellingExport || summary.isCancelling}
                 onClick={onCancelExport}
               >
-                {summary.isCancelling ? '취소 정리 중…' : '일괄 취소'}
+                {summary.isCancelling ? t('취소 정리 중…') : t('일괄 취소')}
               </Button>
             )}
           </div>
@@ -108,8 +110,8 @@ export function ShortsBatchExportPanel({
           <div className="shorts-row" data-testid="shorts-export-aggregate-status" role="status">
             <span>
               {latestRun === null
-                ? '내보내기 대기'
-                : `${formatShortsStageLabel(latestRun.stage, latestRun.cleanupComplete)} · 실행 #${activeExportRuns.length} (완료 ${summary.completedCount}/${summary.totalCount})`}
+                ? t('내보내기 대기')
+                : t('{stage} · 실행 #{run} (완료 {completed}/{total})', { stage: t(formatShortsStageLabel(latestRun.stage, latestRun.cleanupComplete)), run: activeExportRuns.length, completed: summary.completedCount, total: summary.totalCount })}
             </span>
             <span>{summary.overallPercent}%</span>
           </div>
@@ -161,14 +163,14 @@ export function ShortsBatchExportPanel({
                       data-testid={`shorts-export-item-status-${item.resultProjectId}`}
                     >
                       {item.status === 'ready'
-                        ? '대기'
+                        ? t('대기')
                         : item.status === 'exporting'
-                          ? `렌더링 ${item.progressPercent}%`
+                          ? t('렌더링 {percent}%', { percent: item.progressPercent })
                           : item.status === 'completed'
-                            ? '완료'
+                            ? t('완료')
                             : item.status === 'cancelled'
-                              ? '취소됨'
-                              : '실패'}
+                              ? t('취소됨')
+                              : t('실패')}
                     </span>
                   </div>
 
@@ -182,12 +184,12 @@ export function ShortsBatchExportPanel({
                   />
 
                   {fileLabel !== undefined && (
-                    <span className="shorts-muted">출력 파일: {fileLabel}</span>
+                    <span className="shorts-muted">{t('출력 파일: {name}', { name: fileLabel })}</span>
                   )}
 
                   {item.exportJobUnavailable && item.status === 'completed' && (
                     <span className="shorts-muted">
-                      이전 앱 세션에서 완료된 내보내기입니다. 새 Export를 실행하면 현재 세션에서 바로 열기/폴더 보기가 가능합니다.
+                      {t('이전 앱 세션에서 완료된 내보내기입니다. 새 Export를 실행하면 현재 세션에서 바로 열기/폴더 보기가 가능합니다.')}
                     </span>
                   )}
 
@@ -209,14 +211,14 @@ export function ShortsBatchExportPanel({
                         disabled={!item.canOpen}
                         onClick={() => onOpenExportResult(openJobId)}
                       >
-                        열기
+                        {t('열기')}
                       </Button>
                       <Button
                         data-testid={`shorts-export-item-reveal-${item.resultProjectId}`}
                         disabled={!item.canReveal}
                         onClick={() => onRevealExportResult(openJobId)}
                       >
-                        폴더 보기
+                        {t('폴더 보기')}
                       </Button>
                     </div>
                   )}
@@ -231,7 +233,7 @@ export function ShortsBatchExportPanel({
         <StatusCard tone={exportActionNotice.tone}>{exportActionNotice.text}</StatusCard>
       )}
       <p className="shorts-muted">
-        로컬 FFmpeg 내보내기 전용입니다. 실패 재시도는 기존 성공 파일을 유지한 채 새 실행(parentJobId)을 생성하며, 로컬 경로와 FFmpeg 인자는 노출하지 않습니다.
+        {t('로컬 FFmpeg 내보내기 전용입니다. 실패 재시도는 기존 성공 파일을 유지한 채 새 실행(parentJobId)을 생성하며, 로컬 경로와 FFmpeg 인자는 노출하지 않습니다.')}
       </p>
     </section>
   );

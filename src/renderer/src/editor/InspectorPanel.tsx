@@ -5,7 +5,7 @@ import { VisualEffectsInspector } from './VisualEffectsInspector';
 import { useEffect, useState, type ReactElement } from 'react';
 
 import { fitClipToFrame, type ClipFitMode } from '../../../shared/clipFraming';
-import { CLIP_EFFECT_RANGES, CLIP_SCALE_CONTROL_MAX, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
+import { AUDIO_TRACK_MIX_RANGES, CLIP_EFFECT_RANGES, CLIP_SCALE_CONTROL_MAX, DEFAULT_CLIP_EFFECTS, TRANSITION_TYPES } from '../../../shared/timelineTypes';
 import type { TransitionType } from '../../../shared/timelineTypes';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
@@ -327,7 +327,7 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
           <div hidden={section !== 'effects'}><VisualEffectsInspector editor={editor} /></div>
           <div hidden={section !== 'audio'}>
 
-          <PropertyGroup title="Audio" onReset={() => editor.updateSelectedClipEffects({ volume: 1 })}>
+          <PropertyGroup title="Audio" onReset={() => editor.updateSelectedClipEffects({ volume: 1, denoise: 0 })}>
             <PropertyRow label="Volume">
               <input
                 className="property-slider"
@@ -339,6 +339,28 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
                 onChange={(event) => editor.updateSelectedClipEffects({ volume: effectDbToVolume(Number(event.currentTarget.value)) })}
               />
               <span className="property-value-chip">{volumeDb} dB</span>
+            </PropertyRow>
+            <PropertyRow label="Noise">
+              <input className="property-slider" type="range" aria-label="Noise reduction" title="Heard in the exported video"
+                min={0} max={100} value={Math.round((effects.denoise ?? 0) * 100)}
+                onChange={(event) => editor.updateSelectedClipEffects({ denoise: Number(event.currentTarget.value) / 100 })} />
+              <span className="property-value-chip">{Math.round((effects.denoise ?? 0) * 100)}%</span>
+            </PropertyRow>
+            {clip.track.kind === 'audio' && (
+              <PropertyRow label="Duck">
+                <input className="property-slider" type="range" aria-label="Lower this track under speech" title="Lowers the whole track while other sound plays. Heard in the exported video"
+                  min={AUDIO_TRACK_MIX_RANGES.duckDb.min} max={AUDIO_TRACK_MIX_RANGES.duckDb.max} value={clip.track.mix.duckDb ?? 0}
+                  onChange={(event) => editor.setTrackDucking(clip.track.id, Number(event.currentTarget.value))} />
+                <span className="property-value-chip">{clip.track.mix.duckDb ? `−${clip.track.mix.duckDb} dB` : 'Off'}</span>
+              </PropertyRow>
+            )}
+            <PropertyRow label="Loudness">
+              <select className="property-text-input" aria-label="Export loudness" value={editor.project?.timeline.loudnessLufs ?? ''}
+                onChange={(event) => editor.setExportLoudness(event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}>
+                <option value="">As mixed</option>
+                {[...new Set([-14, -16, -23, ...(editor.project?.timeline.loudnessLufs === undefined ? [] : [editor.project.timeline.loudnessLufs])])]
+                  .map((lufs) => <option key={lufs} value={lufs}>{lufs === -14 ? 'Social (−14 LUFS)' : `${lufs} LUFS`}</option>)}
+              </select>
             </PropertyRow>
             {clip.asset?.kind === 'video' && (
               <PropertyRow label="Embedded">

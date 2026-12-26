@@ -1,5 +1,6 @@
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
+import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
 import { OllamaProviderSettings } from './OllamaProviderSettings';
@@ -96,7 +97,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
   const { t, language, setLanguage } = useI18n();
   const { mode, preference, preset, setPreset, setPreference } = useTheme();
   const { credentialStatus, providerConfig, accountRevision, refreshCredentialStatus } = useLlmModel();
-  const { models: agentModels, selectedModel: selectedAgentModel, setSelectedModelId: setAgentModel, hasConnectedProvider, modelLoadErrors } = useAiDomainModel();
+  const { models: agentModels, selectedModel: selectedAgentModel, setSelectedModelId: setAgentModel, hasConnectedProvider, modelLoadErrors, refreshModels } = useAiDomainModel();
   const selectedModel = selectedAgentModel('edit-agent');
   const selectedModelId = selectedModel.id;
   const setSelectedModelId = (id: string) => setAgentModel('edit-agent', id);
@@ -200,6 +201,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
   const updateAccount = async (provider: string, action: ProviderAccountAction): Promise<boolean> => {
     setAccountError('');
     setAccountBusy(true);
+    refreshModels();
     try {
       const result = await window.videoTool.providerAccounts(provider, action);
       if (!result.ok) {
@@ -214,6 +216,7 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
       setAccountError('Could not update provider accounts.');
       return false;
     } finally {
+      refreshModels();
       setAccountBusy(false);
     }
   };
@@ -450,12 +453,16 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
         return (
           <>
             <label className="field-label" htmlFor="primary-model">{t("Primary LLM model")}</label>
-            <select id="primary-model" value={selectedModelId} onChange={(event) => setSelectedModelId(event.target.value)}>
+            <select id="primary-model" value={aiDomainModelSelectionKey(selectedModel)} onChange={(event) => setSelectedModelId(event.target.value)}>
               <option value="">{t(hasConnectedProvider ? '사용할 모델을 선택하세요' : '모델 제공자 연결이 필요합니다')}</option>
-              {agentModels.filter(model => model.available && (isProviderConnected(model.providerId, credentialStatus) || (chatGptAuth.isConnected && model.openAiAuthMode === 'chatgpt')))
-                .map(model => <option key={model.id} value={model.id}>{model.providerLabel} → {model.label}</option>)}
+              {agentModels.filter(model => model.available && (model.openAiAuthMode === 'chatgpt' ? chatGptAuth.isConnected : isProviderConnected(model.providerId, credentialStatus)))
+                .map(model => {
+                  const key = aiDomainModelSelectionKey(model);
+                  const routeLabel = model.providerId !== 'openai' ? '' : model.openAiAuthMode === 'chatgpt' ? t('ChatGPT sign-in for Codex') : t('API key');
+                  return <option key={key} value={key}>{model.providerLabel} → {model.label}{routeLabel ? ` · ${routeLabel}` : ''}</option>;
+                })}
             </select>
-            <StatusCard tone="neutral"><strong>{selectedModel.label}</strong>: {selectedModel.description}</StatusCard>
+            <StatusCard tone="neutral"><strong>{t(selectedModel.label)}</strong>: {t(selectedModel.description)}</StatusCard>
             <Button variant="default" onClick={() => void runModelTest()} disabled={!selectedModelId || testState.status === 'running'}>{testState.status === 'running' ? t("Testing...") : t("Test selected model")}</Button>
             {testState.status === 'success' && <StatusCard tone="success">{t("Model responded:")} {testState.completion}</StatusCard>}
             {testState.status === 'error' && <StatusCard tone="danger">{testState.error}</StatusCard>}

@@ -8,5 +8,5 @@ export type StatusMessage = {
 };
 
 export function errorMessage(error: AppError): string {
-  return `${error.message} (${error.code})`;
+  return error.message;
 }

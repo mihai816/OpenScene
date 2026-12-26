@@ -153,7 +153,7 @@ export function EditorToolRail<TTabId extends EditorResourceTabId = EditorResour
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {visibleTabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => onActiveTabChange(tab.id as TTabId)}>
-            {tab.icon}<span>{t(tab.label)}</span>{tab.id === activeTabId && <span aria-hidden="true">?</span>}
+            {tab.icon}<span>{t(tab.label)}</span>{tab.id === activeTabId && <span aria-hidden="true">&#10003;</span>}
           </DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>

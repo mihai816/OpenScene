@@ -1,3 +1,4 @@
+import { sliceCaption } from './captionWords';
 import { splitClip } from './timelineClipLogic';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
@@ -54,7 +55,8 @@ export function insertTimelineGap(timeline: TimelineDocument, atMs: number, dura
     titles: (next.titles ?? []).flatMap(title => {
       if (title.timelineStartMs >= atMs) return [{ ...title, timelineStartMs: title.timelineStartMs + durationMs, timelineEndMs: title.timelineEndMs + durationMs }];
       if (title.timelineEndMs <= atMs) return [title];
-      return [{ ...title, timelineEndMs: atMs }, { ...title, id: freshId(), timelineStartMs: atMs + durationMs, timelineEndMs: title.timelineEndMs + durationMs }];
+      const rest = sliceCaption(title, atMs, title.timelineEndMs);
+      return [sliceCaption(title, title.timelineStartMs, atMs), { ...rest, id: freshId(), timelineStartMs: atMs + durationMs, timelineEndMs: title.timelineEndMs + durationMs }];
     })
   });
 }

@@ -42,6 +42,7 @@ export const CLIP_EFFECT_RANGES = {
   saturation: { min: 0, max: 2 },
   blur: { min: 0, max: 24 },
   hue: { min: -180, max: 180 },
+  denoise: { min: 0, max: 1 },
   volumeDb: { min: -40, max: 0 },
   fadeInMs: { min: 0, max: CLIP_FADE_MAX_MS },
   fadeOutMs: { min: 0, max: CLIP_FADE_MAX_MS },
@@ -51,8 +52,11 @@ export const CLIP_EFFECT_RANGES = {
 
 export const AUDIO_TRACK_MIX_RANGES = {
   gainDb: { min: -60, max: 12 },
-  pan: { min: -1, max: 1 }
+  pan: { min: -1, max: 1 },
+  duckDb: { min: 0, max: 30 }
 } as const;
+
+export const LOUDNESS_RANGE = { min: -24, max: -9 } as const;
 
 export type ClipEffects = {
   readonly opacity: number;
@@ -98,6 +102,8 @@ export type ClipEffects = {
   readonly saturation?: number;
   readonly hue?: number;
   readonly blur?: number;
+  /** How hard to clean steady background noise out of the clip's sound. Heard in the export only. */
+  readonly denoise?: number;
 };
 
 export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({
@@ -136,6 +142,8 @@ export type AudioTrackMix = {
   readonly gainDb: number;
   readonly pan: number;
   readonly muted: boolean;
+  /** How far this track drops while anything on an unducked track is audible. Absent never drops. */
+  readonly duckDb?: number;
 };
 
 export const DEFAULT_AUDIO_TRACK_MIX: AudioTrackMix = Object.freeze({
@@ -234,11 +242,19 @@ export type TimelineTitle = {
   readonly color: string;
   readonly positionX: number;
   readonly positionY: number;
+  /** When each word is said, from the caption's own start. Absent on captions nobody timed. */
+  readonly words?: readonly CaptionWord[];
   /** Absent means the legacy unboxed regular style, keeping older projects readable. */
   readonly style?: TimelineTitleStyle;
 };
 
+export type CaptionWord = { readonly text: string; readonly startMs: number; readonly endMs: number };
+
 export type TimelineTitleStyle = {
+  /** Lights the word being said. */
+  readonly highlightColor?: string;
+  /** How the words arrive. */
+  readonly animation?: import('./captionStyle').CaptionAnimation;
   readonly fontFamily?: import('./titleTypography').TitleFontFamily;
   readonly shadow?: import('./titleTypography').TitleShadow;
   readonly fontWeight: 'regular' | 'bold';
@@ -248,7 +264,7 @@ export type TimelineTitleStyle = {
   readonly backgroundOpacity: number;
   readonly paddingPx: number;
   /** `free` uses only positionX/Y; the other values add an aspect-aware title-safe anchor. */
-  readonly placement: 'free' | 'top' | 'center' | 'bottom';
+  readonly placement: 'free' | 'top' | 'center' | 'lower' | 'bottom';
 };
 
 export const DEFAULT_TITLE: Omit<TimelineTitle, 'id' | 'timelineStartMs' | 'timelineEndMs'> = {
@@ -269,6 +285,8 @@ export type TimelineDocument = {
    */
   readonly titles?: readonly TimelineTitle[];
   readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
+  /** Overall loudness the export is brought to, in LUFS. Absent leaves levels as mixed. */
+  readonly loudnessLufs?: number;
   /**
    * The frame this cut is made for, in pixels. Absent means the leading clip's
    * own frame, which is what every project written before this key meant.

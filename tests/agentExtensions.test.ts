@@ -59,6 +59,7 @@ it('imports a skill and connects to a registered editing MCP server', async () =
       { id: 'cozyclay', name: 'CozyClay', builtIn: true },
       { id: 'hyperframes', name: 'HyperFrames', builtIn: true },
       { id: 'style-cut', name: 'Style Cut', builtIn: true },
+      { id: 'social-video', name: 'Social Video', builtIn: true },
       { id: 'google-flow', name: 'Google Flow', builtIn: true }
     ] });
     expect(await readSkill.invoke({ skillId: 'autoclip' })).toContain('createAutoClipShorts');
@@ -66,6 +67,7 @@ it('imports a skill and connects to a registered editing MCP server', async () =
     expect(await readSkill.invoke({ skillId: 'cozyclay' })).toContain('openCozyClayStudio');
     expect(await readSkill.invoke({ skillId: 'hyperframes' })).toContain('renderHyperframesTitle');
     expect(await readSkill.invoke({ skillId: 'style-cut' })).toContain('project.brandStyle');
+    expect(await readSkill.invoke({ skillId: 'social-video' })).toContain('removeProjectPauses');
     const flowSkill = await readSkill.invoke({ skillId: 'google-flow' });
     expect(flowSkill).toContain('getGoogleFlowStatus');
     expect(flowSkill).toContain('veo-lite-lp');

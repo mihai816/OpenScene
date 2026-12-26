@@ -116,10 +116,10 @@ describe('asset library store', () => {
       await expect(assets.import({ ...base, sourcePath: directoryPath })).rejects.toThrow('Asset source must be a regular file.');
       await expect(assets.import({ ...base, sourcePath: symlinkPath })).rejects.toThrow('Asset source cannot be a symbolic link.');
       await expect(assets.import({ ...base, sourcePath: unsupportedPath })).rejects.toThrow(
-        'A selected media file is not supported.'
+        '"take.txt" is not a supported file type for this import.'
       );
       await expect(assets.import({ ...base, sourcePath: regularPath, mimeType: 'audio/webm' })).rejects.toThrow(
-        'A selected media file is not supported.'
+        '"take.webm" is not a supported file type for this import.'
       );
       await expect(
         assets.import({ ...base, sourcePath: oversizedPath, mimeType: 'video/mp4' })

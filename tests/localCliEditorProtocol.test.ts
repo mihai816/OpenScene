@@ -3,11 +3,25 @@ import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { buildCliEditorRequest, parseCliEditorResponse } from '../src/main/localCliEditorProtocol';
-import { createAgentChatTools } from '../src/main/agentChatTools';
+import { createAgentChatTools, toolsForAgentInteractionMode } from '../src/main/agentChatTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 
 const tools = [tool(async () => 'timeline', { name: 'getProjectTimeline', description: 'Read saved project.', schema: z.object({ projectId: z.string().min(1) }).strict() })];
 describe('CLI project editor protocol', () => {
+  it('filters proposal-only tools in the CLI catalog and rejects a returned hidden action', async () => {
+    const catalog = await createAgentChatTools(new OpenVideoMcpServer());
+    const allowed = toolsForAgentInteractionMode(catalog, 'proposal-only');
+    const request = buildCliEditorRequest([new HumanMessage('Show a proposal')], allowed);
+    expect(request.text).toContain('getProjectTimeline');
+    expect(allowed.map(tool => tool.name)).not.toContain('createProjectEdit');
+    expect(allowed.map(tool => tool.name)).not.toContain('exportProjectVideo');
+    expect(allowed.map(tool => tool.name)).not.toContain('startShortsSelection');
+    expect(allowed.map(tool => tool.name)).not.toContain('getGoogleFlowStatus');
+    expect(() => parseCliEditorResponse(JSON.stringify({
+      type: 'tool_calls', calls: [{ name: 'createProjectEdit', args: {} }]
+    }), allowed)).toThrow('unregistered');
+  });
+
   it('serializes the real registered editing catalog within the request budget without running tools', async () => {
     const catalog = await createAgentChatTools(new OpenVideoMcpServer());
     const request = buildCliEditorRequest([new HumanMessage('Inspect the current video')], catalog);

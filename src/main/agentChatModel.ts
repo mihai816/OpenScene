@@ -1,9 +1,11 @@
 import { providerRequestUsage } from './providerUsage';
 import { ollamaNativeModelId } from '../shared/ollamaModels';
+import { isLocalOllamaEditModel } from './ollamaDiscovery';
 import { randomUUID } from 'node:crypto';
 
 import { ChatOllama } from '@langchain/ollama';
-import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, toolsForAgentInteractionMode, type LocalChatRuntime } from '../shared/agentChat';
+import { AGY_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, type LocalChatRuntime } from '../shared/agentChat';
+import { toolsForAgentInteractionMode } from './agentChatTools';
 import { toolsForAgentEditFocus } from '../shared/agentEditFocus';
 import { invokeLocalChat } from './localCliChat';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
@@ -292,14 +294,21 @@ export function createAgentChatModel(
       const baseUrl = (ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL).replace(/\/$/, '');
       return { invoke: (messages, options) => {
         options?.signal?.throwIfAborted();
+        const format = permittedTools.length === 0 ? options?.localOllamaJsonSchema : undefined;
+        const localOnly = options?.localOllamaOnly || format !== undefined;
+        if (localOnly && !isLocalOllamaEditModel(modelId, baseUrl, openAiAuthMode)) {
+          throw new AgentChatModelConfigurationError('This operation requires a local Ollama model.');
+        }
         // Ollama's SDK does not register its streaming request until response
         // headers arrive. client.abort() therefore cannot cancel a server that
         // never sends headers. Bind the invocation signal to fetch itself,
         // including body consumption, and isolate clients between invocations.
         const invocationSignal = options?.signal;
-        const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl, fetch: (url, init) => {
+        const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
+          ...(format ? { think: false, format } : {}), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
-          return fetch(url, { ...init, ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
+          return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
+            ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);
         return invokeAndRecord(model, [...messages], options);

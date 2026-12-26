@@ -1,3 +1,4 @@
+import { RESTYLE_CAPTION_FIELDS, restyleCaptions, type RestyleCaptionsInput } from './captionWords';
 import { insertTimelineGap } from './timelineInsertGap';
 import { parseTimelineDocument } from './timelineDocumentValidators';
 import { addTrack, removeTrack, renameTrack } from './timelineLogic';
@@ -5,7 +6,7 @@ import { deleteClip, moveClip, placeClip, splitClip, trimClipLeft, trimClipRight
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
-import { applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
+import { CAPTION_ANIMATIONS, applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
 import { visualEffectValues, type VisualEffectPresetId } from './visualEffectPresets';
 import { canvasDefaultInputCount } from './canvasBlockCatalog';
 import { CANVAS_BLOCK_KINDS, CANVAS_BLOCK_LIMIT, EMPTY_CANVAS_GRAPH, canvasSourceTimeline, connectCanvasInput, type CanvasBlockKind } from './videoCanvasGraph';
@@ -13,7 +14,7 @@ import { applyCanvasBlock } from './videoCanvasBlocks';
 import { createCanvasTemplate, CANVAS_TEMPLATES, type CanvasTemplateId } from './canvasTemplates';
 import { cutNearest, removeTransitionAtCut, setTransitionAtCut } from './timelineTransitionLogic';
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
-import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type TimelineDocument } from './timelineTypes';
+import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFRAME_INTERPOLATIONS, LOUDNESS_RANGE, TRANSITION_TYPES, type ClipKeyframe, type ClipEffectProperty, type MediaAsset, type TimelineDocument } from './timelineTypes';
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
 import { CLIP_FIT_MODES, fitClipToFrame, type ClipFitMode } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
@@ -33,23 +34,45 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.reorder': ['trackIds'],
-  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'],
+  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
+  'audio.loudness': ['lufs'],
   'transition.set': ['atMs', 'type', 'durationMs'], 'transition.remove': ['atMs']
 } as const;
 export type EditorOperationName = keyof typeof EDITOR_OPERATION_FIELDS;
 export const EDITOR_OPERATION_NAMES = Object.keys(EDITOR_OPERATION_FIELDS) as EditorOperationName[];
 
-function id(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) throw new Error('Use an existing or unique opaque id (up to 128 characters).');
+export type EditorOperationIssue = {
+  readonly code: 'missing_action' | 'unknown_action' | 'unsupported_fields' | 'invalid_field';
+  readonly operationIndex: number;
+  readonly path: string;
+  readonly allowed?: readonly string[];
+  readonly expected?: string;
+};
+
+type OperationInputIssue = Omit<EditorOperationIssue, 'operationIndex' | 'path'> & { readonly field?: string };
+
+class OperationInputError extends Error {
+  constructor(message: string, readonly issue: OperationInputIssue) { super(message); }
+}
+
+function badField(message: string, field: string | undefined, expected: string): never {
+  if (field) throw new OperationInputError(message, { code: 'invalid_field', field, expected });
+  throw new Error(message);
+}
+
+function id(value: unknown, field?: string): string {
+  if (typeof value !== 'string' || value.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) {
+    return badField('Use an existing or unique opaque id (up to 128 characters).', field, 'opaque identifier');
+  }
   return value;
 }
-function number(value: unknown, fallback?: number): number {
+function number(value: unknown, fallback?: number, field?: string): number {
   if (value === undefined && fallback !== undefined) return fallback;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('A finite numeric value is required.');
+  if (typeof value !== 'number' || !Number.isFinite(value)) return badField('A finite numeric value is required.', field, 'finite number');
   return value;
 }
-function record(value: unknown): Record<string, unknown> {
-  if (!isPlainRecord(value)) throw new Error('An object is required.');
+function record(value: unknown, field?: string): Record<string, unknown> {
+  if (!isPlainRecord(value)) return badField('An object is required.', field, 'object');
   return value;
 }
 function updateTitleChanges(timeline: TimelineDocument, titleId: string, raw: unknown): TimelineDocument | null {
@@ -68,20 +91,34 @@ function updateTitleChanges(timeline: TimelineDocument, titleId: string, raw: un
 }
 
 /** One atomic, bounded command surface for the UI and both agents. Nothing is persisted here. */
-export function applyEditorOperations(timeline: TimelineDocument, operations: readonly unknown[], assets: readonly MediaAsset[] = []): { readonly success: true; readonly timeline: TimelineDocument; readonly outputIds: readonly string[] } | { readonly success: false; readonly error: string } {
+export function applyEditorOperations(timeline: TimelineDocument, operations: readonly unknown[], assets: readonly MediaAsset[] = []):
+  { readonly success: true; readonly timeline: TimelineDocument; readonly outputIds: readonly string[] } |
+  { readonly success: false; readonly error: string; readonly issue?: EditorOperationIssue } {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 64) return { success: false, error: 'Use between 1 and 64 operations.' };
   let next = timeline;
   const outputIds: string[] = [];
   try {
-    operations.forEach((raw, index) => {
+    for (const [index, raw] of operations.entries()) {
       try {
-        const op = record(raw), action = op.action as keyof typeof EDITOR_OPERATION_FIELDS;
-        const allowed = EDITOR_OPERATION_FIELDS[action];
-        if (!allowed || !hasAllowedKeys(op, ['action', ...allowed])) throw new Error('Unknown operation or unsupported fields.');
+        const op = record(raw);
+        const failure = 'Unknown operation or unsupported fields.';
+        if (!Object.hasOwn(op, 'action')) {
+          throw new OperationInputError(failure, { code: 'missing_action', field: 'action', allowed: EDITOR_OPERATION_NAMES });
+        }
+        if (typeof op.action !== 'string') {
+          throw new OperationInputError(failure, { code: 'invalid_field', field: 'action', expected: 'string' });
+        }
+        if (!Object.hasOwn(EDITOR_OPERATION_FIELDS, op.action)) {
+          throw new OperationInputError(failure, { code: 'unknown_action', field: 'action', allowed: EDITOR_OPERATION_NAMES });
+        }
+        const action = op.action as keyof typeof EDITOR_OPERATION_FIELDS;
+        const allowed = ['action', ...EDITOR_OPERATION_FIELDS[action]];
+        if (!hasAllowedKeys(op, allowed)) throw new OperationInputError(failure, { code: 'unsupported_fields', allowed });
         const graph = next.canvas ?? EMPTY_CANVAS_GRAPH;
         let changed: TimelineDocument | null = null;
         const findClip = () => {
-          for (const track of next.tracks) { const clip = track.clips.find(clip => clip.id === id(op.clipId)); if (clip) return { clip, track }; }
+          const clipId = id(op.clipId, 'clipId');
+          for (const track of next.tracks) { const clip = track.clips.find(clip => clip.id === clipId); if (clip) return { clip, track }; }
           throw new Error('Choose an existing timeline clip.');
         };
         switch (action) {
@@ -135,13 +172,17 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
           }
           case 'canvas.refreshSources': { const { canvas: _canvas, ...sourceTimeline } = next; changed = { ...next, canvas: { ...graph, sourceTimeline } }; break; }
           case 'clip.delete': { const { clip } = findClip(); changed = deleteClip(next, clip.id); break; }
-          case 'clip.move': changed = moveClip(next, { clipId: id(op.clipId), targetTrackId: id(op.trackId), timelineStartMs: number(op.startMs) }); break;
+          case 'clip.move': changed = moveClip(next, { clipId: id(op.clipId, 'clipId'), targetTrackId: id(op.trackId, 'trackId'), timelineStartMs: number(op.startMs, undefined, 'startMs') }); break;
           case 'clip.split': changed = splitClip(next, { clipId: id(op.clipId), rightClipId: id(op.id), atMs: number(op.atMs) }); break;
           case 'clip.trim': {
-            if (op.edge !== 'left' && op.edge !== 'right') throw new Error('Choose the left or right trim edge.');
-            changed = op.edge === 'left' ? trimClipLeft(next, { clipId: id(op.clipId), timelineStartMs: number(op.atMs) }) : trimClipRight(next, { clipId: id(op.clipId), timelineEndMs: number(op.atMs) }); break;
+            if (op.edge !== 'left' && op.edge !== 'right') {
+              throw new OperationInputError('Choose the left or right trim edge.', { code: 'invalid_field', field: 'edge', allowed: ['left', 'right'] });
+            }
+            const clipId = id(op.clipId, 'clipId');
+            const atMs = number(op.atMs, undefined, 'atMs');
+            changed = op.edge === 'left' ? trimClipLeft(next, { clipId, timelineStartMs: atMs }) : trimClipRight(next, { clipId, timelineEndMs: atMs }); break;
           }
-          case 'clip.effects': changed = updateClipEffects(next, { clipId: id(op.clipId), effects: record(op.effects) }); break;
+          case 'clip.effects': changed = updateClipEffects(next, { clipId: id(op.clipId, 'clipId'), effects: record(op.effects, 'effects') }); break;
           case 'clip.keyframe.add': case 'clip.keyframe.update': case 'clip.keyframe.remove': {
             const clipId = id(op.clipId);
             if (action !== 'clip.keyframe.add' && !CLIP_EFFECT_PROPERTIES.includes(op.property as ClipEffectProperty)) throw new Error('Choose a supported animated property.');
@@ -152,6 +193,13 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
               changed = action === 'clip.keyframe.add' ? addClipKeyframe(next, { clipId, keyframe: keyframe as unknown as ClipKeyframe })
                 : updateClipKeyframe(next, { clipId, property: op.property as ClipEffectProperty, timelineTimeMs: number(op.atMs), keyframe: keyframe as unknown as ClipKeyframe });
             } break;
+          }
+          case 'audio.loudness': {
+            const { loudnessLufs: _loudness, ...rest } = next;
+            if (op.lufs === null) { changed = rest; break; }
+            const lufs = number(op.lufs);
+            if (lufs < LOUDNESS_RANGE.min || lufs > LOUDNESS_RANGE.max) throw new Error(`Use ${LOUDNESS_RANGE.min} to ${LOUDNESS_RANGE.max} LUFS, or null to leave levels as mixed.`);
+            changed = { ...rest, loudnessLufs: lufs }; break;
           }
           case 'output.set': {
             const { output: _output, ...rest } = next;
@@ -186,14 +234,17 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             outputIds.push(id(op.id)); break;
           }
           case 'clip.add': {
-            const asset = assets.find(asset => asset.id === id(op.assetId));
+            const assetId = id(op.assetId, 'assetId');
+            const asset = assets.find(asset => asset.id === assetId);
             if (!asset) throw new Error('Choose an imported asset id.');
-            const track = next.tracks.find(track => track.id === id(op.trackId));
+            const trackId = id(op.trackId, 'trackId');
+            const track = next.tracks.find(track => track.id === trackId);
             if (!track || track.kind !== (asset.kind === 'audio' ? 'audio' : 'video')) throw new Error('Choose a compatible track.');
-            const duration = asset.kind === 'image' ? number(op.sourceEndMs, STILL_DEFAULT_HOLD_MS) : asset.metadata?.durationMs;
+            const duration = asset.kind === 'image' ? number(op.sourceEndMs, STILL_DEFAULT_HOLD_MS, 'sourceEndMs') : asset.metadata?.durationMs;
             if (!duration) throw new Error('Read the asset duration before placing it.');
-            changed = placeClip(next, { trackId: track.id, clip: { id: id(op.id), assetId: asset.id, timelineStartMs: number(op.startMs, 0), sourceStartMs: number(op.sourceStartMs, 0), sourceEndMs: number(op.sourceEndMs, duration), sourceDurationMs: duration, effects: { ...DEFAULT_CLIP_EFFECTS }, keyframes: [] } });
-            outputIds.push(id(op.id)); break;
+            const clipId = id(op.id, 'id');
+            changed = placeClip(next, { trackId: track.id, clip: { id: clipId, assetId: asset.id, timelineStartMs: number(op.startMs, 0, 'startMs'), sourceStartMs: number(op.sourceStartMs, 0, 'sourceStartMs'), sourceEndMs: number(op.sourceEndMs, duration, 'sourceEndMs'), sourceDurationMs: duration, effects: { ...DEFAULT_CLIP_EFFECTS }, keyframes: [] } });
+            outputIds.push(clipId); break;
           }
           case 'track.add': {
             if ((op.kind !== 'video' && op.kind !== 'audio') || typeof op.name !== 'string') throw new Error('Choose a video/audio track and a name.');
@@ -218,6 +269,11 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if (!title || !CAPTION_STYLE_PRESETS.some(preset => preset.id === op.preset)) throw new Error('Choose an existing title and style preset.');
             changed = updateTitle(next, title.id, applyCaptionPreset(title, op.preset as CaptionPresetId)); break;
           }
+          case 'captions.restyle': {
+            if (op.titleIds !== undefined && (!Array.isArray(op.titleIds) || op.titleIds.some(value => typeof value !== 'string'))) throw new Error('List existing caption ids.');
+            const { action: _action, ...restyle } = op;
+            changed = restyleCaptions(next, restyle as RestyleCaptionsInput); break;
+          }
           case 'title.applyCaptions': changed = applyTitleAppearanceToAutomaticCaptions(next, id(op.titleId)); break;
           case 'transition.set': case 'transition.remove': {
             const cut = cutNearest(next, number(op.atMs), 500); if (!cut) throw new Error('Choose a cut between touching video clips.');
@@ -231,10 +287,18 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
         const parsed = changed && parseTimelineDocument(changed);
         if (!parsed) throw new Error('This edit would violate media, timing or graph limits.');
         next = parsed;
-      } catch (error: unknown) { throw new Error(`Operation ${index + 1}: ${error instanceof Error ? error.message : 'Invalid edit.'}`); }
-    });
+      } catch (error: unknown) {
+        const message = `Operation ${index + 1}: ${error instanceof Error ? error.message : 'Invalid edit.'}`;
+        if (!(error instanceof OperationInputError)) return { success: false, error: message };
+        const { field, ...issue } = error.issue;
+        return { success: false, error: message,
+          issue: { ...issue, operationIndex: index + 1, path: `operations[${index}]${field ? `.${field}` : ''}` } };
+      }
+    }
     return { success: true, timeline: next, outputIds };
-  } catch (error: unknown) { return { success: false, error: error instanceof Error ? error.message : 'The edits could not be applied.' }; }
+  } catch (error: unknown) {
+    return { success: false, error: error instanceof Error ? error.message : 'The edits could not be applied.' };
+  }
 }
 
 export function editingCapabilities() {
@@ -249,12 +313,14 @@ export function editingCapabilities() {
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead.',
-      transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. The editor preview draws a crossfade as a dip; the exported video dissolves.',
+      transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black.',
+      captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
+      audio: 'track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off. Ducking, denoise and loudness are heard in the exported video, not in the editor preview.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
-    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
+    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'denoise', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,
     clipEffectRanges: Object.fromEntries(Object.entries(CLIP_EFFECT_RANGES).filter(([name]) => name !== 'volumeDb')),
-    titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, defaultShadow: DEFAULT_TITLE_SHADOW,
-    examples: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }, { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
+    titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, captionAnimations: CAPTION_ANIMATIONS, defaultShadow: DEFAULT_TITLE_SHADOW,
+    examples: [{ action: 'clip.trim', clipId: 'existing-clip-id', edge: 'right', atMs: 3000 }, { action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }, { action: 'canvas.add', id: 'trim-1', kind: 'trim', settings: { startMs: 1000, endMs: 3000 } }, { action: 'canvas.connect', fromId: 'existing-clip-id', toId: 'trim-1', input: 0 }, { action: 'canvas.apply', id: 'trim-1' },
       { action: 'title.update', titleId: 'existing-title-id', changes: { style: { fontFamily: 'korean', shadow: { color: '#000000', opacity: 0.7, offsetX: 4, offsetY: 4 } } } }] };
 }

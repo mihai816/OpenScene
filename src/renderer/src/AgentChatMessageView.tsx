@@ -119,7 +119,7 @@ export function AgentChatMessageView({
                 </svg>
               </span>
               <h3>{t("요청한 쇼츠 작업")}</h3>
-              <span className="agent-chat-shorts-card__stage">{card.stageLabel}</span>
+              <span className="agent-chat-shorts-card__stage">{t(card.stageLabel)}</span>
             </header>
             <div className="agent-chat-shorts-card__meta">
               {card.candidateCount > 0 && <span>{t('후보 {count}개', { count: card.candidateCount })}</span>}

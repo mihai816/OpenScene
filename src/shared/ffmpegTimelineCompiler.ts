@@ -7,7 +7,8 @@ import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve
  * result to a spawned binary, and a phone can hand the same result to an FFmpeg
  * binding without the composition logic being written twice.
  */
-import { layoutCaptionText } from './captionTextLayout';
+import { captionLineRuns, captionWords, ffmpegCaptionPose } from './captionWords';
+import { layoutCaptionText, type CaptionTextLayout } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
@@ -337,6 +338,7 @@ function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outpu
     // Some decoders/tempo filters emit missing or non-monotonic timestamps.
     // Rebuild from the output sample count before adding timeline silence.
     'asetpts=N/SR/TB',
+    ...denoiseFilters(clip),
     ...volumeFilters(clip, clipOnlyGain(clip), 1),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
@@ -433,6 +435,11 @@ export function escapeDrawtext(text: string): string {
   return option.replace(/[\\'\[\],;]/g, character => `\\${character}`);
 }
 
+function titleEnableExpression(title: TimelineTitle): string {
+  // Match the editor's half-open title interval, including at a shared boundary.
+  return `gte(t,${seconds(title.timelineStartMs)})*lt(t,${seconds(title.timelineEndMs)})`;
+}
+
 function titleFilter(
   title: TimelineTitle,
   fontPath: string,
@@ -467,9 +474,83 @@ function titleFilter(
     `boxborderw=${Math.round(style.paddingPx)}`,
     `x=${x}`,
     `y=${y}`,
-    `enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${outputLabel}]`
+    `enable='${titleEnableExpression(title)}'[${outputLabel}]`
   ].join(':');
 }
+
+/** Where a capital letter's middle sits above the baseline, in font sizes. */
+const CAPITAL_MIDDLE = 0.35;
+
+/**
+ * A caption whose words light up or move.
+ *
+ * Every word is drawn on its own, so a lit word is a different draw rather than
+ * a second colour painted over the first. Words share a baseline: centring each
+ * on its own height would make "go" and "at" sit at different levels.
+ */
+function movingCaptionFilters(
+  title: TimelineTitle,
+  layout: CaptionTextLayout,
+  fontPath: string,
+  frame: { readonly width: number; readonly height: number },
+  measure: (text: string, size: number) => number,
+  inputLabel: string,
+  outputLabel: string
+): readonly string[] {
+  const style = resolvedTitleStyle(title), position = titleOutputPosition(title, frame);
+  const start = seconds(title.timelineStartMs), size = layout.fontSizePx;
+  const pose = ffmpegCaptionPose(style.animation, start);
+  const words = captionWords(title);
+  const runs = captionLineRuns(layout.lines, words);
+  const lightsAt = (word: number): number => Math.min(title.timelineEndMs, title.timelineStartMs + (words[word]?.startMs ?? Infinity));
+  const draws = layout.lines.flatMap((line, lineIndex) => {
+    const width = measure(line, size);
+    const baseline = (lineIndex - (layout.lines.length - 1) / 2) * layout.lineHeightPx + CAPITAL_MIDDLE * size;
+    return runs[lineIndex]!.flatMap((run) => {
+      const across = measure(line.slice(0, run.start), size) - width / 2;
+      const draw = (color: string, fromMs: number, toMs: number): readonly string[] => seconds(fromMs) === seconds(toMs) || toMs < fromMs ? [] : [[
+        `drawtext=fontfile='${fontPath}'`,
+        `text=${escapeDrawtext(run.text)}`,
+        'expansion=none',
+        `fontsize='${Math.round(size)}*${pose.scale}'`,
+        `fontcolor=${color}`,
+        `alpha='${pose.opacity}'`,
+        ...(style.shadow && style.shadow.opacity > 0 ? [
+          `shadowcolor=${style.shadow.color}@${style.shadow.opacity}`,
+          `shadowx=${Math.round(style.shadow.offsetX)}`,
+          `shadowy=${Math.round(style.shadow.offsetY)}`
+        ] : []),
+        `borderw=${Math.round(style.outlineWidthPx)}`,
+        `bordercolor=${style.outlineColor}`,
+        `x='w/2+${Math.round(position.x)}+(${across.toFixed(2)})*${pose.scale}'`,
+        `y='h/2+${Math.round(position.y)}+(${baseline.toFixed(2)})*${pose.scale}+${Math.round(size)}*${pose.offsetY}-max_glyph_a'`,
+        `enable='gte(t,${seconds(fromMs)})*lt(t,${seconds(toMs)})'`
+      ].join(':')];
+      if (style.highlightColor === undefined) return draw(title.color, title.timelineStartMs, title.timelineEndMs);
+      const from = lightsAt(run.word), until = lightsAt(run.word + 1);
+      return [
+        ...draw(title.color, title.timelineStartMs, from),
+        ...draw(style.highlightColor, from, until),
+        ...draw(title.color, until, title.timelineEndMs)
+      ];
+    });
+  });
+  return draws.length === 0 ? [`[${inputLabel}]null[${outputLabel}]`] : [`[${inputLabel}]${draws.join(',')}[${outputLabel}]`];
+}
+
+/**
+ * Cleaning runs before any level change, so the noise it looks for is the noise that was recorded.
+ *
+ * The floor is fixed rather than tracked: FFmpeg's tracking removed under 1 dB
+ * of ordinary hiss. It stops at -40 dB because above that soft "s" sounds go too.
+ */
+function denoiseFilters(clip: PersistedTimelineClip): readonly string[] {
+  const amount = clip.effects.denoise ?? 0;
+  return amount <= 0 ? [] : ['highpass=f=80', `afftdn=nr=${Number((6 + 12 * amount).toFixed(2))}:nf=${Number((12 * amount - 52).toFixed(2))}`];
+}
+
+/** Both ends of a comparison have to arrive in the same shape. */
+const MIX_FORMAT = 'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
 
 function trackGain(track: AudioTimelineTrack, clip: PersistedTimelineClip): number {
   if (track.mix.muted) {
@@ -487,6 +568,7 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
     'asetpts=PTS-STARTPTS',
     ...tempoFilters(clipSpeed(clip)),
     'asetpts=N/SR/TB',
+    ...denoiseFilters(clip),
     ...volumeFilters(clip, trackGain(track, clip), track.mix.muted ? 0 : Number((10 ** (track.mix.gainDb / 20)).toFixed(8))),
     ...clipFadeFilters(clip, true),
     'aformat=channel_layouts=stereo',
@@ -624,7 +706,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
     picture rather than in it — a caption under a cutaway is still a caption.
   */
   const titles = (input.timeline.titles ?? []).filter((title) =>
-    frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs <= title.timelineEndMs));
+    frameAtMs === undefined || (frameAtMs >= title.timelineStartMs && frameAtMs < title.timelineEndMs));
   if (titles.length > 0) {
     if (!input.titleFontPath && !input.titleFontPaths?.size) {
       throw new FfmpegTimelineError(
@@ -642,14 +724,20 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       const measure = bytes ? createFontTextMeasurer(bytes) : null;
       const layout = layoutCaptionText(title, input, measure ?? ((text, size) => [...text].length * size));
       let lineInput = currentVideoLabel;
-      const blockBackground = layout.lines.length > 1 && style.backgroundOpacity > 0;
+      const moving = measure !== null && (style.highlightColor !== undefined || (style.animation ?? 'none') !== 'none');
+      const blockBackground = (moving || layout.lines.length > 1) && style.backgroundOpacity > 0;
       if (blockBackground) {
         const position = titleOutputPosition(title, input);
         const width = Math.ceil(layout.blockWidthPx + 2 * style.paddingPx);
         const height = Math.ceil(layout.lines.length * layout.lineHeightPx + 2 * style.paddingPx);
         const background = `${next}-box`;
-        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='between(t,${seconds(title.timelineStartMs)},${seconds(title.timelineEndMs)})'[${background}]`);
+        filters.push(`[${lineInput}]drawbox=x=(iw-${width})/2+${Math.round(position.x)}:y=(ih-${height})/2+${Math.round(position.y)}:w=${width}:h=${height}:color=${style.backgroundColor}@${Number(style.backgroundOpacity.toFixed(3))}:t=fill:enable='${titleEnableExpression(title)}'[${background}]`);
         lineInput = background;
+      }
+      if (moving) {
+        filters.push(...movingCaptionFilters(title, layout, font, input, measure, lineInput, next));
+        currentVideoLabel = next;
+        return;
       }
       layout.lines.forEach((line, lineIndex) => {
         const lineOutput = lineIndex === layout.lines.length - 1 ? next : `${next}-line-${lineIndex}`;
@@ -670,18 +758,42 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   filters.push(`[${currentVideoLabel}]format=yuv420p[video-out]`);
 
   const audioLabels: string[] = [];
+  const ducked = new Map<string, { readonly duckDb: number; readonly labels: string[] }>();
   audioClips.forEach(({ track, clip, inputIndex: clipInputIndex }, index) => {
     const label = `audio-clip-${index}`;
     filters.push(audioFilter(track, clip, clipInputIndex, label));
-    audioLabels.push(`[${label}]`);
+    const duckDb = track.mix.duckDb ?? 0;
+    if (duckDb <= 0) { audioLabels.push(`[${label}]`); return; }
+    const group = ducked.get(track.id) ?? { duckDb, labels: [] };
+    group.labels.push(`[${label}]`);
+    ducked.set(track.id, group);
   });
   videoAudioClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const label = `video-audio-${index}`;
     filters.push(videoAudioFilter(clip, clipInputIndex, label));
     audioLabels.push(`[${label}]`);
   });
+  const mixed = (labels: readonly string[]): string => `${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0`;
+  if (ducked.size > 0 && audioLabels.length > 0) {
+    // The compressor stops when either side does, so the voice is padded to the
+    // end. `mix` sets the floor: however hard it squeezes, the untouched share
+    // keeps the music from dropping further than asked.
+    const groups = [...ducked.values()];
+    filters.push(`${mixed(audioLabels.splice(0))},${MIX_FORMAT},apad=whole_dur=${seconds(durationMs)},asplit=${groups.length + 1}[voice]${groups.map((_, index) => `[voice-key-${index}]`).join('')}`);
+    audioLabels.push('[voice]');
+    groups.forEach(({ duckDb, labels }, index) => {
+      const mix = Number((1 - 10 ** (-duckDb / 20)).toFixed(4));
+      filters.push(`${mixed(labels)},${MIX_FORMAT}[bed-${index}]`,
+        `[bed-${index}][voice-key-${index}]sidechaincompress=threshold=0.01:ratio=20:attack=40:release=500:mix=${mix}[ducked-${index}]`);
+      audioLabels.push(`[ducked-${index}]`);
+    });
+  } else {
+    audioLabels.push(...[...ducked.values()].flatMap(({ labels }) => labels));
+  }
   if (audioLabels.length > 0) {
-    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,asetpts=N/SR/TB[audio-out]`);
+    // `loudnorm` works at 192 kHz internally and would leave the file there.
+    const loudness = input.timeline.loudnessLufs === undefined ? '' : `,loudnorm=I=${input.timeline.loudnessLufs}:TP=-1.5:LRA=11,aresample=48000`;
+    filters.push(`${mixed(audioLabels)}${loudness},asetpts=N/SR/TB[audio-out]`);
   }
 
   args.push('-filter_complex', filters.join(';'), '-map', '[video-out]');

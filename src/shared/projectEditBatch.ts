@@ -9,7 +9,9 @@ export const projectAssetImport = z.object({
 export const projectEditInput = z.object({
   projectId: z.string().min(1),
   imports: z.array(projectAssetImport).min(1).max(32).optional(),
-  operations: z.array(z.record(z.string(), z.unknown())).min(1).max(64).optional(),
+  operations: z.array(z.record(z.string(), z.unknown()).describe(
+    'Each operation requires an action string and only its documented fields. Read getEditingCapabilities for action names, fields and examples.'
+  )).min(1).max(64).describe('Supply operations or ranges, never both. Imports require operations.').optional(),
   ranges: z.array(z.object({ startMs: z.number().int().nonnegative(), endMs: z.number().int().positive() }).strict()).min(1).max(32).optional()
 }).strict().refine(input => Boolean(input.operations) !== Boolean(input.ranges) && (!input.imports || Boolean(input.operations)));
 export type ProjectAssetImport = z.infer<typeof projectAssetImport>;

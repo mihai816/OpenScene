@@ -9,6 +9,8 @@ const { LANGUAGE_STORAGE_KEY, setLanguage, translate } = await import(i18nPath) 
   setLanguage: (language: 'ko' | 'en') => void;
   translate: (message: string, language: 'ko' | 'en') => string;
 };
+// These assertions use the Korean labels; the app itself defaults to English.
+setLanguage('ko');
 import type { AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStoredConversation } from '../src/shared/agentChat';
 import { AI_DOMAIN_MODEL_STORAGE_KEY, getDomainModels } from '../src/shared/aiDomainModels';
 import { getLlmProvider } from '../src/shared/llmProviders';
@@ -240,6 +242,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     getAssetPlaybackUrl: ReturnType<typeof vi.fn>;
     getTitleFontData: ReturnType<typeof vi.fn>;
     getProviderCredentialStatus: ReturnType<typeof vi.fn>;
+    providerAccounts: ReturnType<typeof vi.fn>;
     providerModels: ReturnType<typeof vi.fn>;
     getChatGptOAuthStatus: ReturnType<typeof vi.fn>;
     agentChatHistoryList: ReturnType<typeof vi.fn>;
@@ -444,6 +447,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
       getAssetPlaybackUrl: vi.fn(async () => fail('media stub')),
       getTitleFontData: vi.fn(async () => fail('font stub')),
       getProviderCredentialStatus: vi.fn(async () => ok({ [availableProvider.credentialKey!]: true })),
+      providerAccounts: vi.fn(async () => ok([{ id: 'api-account', label: 'API key', active: true }])),
       providerModels: vi.fn(async () => ok([availableModel])),
       getChatGptOAuthStatus: vi.fn(async () => ok({ kind: 'disconnected' })),
       agentChatHistoryList: vi.fn(async () => ok(historyEntries)),
@@ -606,13 +610,13 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(container.querySelector('.live-workspace-timeline')).not.toBeNull();
 
     const shortRow = [...container.querySelectorAll('.desktop-project-video-row')].find(row => row.textContent?.includes('Vertical short'))!;
-    await act(async () => shortRow.querySelector('summary')!.click());
-    await clickButton('Open in nodes', shortRow);
+    await act(async () => { shortRow.querySelector('[aria-haspopup="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === translate('Open in nodes', 'ko'))!.click());
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'short-edit' });
     expect(container.querySelector('.editor-view--node, .canvas-workbench')).not.toBeNull();
 
-    await act(async () => shortRow.querySelector('summary')!.click());
-    await clickButton('Open video chat', shortRow);
+    await act(async () => { shortRow.querySelector('[aria-haspopup="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === translate('Open video chat', 'ko'))!.click());
     const chat = container.querySelector('.desktop-shell__chat')!;
     expect(chat.hasAttribute('hidden')).toBe(false);
     const input = chat.querySelector('textarea')!;

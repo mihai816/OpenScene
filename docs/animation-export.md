@@ -8,4 +8,4 @@
 
 A `crossfade` is a true dissolve in the exported file. Clips on a track touch and never overlap, so each side borrows up to half the transition from footage trimmed off that clip, and holds its edge frame where there is none. Timeline positions, source ranges and sound are unchanged. `fade` and `dipToBlack` still pass through black.
 
-The Program Monitor has one picture layer per frame, so it still draws a crossfade as a dip. Use the exported video or the agent's `watchProjectEdit` frames to judge a dissolve.
+The Program Monitor dissolves too: `crossfadeForClip` gives both pictures and their strength at a moment, and `ProgramMonitorDissolve.tsx` draws them. Both are loaded shortly before the crossfade. If one is not ready in time, the preview shows a plain cut.

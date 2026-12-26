@@ -53,14 +53,29 @@ export type AgentChatToolActivity = AgentChatToolProgress & { readonly toolName:
 export interface AgentToolCallProposal {
   /** Main-process validated eligibility; omitted for exact-action/spend tools. */
   readonly approvalGroup?: AgentApprovalGroup;
+  /** This correction is tied to a saved timeline and cannot autosave the editor. */
+  readonly editCorrection?: true;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
 }
 
 export type AgentChatStatus = 'idle' | 'thinking' | 'awaiting-approval' | 'error';
-export type AgentChatInteractionMode = 'project-tools';
+export type AgentChatInteractionMode = 'project-tools' | 'proposal-only';
 export type AgentChatApprovalMode = 'ask' | 'auto-edit';
+
+export function resolveAgentChatInteractionMode(mode: AgentChatInteractionMode, text: string): AgentChatInteractionMode {
+  const explicitNoApply = /(?:^|[.!?;]\s+)(?:please\s+)?(?:do\s+not|don['’]t)\s+(?:apply|execute|make)\s+(?:it|the (?:edit|changes?|proposal))(?:$|[.!?])/iu;
+  const proposalOnly = /^(?:please\s+)?(?:show(?: me)?|provide|draft)\s+[^.!?\n]*\b(?:payload|proposal|plan)\s+only(?:$|[.!?])/iu;
+  return mode === 'proposal-only' || explicitNoApply.test(text.trim()) || proposalOnly.test(text.trim())
+    ? 'proposal-only'
+    : 'project-tools';
+}
+
+export interface AgentChatEditDraft {
+  readonly id: string;
+  readonly projectId: string;
+}
 
 /**
  * How much of the model's context window the conversation is using, measured
@@ -76,6 +91,7 @@ export interface AgentChatTurnState {
   readonly conversationId: string;
   readonly messages: readonly AgentChatDisplayMessage[];
   readonly pendingApproval: AgentToolCallProposal | null;
+  readonly editDraft?: AgentChatEditDraft;
   readonly status: AgentChatStatus;
   readonly error?: string | undefined;
   readonly contextUsage?: AgentChatContextUsage | undefined;
@@ -91,6 +107,8 @@ export interface AgentChatSendInput {
   /** The one creative aspect the agent may change; omitted means all of them. */
   readonly editFocus?: AgentEditFocus | undefined;
   readonly hasUnsavedTimeline?: boolean | undefined;
+  /** Explicit renderer action to apply a main-owned draft in this conversation. */
+  readonly applyEditDraftId?: string;
   readonly openAiAuthMode?: OpenAiAuthMode | undefined;
   readonly reasoningEffort?: ReasoningEffort | undefined;
   readonly ollamaBaseUrl?: string | undefined;
@@ -112,13 +130,12 @@ export interface AgentChatSendInput {
 export type AgentToolApprovalDecision = 'approve' | 'always' | 'deny';
 
 /** Persist the live project before executing saved-project tools. */
-export async function prepareProjectForAgentApproval(_toolName: string, decision: AgentToolApprovalDecision, prepareProject?: () => Promise<boolean>, _mode?: AgentChatInteractionMode): Promise<boolean> {
-  return decision === 'deny' || !prepareProject ? true : prepareProject();
+export async function prepareProjectForAgentApproval(_toolName: string, decision: AgentToolApprovalDecision, prepareProject?: () => Promise<boolean>, mode?: AgentChatInteractionMode): Promise<boolean> {
+  return decision === 'deny' || mode === 'proposal-only' || !prepareProject ? true : prepareProject();
 }
-export async function prepareProjectForAgentSend(_mode: AgentChatInteractionMode, prepareProject?: () => Promise<boolean>): Promise<boolean> {
-  return prepareProject ? prepareProject() : true;
+export async function prepareProjectForAgentSend(mode: AgentChatInteractionMode, prepareProject?: () => Promise<boolean>): Promise<boolean> {
+  return mode === 'project-tools' && prepareProject ? prepareProject() : true;
 }
-export function toolsForAgentInteractionMode<T>(tools: readonly T[], _mode: AgentChatInteractionMode): readonly T[] { return tools; }
 
 export interface AgentChatApprovalInput {
   readonly conversationId: string;

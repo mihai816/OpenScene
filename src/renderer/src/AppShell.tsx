@@ -75,6 +75,9 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
   const precisionEditorActive = editorActive && !naturalVisible && !nodeEditor && exportEditor !== undefined;
   const inspectorInRightSidebar = precisionEditorActive && compactWorkspace && layoutPreference.inspectorPlacement !== 'floating';
   const resourcesVisible = editorActive && layoutPreference.leftDockVisible && exportEditor !== undefined;
+  const canEditHistory = editorActive && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
+  const saving = exportEditor?.isSavingTimeline === true;
+  const unsaved = hasUnsavedTimeline === true;
   const canExport = activePage.id === 'edit' && !navigationLocked && exportEditor?.project != null && !exportEditor.isBusy;
   useEffect(() => {
     const element = workspaceRef.current;
@@ -143,7 +146,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
   };
   const insertAssetReference = (assetId: string): void => {
     const asset = exportEditor?.project?.assets.find(item => item.id === assetId);
-    if (asset) insertPrompt(projectAssetReference(asset));
+    if (asset) insertPrompt(projectAssetReference(asset, t));
   };
   return <main className="app-shell desktop-shell app-shell--workspace" data-sidebar-open={sidebarVisible} data-resources-open={resourcesVisible} data-compact-inspector={inspectorInRightSidebar}
     style={{ '--desktop-resource-width': `${resourcesVisible ? layoutPreference.leftDockWidth : 0}px` } as CSSProperties}>
@@ -157,7 +160,18 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </Button>}
 
-        {hasUnsavedTimeline && editorActive && Boolean(editorTabs) && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
+        {editorActive && exportEditor?.project != null && <>
+          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Undo')} title={t('Undo (Cmd/Ctrl+Z)')}
+            disabled={!canEditHistory || !exportEditor.canUndoTimeline} onClick={exportEditor.undoTimeline}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+          </Button>
+          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Redo')} title={t('Redo (Cmd/Ctrl+Shift+Z)')}
+            disabled={!canEditHistory || !exportEditor.canRedoTimeline} onClick={exportEditor.redoTimeline}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+          </Button>
+        </>}
+        {/* The sidebar's Save button carries this state while it is visible. */}
+        {unsaved && !sidebarVisible && editorActive && Boolean(editorTabs) && <span className="desktop-shell__unsaved" role="status" aria-label={t("저장하지 않은 편집 내용")} title={t("저장하지 않은 편집 내용")}>·</span>}
         </div>
         {editorActive && editorTabs ? (
           <>
@@ -213,12 +227,13 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
           </DropdownMenuContent>
         </DropdownMenu>}
         {activePage.id === 'edit' && exportEditor && <div className="desktop-sidebar__footer-editor">
-          <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Export video')} title={t('Export video')}
-            disabled={!canExport} onClick={openExport}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 15V3m-4 4 4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
-            </svg>
-          </Button>
+          {exportEditor.project != null && <Button variant="ghost" size="sm" className="desktop-sidebar__save"
+            title={t(saving ? 'Saving…' : unsaved ? 'Save changes (Cmd/Ctrl+S)' : 'All changes are saved')}
+            disabled={!canExport || saving || !unsaved} onClick={() => { void exportEditor.saveTimeline(); }}>
+            <span role="status">{t(saving ? 'Saving…' : unsaved ? 'Save' : 'Saved')}</span>
+          </Button>}
+          <Button variant="default" size="sm" aria-label={t('Export video')} title={t('Export video')}
+            disabled={!canExport} onClick={openExport}>{t('Export')}</Button>
         </div>}
         </div>
       </aside>

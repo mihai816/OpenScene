@@ -121,7 +121,7 @@ export function pruneInvalidTransitions(timeline: TimelineDocument): TimelineDoc
 }
 
 function hasOnlyMixKeys(mix: Partial<AudioTrackMix>): boolean {
-  return Object.keys(mix).every((key) => key === 'gainDb' || key === 'pan' || key === 'muted');
+  return Object.keys(mix).every((key) => key === 'gainDb' || key === 'pan' || key === 'muted' || key === 'duckDb');
 }
 
 export function updateAudioTrackMix(timeline: TimelineDocument, input: UpdateAudioTrackMixInput): TimelineDocument | null {
@@ -129,6 +129,6 @@ export function updateAudioTrackMix(timeline: TimelineDocument, input: UpdateAud
   if (track === undefined || track.kind !== 'audio' || !hasOnlyMixKeys(input.mix)) return null;
   const mix = { ...track.mix, ...input.mix };
   if (!isValidAudioTrackMix(mix)) return null;
-  if (mix.gainDb === track.mix.gainDb && mix.pan === track.mix.pan && mix.muted === track.mix.muted) return timeline;
+  if (mix.gainDb === track.mix.gainDb && mix.pan === track.mix.pan && mix.muted === track.mix.muted && (mix.duckDb ?? 0) === (track.mix.duckDb ?? 0)) return timeline;
   return { ...timeline, tracks: timeline.tracks.map((candidate) => candidate.id === track.id ? { ...track, mix } : candidate) };
 }

@@ -21,6 +21,8 @@ type TranscriptionServiceDependencies = {
     readonly ffmpegPath: string;
     readonly runtime: WhisperCppRuntime;
     readonly language: string;
+    readonly range?: { readonly startMs: number; readonly endMs: number };
+    readonly words?: boolean;
     readonly signal: AbortSignal;
     readonly onStage: (stage: 'normalizing' | 'transcribing') => void;
     readonly onProgress: (percent: number) => void;
@@ -43,6 +45,51 @@ export class TranscriptionService {
     const pending = this.inspectSpeech(input).finally(() => { this.inspections.delete(pending); });
     this.inspections.add(pending);
     return pending;
+  }
+
+  /**
+   * Everything said in one stretch of an asset, timed word by word, in source time.
+   *
+   * No speech is an ordinary answer here, not a failure: music beds and silent
+   * cutaways sit on timelines too.
+   */
+  transcribeWords(input: { projectId: string; assetId: string; startMs: number; endMs: number; language: string; signal?: AbortSignal | undefined; onProgress?: ((percent: number) => void) | undefined }): Promise<
+    { readonly success: true; readonly modelName: string; readonly cues: readonly SubtitleCue[] } | { readonly success: false; readonly error: string }> {
+    const pending = this.wordsIn(input).finally(() => { this.inspections.delete(pending); });
+    this.inspections.add(pending);
+    return pending;
+  }
+
+  private async wordsIn(input: Parameters<TranscriptionService['transcribeWords']>[0]): ReturnType<TranscriptionService['transcribeWords']> {
+    const signal = AbortSignal.any([this.shutdownController.signal, ...(input.signal ? [input.signal] : [])]);
+    const asset = await this.dependencies.getAsset(input.projectId, input.assetId);
+    if (asset?.kind !== 'video' && asset?.kind !== 'audio') return { success: false, error: 'Select an audio or video file from this project.' };
+    const [ffmpeg, whisper] = await Promise.all([
+      (this.dependencies.discoverFfmpeg ?? discoverFfmpeg)(),
+      (this.dependencies.resolveRuntime ?? resolveWhisperCppRuntime)()
+    ]);
+    if (ffmpeg.kind === 'unavailable') return { success: false, error: ffmpeg.reason };
+    if (whisper.runtime === undefined || !whisper.status.ready) return { success: false, error: whisper.status.reason ?? 'Whisper.cpp is unavailable.' };
+    const source = await this.dependencies.openAsset(input.projectId, input.assetId);
+    if (source === null) return { success: false, error: 'The audio or video file is no longer available.' };
+    const { startMs, endMs } = input, { modelName } = whisper.runtime;
+    try {
+      signal.throwIfAborted();
+      const cues = await (this.dependencies.transcribe ?? transcribeOpenedAsset)({
+        source, sourceFileName: asset.displayName, ffmpegPath: ffmpeg.executablePath, runtime: whisper.runtime, language: input.language,
+        range: { startMs, endMs }, words: true, signal, onStage: () => undefined, onProgress: (percent) => input.onProgress?.(percent)
+      });
+      return { success: true, modelName, cues: cues.flatMap((cue) => {
+        const until = Math.min(startMs + cue.endMs, endMs);
+        return until <= startMs + cue.startMs ? [] : [{ ...cue, startMs: startMs + cue.startMs, endMs: until,
+          ...(cue.words === undefined ? {} : { words: cue.words.map((word) => ({ text: word.text, startMs: startMs + word.startMs, endMs: Math.min(until, startMs + word.endMs) })) }) }];
+      }) };
+    } catch (error) {
+      if (error instanceof WhisperCppProcessError && error.contentErrorCode !== undefined) return { success: true, modelName, cues: [] };
+      return { success: false, error: signal.aborted ? 'Captioning was cancelled.' : error instanceof WhisperCppProcessError ? error.message : 'Local speech transcription could not complete.' };
+    } finally {
+      await source.file.close().catch(() => undefined);
+    }
   }
 
   private async inspectSpeech(input: { projectId: string; assetId: string; startMs: number; endMs?: number }) {
