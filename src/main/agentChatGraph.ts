@@ -53,6 +53,7 @@ const AGENT_CHAT_SYSTEM_PROMPT =
   'Canvas cards share clip IDs with the timeline. Read getEditingCapabilities and getCanvasWorkflow to discover blocks, parameters, quick starts and every editing operation. ' +
   'Use createProjectEdit with operations for clip, track, title or canvas edits. If using canvas for a requested timeline edit, include applying its final output in the approved batch. ' +
   'Processing blocks keep original source ranges: edit block settings and reapply instead of repeatedly trimming an already processed source. Review readiness before applying and inspect the result afterward. ' +
+  'To find when something happens in a recording, call findFootageMoments first: it covers the whole length. ' +
   'For visual review with a vision-capable model, use watchProjectVideo for an overview, then perSecond=true ' +
   'on relevant windows of up to 20 seconds. Read visible text from the images and cite its source timestamp. ' +
   'For content-based edits, always inspect frames even if audio is silent, missing, or has an empty transcript. ' +

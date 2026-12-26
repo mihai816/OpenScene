@@ -56,6 +56,17 @@ describe('footage index', () => {
     expect(Math.max(...[0, ...times, 64_000].slice(1).map((time, index) => time - [0, ...times][index]!))).toBeLessThanOrEqual(5_000);
   }, 20_000);
 
+  it('still finds the event when a long recording is read by keyframes', async () => {
+    const long = join(root, 'long.mp4');
+    await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x101418:s=160x90:r=5:d=240', '-vf',
+      "drawbox=x=60:y=25:w=40:h=40:color=yellow:t=fill:enable='between(t,200,212)'", '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-pix_fmt', 'yuv420p', long]);
+    const activity = await measureActivity(ffmpeg, long, 240_000, new AbortController().signal);
+    const busy = activity.filter(sample => sample.activity > 0.8);
+    expect(activity.length).toBeGreaterThan(440);
+    expect(busy.length).toBeGreaterThan(10);
+    expect(busy.every(sample => sample.timeMs >= 197_000 && sample.timeMs <= 215_000)).toBe(true);
+  }, 20_000);
+
   it('covers any length with a bounded number of frames', () => {
     for (const durationMs of [900, 20_000, 600_000, 4 * 3_600_000]) {
       const times = planCoverage(durationMs, Array.from({ length: 1_200 }, (_, index) => ({ timeMs: Math.floor(index * durationMs / 1_200), activity: 1 })));

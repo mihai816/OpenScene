@@ -53,7 +53,8 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   GOOGLE_FLOW_STATUS_TOOL,
   'getSpeechGenerationOptions',
   // Reads footage with the local model and stores its notes outside the project.
-  'planReel'
+  'planReel',
+  'findFootageMoments'
 ]);
 
 export function toolsForAgentInteractionMode<T extends { readonly name: string }>(

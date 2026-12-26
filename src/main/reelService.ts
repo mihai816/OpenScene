@@ -38,6 +38,7 @@ type Dependencies = {
 class ReelError extends Error {}
 const PLAN_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const SELECT_TIMEOUT_MS = 90_000;
+const ANALYSIS_FAILED = 'The footage could not be analyzed. Check that Ollama is running with a vision model and that FFmpeg is ready.';
 
 /** Content only. A save that changes nothing must not make a plan stale. */
 export function reelRevision(project: LocalProjectSnapshot): string {
@@ -59,6 +60,39 @@ export class ReelService {
     const run = this.queue.catch(() => undefined).then(() => this.makePlan(input, model, signal, onProgress));
     this.queue = run;
     return run;
+  }
+
+  /** What happens when, across whole recordings. Reads only. */
+  moments(input: { readonly projectId: string; readonly videoIds?: readonly string[] | undefined }, model: FootageModel, signal: AbortSignal, onProgress?: Progress) {
+    const run = this.queue.catch(() => undefined).then(() => this.listMoments(input, model, signal, onProgress));
+    this.queue = run;
+    return run;
+  }
+
+  private async listMoments(input: { readonly projectId: string; readonly videoIds?: readonly string[] | undefined }, model: FootageModel, signal: AbortSignal, onProgress?: Progress) {
+    try {
+      signal.throwIfAborted();
+      const project = await this.deps.projects.open(input.projectId);
+      if (!project) throw new ReelError('Open the project first.');
+      const videos = project.assets.filter(asset => asset.kind === 'video' && (!input.videoIds?.length || input.videoIds.includes(asset.id))).slice(0, 4);
+      if (videos.length === 0) throw new ReelError('Choose an imported video from this project.');
+      const listed = [];
+      onProgress?.('analyzing-footage', 0);
+      for (const [position, asset] of videos.entries()) {
+        const index = await this.indexAsset(project.id, asset, model, signal, fraction => onProgress?.('analyzing-footage', 100 * (position + fraction) / videos.length));
+        const speech = index.evidence.filter(item => item.kind === 'speech');
+        listed.push({ assetId: asset.id, name: asset.displayName, durationMs: index.durationMs, speech: index.speech, coverage: index.coverage,
+          moments: index.evidence.filter(item => item.kind === 'frame').map(item => {
+            const said = speech.filter(cue => cue.startMs < item.endMs && cue.endMs > item.startMs).map(cue => cue.text).join(' ').slice(0, 160);
+            return { atMs: item.timeMs, seen: item.text.slice(0, 160), interest: item.interest, ...(said ? { said } : {}) };
+          }) });
+      }
+      return { success: true as const, projectId: project.id, videos: listed,
+        note: 'atMs is source time. Each entry is one frame that was seen; what lies between two entries was not inspected. Put the chosen atMs inside the range you keep, not on its edge.' };
+    } catch (error) {
+      signal.throwIfAborted();
+      return { success: false as const, error: message(error, ANALYSIS_FAILED) };
+    }
   }
 
   private async makePlan(input: PlanReelInput, model: FootageModel, signal: AbortSignal, onProgress?: Progress) {
@@ -125,7 +159,7 @@ export class ReelService {
         next: 'Nothing is saved yet. Call createReel now with this projectId and planId. The user reviews this plan on the approval card.' };
     } catch (error) {
       signal.throwIfAborted();
-      return { success: false as const, error: message(error, 'The footage could not be analyzed. Check that Ollama is running with a vision model and that FFmpeg is ready.') };
+      return { success: false as const, error: message(error, ANALYSIS_FAILED) };
     }
   }
 

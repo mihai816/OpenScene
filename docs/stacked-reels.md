@@ -25,6 +25,8 @@ By hand, select a clip, open **Video** in its properties and use **Panel**: layo
 
 The app reads each source once at thumbnail size to measure what changes, then takes frames evenly across the whole length plus a few at the busiest points. The local model describes those frames and chooses among them by ID. The app works out every time range itself, so a model cannot propose a time outside the video. Speech is added when local transcription is set up.
 
+The same notes answer questions such as "when does the dog appear?" through `findFootageMoments`.
+
 Notes are kept in the app's data folder, separately for each project, and are remade when the file or the model changes. Frames are sent only to a local Ollama model. Cloud models are refused for this step.
 
 ## Limits

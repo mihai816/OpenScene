@@ -11,6 +11,7 @@ export type ReelModelSelection = { readonly modelId: string; readonly ollamaBase
 
 export const REEL_PLAN_TOOL = 'planReel';
 export const REEL_CREATE_TOOL = 'createReel';
+export const FOOTAGE_MOMENTS_TOOL = 'findFootageMoments';
 
 function activeProject(config: Config): string | undefined {
   try {
@@ -21,13 +22,25 @@ function activeProject(config: Config): string | undefined {
 
 const refused = (error: string): string => JSON.stringify({ success: false, error });
 
-export function createReelTools(reels: Pick<ReelService, 'plan' | 'create'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string): readonly DynamicStructuredTool[] {
-  const plan = tool(async (args, config: Config) => {
-    if (activeProject(config) !== args.projectId) return refused('Open the project to use and make the request from its chat.');
+export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'moments'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string): readonly DynamicStructuredTool[] {
+  // Frames of private footage only ever go to a model on this computer.
+  const permitted = (projectId: string, config: Config): FootageModel | string => {
+    if (activeProject(config) !== projectId) return 'Open the project to use and make the request from its chat.';
     const { modelId, ollamaBaseUrl, openAiAuthMode } = config?.configurable ?? {};
-    if (typeof modelId !== 'string') return refused('Select a model first.');
-    // Frames of private footage only ever go to a model on this computer.
-    const model = resolveModel({ modelId, openAiAuthMode, ...(typeof ollamaBaseUrl === 'string' ? { ollamaBaseUrl } : {}) });
+    return typeof modelId === 'string' ? resolveModel({ modelId, openAiAuthMode, ...(typeof ollamaBaseUrl === 'string' ? { ollamaBaseUrl } : {}) }) : 'Select a model first.';
+  };
+  const moments = tool(async (args, config: Config) => {
+    const model = permitted(args.projectId, config);
+    if (typeof model === 'string') return refused(model);
+    const report = toolProgressReporter(config);
+    return JSON.stringify(await reels.moments(args, model, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
+  }, {
+    name: FOOTAGE_MOMENTS_TOOL,
+    description: 'Watch whole recordings from start to end on this computer and list what is seen and said at which time. Read-only. Use it to find when something happens before choosing times to keep. The result is remembered, so asking again is quick.',
+    schema: z.object({ projectId: z.string().min(1), videoIds: z.array(z.string().min(1)).min(1).max(4).optional().describe('Imported video asset IDs. Omit for all project videos.') }).strict()
+  });
+  const plan = tool(async (args, config: Config) => {
+    const model = permitted(args.projectId, config);
     if (typeof model === 'string') return refused(model);
     const report = toolProgressReporter(config);
     return JSON.stringify(await reels.plan(args, model, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
@@ -56,5 +69,5 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create'>, res
     description: 'Save the reel from planReel as one new editable version. The original project is unchanged. Requires approval; the user sees the plan on the approval card.',
     schema: z.object({ projectId: z.string().min(1), planId: z.string().min(1) }).strict()
   });
-  return [plan, create] as unknown as readonly DynamicStructuredTool[];
+  return [moments, plan, create] as unknown as readonly DynamicStructuredTool[];
 }

@@ -151,6 +151,16 @@ describe('one request to one draft', () => {
     expect((await projects.open(project.id))!.timeline).toEqual(before);
   });
 
+  it('lists what happens when across every recording without saving', async () => {
+    const [first] = await importVideos(2);
+    const all = await service().moments({ projectId: project.id }, sensible, live());
+    expect(all).toMatchObject({ success: true, videos: [{ assetId: first, durationMs: 20_000, moments: expect.arrayContaining([{ atMs: 18_333, seen: 'Scene 6', interest: 5 }]) }, {}] });
+    expect(await service().moments({ projectId: project.id, videoIds: [first!] }, sensible, live())).toMatchObject({ videos: [{ assetId: first }] });
+    expect(await service().moments({ projectId: project.id, videoIds: ['nope'] }, sensible, live())).toMatchObject({ success: false });
+    expect(await projects.open(project.id)).toEqual(project);
+    expect(await versions()).toEqual([]);
+  });
+
   it('keeps plans inside their project and explains bad choices before looking at footage', async () => {
     await importVideos(3);
     const { planId } = await planned();
@@ -169,7 +179,8 @@ describe('one request to one draft', () => {
   it('acts only on the open project and only with a permitted local model', async () => {
     await importVideos(3);
     const context = (projectId: string) => ({ configurable: { modelId: 'cloud/x', editProjectContext: JSON.stringify({ projectId, name: 'Footage', assetCount: 3, trackCount: 2 }) } });
-    const [plan, create] = createReelTools(service(), () => 'This needs a local model.');
+    const [moments, plan, create] = createReelTools(service(), () => 'This needs a local model.');
+    expect(JSON.parse(await moments!.invoke({ projectId: project.id }, context(project.id)))).toMatchObject({ success: false });
     expect(JSON.parse(await plan!.invoke({ projectId: project.id, request: 'x' }, context(project.id)))).toEqual({ success: false, error: 'This needs a local model.' });
     for (const tool of [plan!, create!]) expect(JSON.parse(await tool.invoke({ projectId: project.id, request: 'x', planId: 'x' } as never, context('another')).catch(() => '{"success":false}'))).toMatchObject({ success: false });
   });
