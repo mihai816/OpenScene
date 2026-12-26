@@ -96,6 +96,8 @@ export type ClipEffects = {
   readonly saturation?: number;
   readonly hue?: number;
   readonly blur?: number;
+  /** Fills one row of a stacked layout. Absent is the ordinary full-frame picture. */
+  readonly panel?: import('./clipPanel').ClipPanel;
 };
 
 export const DEFAULT_CLIP_EFFECTS: ClipEffects = Object.freeze({

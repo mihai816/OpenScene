@@ -34,6 +34,7 @@ import { retainTimelineRanges } from '../shared/retainTimelineRanges';
 import { observeExportJob } from './observeExportJob';
 import { googleFlowImageInput, googleFlowVideoInput, type GoogleFlowVideo } from './googleFlowVideo';
 import { timelineDurationMs } from '../shared/timelineLogic';
+import { PANEL_REPLACED_EFFECTS } from '../shared/clipPanel';
 import { CANVAS_BLOCK_CATALOG } from '../shared/canvasBlockCatalog';
 import { EMPTY_CANVAS_GRAPH } from '../shared/videoCanvasGraph';
 import { evaluateCanvasBlock } from '../shared/videoCanvasBlocks';
@@ -612,6 +613,7 @@ export class OpenVideoMcpServer {
         if (!isClipContinuousMotion(value)) return { success: false, error: `motionPreset must be one of ${CLIP_CONTINUOUS_MOTIONS.join(', ')}.` };
         continue;
       }
+      if (property === 'panel') return { success: false, error: 'Use createProjectEdit with a clip.panel operation to change a panel row.' };
       const range = CLIP_EFFECT_RANGES[property];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {
         return { success: false, error: `${property} must be between ${range.min} and ${range.max}.` };
@@ -622,6 +624,9 @@ export class OpenVideoMcpServer {
       if (!project) return { success: false, error: `Project ${params.projectId} not found.` };
       const exists = project.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === params.clipId));
       if (!exists) return { success: false, error: `Clip ${params.clipId} not found in project ${params.projectId}.` };
+      const inPanel = project.timeline.tracks.some((track) => track.clips.some((clip) => clip.id === params.clipId && clip.effects.panel !== undefined));
+      const replaced = inPanel ? PANEL_REPLACED_EFFECTS.find((key) => key in params.effects) : undefined;
+      if (replaced) return { success: false, error: `This clip fills a panel row, so ${replaced} has no effect. Use createProjectEdit with a clip.panel operation to reframe it.` };
 
       /*
         Through the shared rule, not written straight into the track.

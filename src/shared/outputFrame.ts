@@ -1,3 +1,4 @@
+import { hasClipPanels, PANEL_OUTPUT_FRAME } from './clipPanel';
 import { EXPORT_DEFAULTS } from './exportTypes';
 import type { MediaAsset, TimelineDocument } from './timelineTypes';
 
@@ -77,6 +78,8 @@ export function outputFrameFor(input: {
 }
 
 function sourceFrame(timeline: TimelineDocument, assets: readonly MediaAsset[]): OutputFrame {
+  // Rows cut from landscape footage are not themselves landscape.
+  if (hasClipPanels(timeline)) return PANEL_OUTPUT_FRAME;
   const asset = leadingVideoAsset(timeline, assets);
   const width = usable(asset?.metadata?.width);
   const height = usable(asset?.metadata?.height);

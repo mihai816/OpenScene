@@ -10,6 +10,7 @@ import { layoutCaptionText } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
+import { clipPanelFilters, clipPanelRect } from './clipPanel';
 import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
 import type {
   AudioTimelineTrack,
@@ -168,6 +169,7 @@ function videoFilter(
   clip: PersistedTimelineClip,
   inputIndex: number,
   outputLabel: string,
+  frame: { readonly width: number; readonly height: number },
   fades: readonly string[] = [],
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 }
 ): string {
@@ -176,7 +178,8 @@ function videoFilter(
   const offset = seconds(clip.timelineStartMs);
   const speed = clipSpeed(clip);
   const rotation = Number((clip.effects.rotation * Math.PI / 180).toFixed(8));
-  const staticScaleFilter = motion.scaleExpr
+  const panel = clip.effects.panel;
+  const staticScaleFilter = motion.scaleExpr || panel
     ? null
     : `scale=w='iw*${clip.effects.scale}':h='ih*${clip.effects.scale}'`;
   const dynamicScaleFilter = motion.scaleExpr
@@ -188,9 +191,9 @@ function videoFilter(
     // rather than where its original length would have put it.
     `setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`,
     ...(staticScaleFilter ? [staticScaleFilter] : []),
-    'format=rgba',
+    ...(panel ? clipPanelFilters(panel, frame) : ['format=rgba']),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
-    `rotate=${rotation}:fillcolor=black@0`,
+    ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
     // Colour before compositing, so the grade applies to the picture rather
     // than to the picture already faded against black — a clip at 50% opacity
     // and +0.2 brightness is a brightened clip that is then faded, which is the
@@ -437,7 +440,7 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
-        if (clip.effects.opacity > 0 && clip.effects.scale > 0) {
+        if (clip.effects.opacity > 0 && (clip.effects.scale > 0 || clip.effects.panel !== undefined)) {
           layer.push({ clip, inputIndex });
         }
         // Sound is placed whatever the picture is doing: a clip faded to nothing
@@ -467,14 +470,16 @@ export function compileFfmpegTimeline(input: CompileFfmpegTimelineInput): Compil
   videoClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
-    const motion = buildFfmpegClipMotionExprs(clip, input.width, input.height);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, transitionFades(clip, input.timeline.transitions), motion));
+    const row = clip.effects.panel ? clipPanelRect(clip.effects.panel, input) : null;
+    // A row owns its placement; camera moves would slide the picture over its neighbours.
+    const motion = row ? undefined : buildFfmpegClipMotionExprs(clip, input.width, input.height);
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, transitionFades(clip, input.timeline.transitions), motion));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip);
-    const x = motion.offsetXExpr
+    const x = row ? `${row.x}` : motion?.offsetXExpr
       ? `(main_w-overlay_w)/2+${clip.effects.positionX}+(${motion.offsetXExpr})`
       : `(main_w-overlay_w)/2+${clip.effects.positionX}`;
-    const y = motion.offsetYExpr
+    const y = row ? `${row.y}` : motion?.offsetYExpr
       ? `(main_h-overlay_h)/2+${clip.effects.positionY}+(${motion.offsetYExpr})`
       : `(main_h-overlay_h)/2+${clip.effects.positionY}`;
     filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);
