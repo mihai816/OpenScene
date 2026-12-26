@@ -23,7 +23,7 @@ import type { EditAgentContextAsset, EditAgentProjectContext } from '../shared/e
 import { getDomainModel } from '../shared/aiDomainModels';
 import { buildContextUsage, type TurnTokenUsage } from '../shared/agentChatUsage';
 import type { OpenAiAuthMode, ReasoningEffort } from '../shared/openAiAuth';
-import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
+import { isAiLike, isHumanMessage, isSystemMessage, isToolMessage, savedEdits, type AgentChatGraphBundle, type AgentChatProgressSink } from './agentChatGraph';
 import { modelUsesResponsesApi } from './agentChatModel';
 import { isAgentChatMessagePhase, resolveAgentChatInteractionMode } from '../shared/agentChat';
 import { normalizeThinkingLimitSeconds } from '../shared/ollamaModels';
@@ -36,6 +36,7 @@ interface ConversationConfig {
   readonly approvalMode: AgentChatApprovalMode;
   readonly interactionMode: AgentChatInteractionMode;
   readonly editFocus: AgentEditFocus;
+  readonly planStep: boolean;
   readonly modelId: string;
   readonly openAiAuthMode: OpenAiAuthMode | undefined;
   readonly reasoningEffort: ReasoningEffort | undefined;
@@ -179,6 +180,7 @@ export class AgentChatSessionManager {
       approvalMode: input.approvalMode === 'auto-edit' || input.approvalMode === 'full-access' ? input.approvalMode : 'ask',
       interactionMode: mode,
       editFocus,
+      planStep: input.planStep === true && mode === 'project-tools',
       modelId: input.modelId,
       openAiAuthMode: input.openAiAuthMode,
       reasoningEffort: input.reasoningEffort,
@@ -486,7 +488,7 @@ export class AgentChatSessionManager {
     finally { this.activeTurns.delete(conversationId); settle(); }
   }
 
-  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
+  private runnableConfig(conversationId: string, onProgress?: (progress: AgentChatProgress) => void): { configurable: Record<string, string | number | boolean | AgentChatProgressSink | undefined>; signal?: AbortSignal; recursionLimit: number } {
     const stored = this.conversationConfigs.get(conversationId);
     const signal = this.activeTurns.get(conversationId)?.controller.signal;
     return {
@@ -503,6 +505,7 @@ export class AgentChatSessionManager {
         } } : {}),
         interactionMode: stored?.interactionMode ?? 'project-tools',
         editFocus: stored?.editFocus ?? 'everything',
+        ...(stored?.planStep ? { planStep: true } : {}),
         modelId: stored?.modelId,
         openAiAuthMode: stored?.openAiAuthMode,
         reasoningEffort: stored?.reasoningEffort,
@@ -534,6 +537,7 @@ export class AgentChatSessionManager {
       messages: toDisplayMessages(messages),
       pendingApproval: null,
       status: 'idle',
+      ...savedVersion(messages),
       ...this.contextUsageFor(conversationId, messages)
     };
   }
@@ -567,6 +571,11 @@ export class AgentChatSessionManager {
       error: err instanceof Error ? err.message : 'Agent chat failed unexpectedly.',
     };
   }
+}
+
+function savedVersion(messages: readonly BaseMessage[]): { savedProjectId?: string } {
+  const saved = savedEdits(messages).at(-1);
+  return saved ? { savedProjectId: saved.projectId } : {};
 }
 
 function findPendingProposal(snapshot: StateSnapshot): AgentToolCallProposal | null {

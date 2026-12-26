@@ -96,6 +96,8 @@ export interface AgentChatTurnState {
   readonly status: AgentChatStatus;
   readonly error?: string | undefined;
   readonly contextUsage?: AgentChatContextUsage | undefined;
+  /** The newest version this request saved, if any. */
+  readonly savedProjectId?: string | undefined;
 }
 
 export interface AgentChatSendInput {
@@ -107,6 +109,8 @@ export interface AgentChatSendInput {
   readonly interactionMode?: AgentChatInteractionMode | undefined;
   /** The one creative aspect the agent may change; omitted means all of them. */
   readonly editFocus?: AgentEditFocus | undefined;
+  /** One step of a plan: the model sees this message alone, not the conversation around it. */
+  readonly planStep?: boolean | undefined;
   readonly hasUnsavedTimeline?: boolean | undefined;
   /** Explicit renderer action to apply a main-owned draft in this conversation. */
   readonly applyEditDraftId?: string;
@@ -124,6 +128,9 @@ export interface AgentChatSendInput {
    */
   readonly restoredMessages?: readonly AgentChatDisplayMessage[] | undefined;
 }
+
+/** Asks for a list of steps, one per editing focus. Nothing is edited. */
+export type AgentChatPlanInput = Pick<AgentChatSendInput, 'conversationId' | 'text' | 'modelId' | 'openAiAuthMode' | 'reasoningEffort' | 'ollamaBaseUrl'> & { readonly projectId: string };
 
 /**
  * `approve` runs the call once; `always` allows a validated scoped capability (when advertised), otherwise that tool for

@@ -42,7 +42,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   cuts: {
     operations: ['timeline.insertGap', 'clip.add', 'clip.reorder', 'clip.move', 'clip.duplicate', 'clip.delete', 'clip.split', 'clip.trim', 'track.add', 'track.remove', 'track.rename', 'track.reorder'],
     tools: ['transcribeProjectVideoRange', 'removeProjectPauses', 'findProjectBeats'], ranges: true, imports: true,
-    guidance: 'To change the order, use one clip.reorder. clipIds is the new order, first to last, naming every clip that stays on that track. It places them back to back, so do not also move them, and never delete and add a clip again to move it: that loses its effects. For clips a, b, c: "put the last clip first" is [c, a, b]; "reverse" is [c, b, a]; "remove b and put the last first" is clip.delete b, then [c, a]. Check that clipIds differs from the current order. Clips on one track cannot overlap, even between two operations of a batch. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
+    guidance: 'To change the order, use one clip.reorder. clipIds is the new order, first to last, naming every clip that stays on that track. It places them back to back, so do not also move them, and never delete and add a clip again to move it: that loses its effects. For clips a, b, c: "put the last clip first" is [c, a, b]; "reverse" is [c, b, a]; "remove b and put the last first" is clip.delete b, then [c, a]. Check that clipIds differs from the current order. Removing a clip leaves a gap: unless the user wants one, follow clip.delete with clip.reorder of the clips that remain. Clips on one track cannot overlap, even between two operations of a batch. clip.trim atMs is the new absolute timeline position of that edge. clip.split keeps the left part under the old id and names the right part with id. Use new unique ids for added clips. To keep only some parts of the whole edit, send ranges=[{startMs,endMs}] instead of operations; video, sound and captions are cut together.',
     example: [{ action: 'clip.delete', clipId: 'unwanted-clip-id' }, { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id'] }]
   },
   speed: {
@@ -53,7 +53,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   framing: {
     operations: ['output.set', 'clip.fit', 'clip.panel', 'panel.reframe', 'clip.effects', ...KEYFRAMES],
     effects: ['scale', 'positionX', 'positionY', 'rotation', 'motionPreset', 'easing'],
-    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. After cover, positionX/positionY move the picture in output pixels to keep the subject in view, up to ±(source size × scale − output size) / 2. When videos are stacked in rows, use panel.reframe to nudge one whole row: row 1 is the top, moveX -0.1 moves the view slightly left. clip.panel sets one clip\'s row, focusX, focusY and zoom. scale and position have no effect on a stacked clip. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
+    guidance: 'output.set shape is portrait, landscape, square or source. Set it before clip.fit. A request for a shape always needs output.set, and a request to fill the frame always needs clip.fit too. clip.fit mode cover fills the frame and crops the overflow; contain shows the whole picture with black bars. To fit every video clip, leave the clipId field out completely. After cover, positionX/positionY move the picture in output pixels to keep the subject in view, up to ±(source size × scale − output size) / 2. When videos are stacked in rows, use panel.reframe to nudge one whole row: row 1 is the top, moveX -0.1 moves the view slightly left. clip.panel sets one clip\'s row, focusX, focusY and zoom. scale and position have no effect on a stacked clip. motionPreset is none, kenBurnsIn, kenBurnsOut, panLeft or panRight.',
     example: [{ action: 'output.set', shape: 'portrait' }, { action: 'clip.fit', clipId: 'existing-clip-id', mode: 'cover' }]
   },
   transitions: {
@@ -77,7 +77,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   },
   colour: {
     operations: ['clip.look', 'clip.effects'], effects: ['brightness', 'contrast', 'saturation', 'hue', 'blur'],
-    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral.`,
+    guidance: `clip.look preset is one of ${names(VISUAL_EFFECT_PRESETS)}, with amount 0 to 1. Black and white is clip.look with preset monochrome and amount 1. For exact values use clip.effects: brightness 0, contrast 1 and saturation 1 are neutral; more colour is above 1, such as 1.2.`,
     example: [{ action: 'clip.look', clipId: 'existing-clip-id', preset: 'vivid', amount: 0.6 }]
   }
 };

@@ -390,8 +390,14 @@ function sameChange(left: string, right: string): boolean {
   return shape(left) === shape(right);
 }
 
+/** The latest request and everything after it. */
+function currentRequest(messages: readonly BaseMessage[]): readonly BaseMessage[] {
+  const request = messages.filter(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !isEditorCheck(message) && !readRestoredEditResult(message)).at(-1);
+  return request ? messages.slice(messages.lastIndexOf(request)) : messages;
+}
+
 /** Edits this request has saved so far, with the arguments that produced them. */
-function savedEdits(messages: readonly BaseMessage[]): readonly { readonly tool: string; readonly callId: string; readonly args: string; readonly name: string; readonly durationMs: number }[] {
+export function savedEdits(messages: readonly BaseMessage[]): readonly { readonly projectId: string; readonly tool: string; readonly callId: string; readonly args: string; readonly name: string; readonly durationMs: number }[] {
   const request = messages.filter(message => isHumanMessage(message) && !isInternalVisualEvidence(message) && !readRestoredEditResult(message)).at(-1);
   const turn = request ? messages.slice(messages.lastIndexOf(request) + 1) : messages;
   const calls = new Map(turn.flatMap(message => isAiLike(message) ? message.tool_calls ?? [] : []).map(call => [call.id, JSON.stringify(call.args)]));
@@ -399,7 +405,7 @@ function savedEdits(messages: readonly BaseMessage[]): readonly { readonly tool:
     if (!isToolMessage(message) || !message.name || !CHILD_EDIT_TOOL_NAMES.has(message.name)) return [];
     try {
       const result = JSON.parse(String(message.content));
-      return result?.success === true && typeof result.projectId === 'string' ? [{ tool: message.name, callId: message.tool_call_id, args: calls.get(message.tool_call_id) ?? '', name: String(result.name), durationMs: Number(result.durationMs) }] : [];
+      return result?.success === true && typeof result.projectId === 'string' ? [{ projectId: result.projectId, tool: message.name, callId: message.tool_call_id, args: calls.get(message.tool_call_id) ?? '', name: String(result.name), durationMs: Number(result.durationMs) }] : [];
     } catch { return []; }
   });
 }
@@ -428,10 +434,12 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
       });
       const activeContext = getEditProjectContext(configurable.editProjectContext);
       const family = activeContext && options.resolveProjectFamily ? await options.resolveProjectFamily(activeContext.projectId) : null;
-      const hasSystemPrompt = state.messages.length > 0 && isSystemMessage(state.messages[0]!);
+      // A plan step stands alone, so a small model is not steered by the steps before it.
+      const history = config.configurable?.planStep === true ? currentRequest(state.messages) : state.messages;
+      const hasSystemPrompt = history.length > 0 && isSystemMessage(history[0]!);
       const messages = hasSystemPrompt
-        ? [...state.messages]
-        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus)), ...state.messages];
+        ? [...history]
+        : [new SystemMessage(buildAgentSystemPrompt(getEditAssetContext(configurable.editAssetContext), activeContext, family, configurable.editFocus)), ...history];
 
       if (configurable.interactionMode === 'proposal-only') {
         const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');

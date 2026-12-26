@@ -6039,6 +6039,34 @@ button {
 }
 .agent-chat-queue li > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+.agent-plan-card { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: var(--os-space-2); margin-block: var(--os-space-2); }
+.agent-plan {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--os-space-2);
+  border: 1px solid var(--os-ui-border);
+  border-radius: var(--os-ui-radius-md);
+  background: var(--os-ui-composer-surface);
+  font-size: var(--os-font-size-xs);
+}
+.agent-plan p { margin: 0; overflow-wrap: anywhere; }
+.agent-plan__header { display: flex; align-items: center; gap: var(--os-space-2); cursor: pointer; white-space: nowrap; }
+.agent-plan__request { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; color: var(--os-ui-fg-muted); }
+.agent-plan__steps { display: grid; gap: var(--os-space-1); margin: 0; padding: var(--os-space-2) 0; list-style: none; }
+.agent-plan__step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-2); }
+.agent-plan__name { flex: 0 0 8.5rem; }
+.agent-plan__instruction { flex: 1 1 12rem; }
+.agent-plan textarea.agent-plan__instruction { field-sizing: content; min-block-size: 0; block-size: auto; padding-block: var(--os-space-1); resize: none; font-size: inherit; }
+.agent-plan__status { color: var(--os-ui-fg-muted); }
+.agent-plan__step[data-status="running"] .agent-plan__status { color: var(--os-ui-fg); font-weight: 600; }
+.agent-plan__tools, .agent-plan__again { display: flex; }
+.agent-plan__again { flex-basis: 100%; }
+.agent-plan__problem { flex-basis: 100%; max-block-size: 5rem; overflow: auto; color: var(--os-ui-danger-fg); }
+.agent-plan__note { color: var(--os-ui-fg-muted); }
+.agent-plan__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1); margin-block-start: var(--os-space-2); }
+.agent-plan__actions > :last-child:not(:first-child) { margin-inline-start: auto; }
+.agent-plan__planning { margin: 0; font-size: var(--os-font-size-xs); }
+
 .agent-chat-prompt-card {
   display: flex;
   flex-direction: column;

@@ -203,7 +203,9 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             const present = track.clips.map(clip => clip.id), missing = present.filter(clipId => !clipIds.includes(clipId));
             if (missing.length) throw new Error(`List every clip on the track once. Missing: ${missing.join(', ')}. Delete a clip first to leave it out.`);
             if (clipIds.length !== present.length || new Set(clipIds).size !== present.length) throw new Error(`List each clip of one track exactly once. This track has: ${present.join(', ')}.`);
-            changed = reorderClips(next, track.id, clipIds as string[]); break;
+            // Measured before this batch, so deleting the opening clip does not leave black in its place.
+            const startedMs = Math.min(...(timeline.tracks.find(candidate => candidate.id === track.id)?.clips ?? []).map(clip => clip.timelineStartMs));
+            changed = reorderClips(next, track.id, clipIds as string[], startedMs); break;
           }
           case 'clip.move': changed = moveClip(next, { clipId: id(op.clipId, 'clipId'), targetTrackId: id(op.trackId, 'trackId'), timelineStartMs: number(op.startMs, undefined, 'startMs') }); break;
           case 'clip.split': changed = splitClip(next, { clipId: id(op.clipId), rightClipId: id(op.id), atMs: number(op.atMs) }); break;

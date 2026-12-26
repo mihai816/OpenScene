@@ -1,6 +1,6 @@
 # Agent focus and skills
 
-Two ways to steer the chat agent: limit what it may change, and tell it how to change it.
+Three ways to steer the chat agent: limit what it may change, have it work step by step, and tell it how to change things.
 
 ## Focus
 
@@ -18,13 +18,26 @@ The **Focus** menu sits next to the approval setting under the message box. It s
 
 With a focus set, the model receives a short brief for that aspect and only the tools it needs, instead of the whole editor manual. Exporting stays available. Canvas workflows, shorts, reel planning, external MCP servers and paid video generation need **Everything**.
 
-The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call, or an edit the editor rejects, saves nothing and goes back to the model to correct. Each corrected edit needs its own approval, and the third rejection in one request ends it. If the model says nothing, or describes the edit it was told to make without making it, it is asked once more. With **Everything**, a local Ollama model gets one correction.
+The limit does not depend on the model following instructions. The main process checks each call before asking for approval and refuses anything outside the focus, so an approval prompt never offers it. Rules that depend on the outcome, such as clip order under Speed, are checked before the new version is saved. A refused call, or an edit the editor rejects, saves nothing and goes back to the model to correct. Each corrected edit needs its own approval, and the fifth rejection in one request ends it. If the model says nothing, or describes the edit it was told to make without making it, it is asked again within the same limit.
 
 A proposal keeps the focus it was made under, even if the focus is changed before it is applied.
 
+## Step by step
+
+**Step by step**, at the top of the Focus menu, is for a first draft or a request with several kinds of change. It is optional: every focus keeps working on its own, and **Everything** still sends the whole request at once.
+
+1. The model splits the request into steps, one per focus. This call has no tools and changes nothing.
+2. The steps appear in the chat. Edit the wording, change the order, remove or add steps, then choose **Run steps**.
+3. Steps run one at a time in the order shown. Each starts from the version the previous step saved, under its own focus limit, and the model sees only that step.
+4. When all are saved, **Open the finished draft** opens the last version. Every version in between is kept, and the version you started from is unchanged.
+
+A step that saves nothing pauses the plan, as does **Stop request**. The steps already saved stay. Change the wording and choose **Run the remaining steps**, remove the step, or use **Run again from here** on any step. Later steps then run again too, because they build on it. To take over by hand, open the version and pick a focus.
+
+Running the steps counts as approval for their timeline edits, as with Auto-edit. Paid, external and other tools that normally ask still ask, and the plan waits. The suggested order is clips, speed, framing, colour, transitions, titles, sound. Change it when sound should lead, for example to cut to a beat. Stacked reels, shorts, Canvas workflows and external tools need **Everything**. An unfinished plan is not kept when the app closes; its saved versions are.
+
 ## Changing the order of clips
 
-`clip.reorder` takes the clips of one track in their new order and places them back to back from where the track starts:
+`clip.reorder` takes the clips of one track in their new order and places them back to back from where the track started before the edit, so deleting the opening clip leaves no black:
 
 ```json
 [
@@ -69,4 +82,4 @@ A skill is a named set of written instructions. In **Settings → AI → Agent E
 
 Type `/` in chat and choose the skill. The agent reads it before editing. Skills guide the agent only: they cannot widen the focus, skip an approval or add a tool. Built-in skills cannot be edited, and a name can be used once. Skills are stored on this computer, not in a project.
 
-Rules live in `src/shared/agentEditFocus.ts`; skill storage is in `src/main/agentExtensions.ts`.
+Focus rules live in `src/shared/agentEditFocus.ts`, step rules in `src/shared/agentTaskPlan.ts` and the planner in `src/main/agentTaskPlanner.ts`; skill storage is in `src/main/agentExtensions.ts`.
