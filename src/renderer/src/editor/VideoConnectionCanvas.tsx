@@ -270,15 +270,15 @@ export function VideoConnectionCanvas({ editor, locked, onPreview, active = true
       (block === undefined ? 'Missing source' : CANVAS_BLOCK_LABELS[block.kind]);
   };
 
-  return <NodeWorkflowImpactPanel workflowTitle="프로젝트 워크플로"
+  return <NodeWorkflowImpactPanel workflowTitle={t('프로젝트 워크플로')}
     impactSummary={pendingIsCurrent ? describeCanvasApplyImpact(pendingApply.before, pendingApply.after, sourceName(pendingApply.blockId)) : null}
     onCancelApply={() => setPendingApply(null)}
     {...(pendingIsCurrent && !locked ? { onConfirmApply: () => {
       if (pendingApply.before !== editor.project?.timeline) return;
       if (editor.applyCanvasBlock(pendingApply.blockId)) {
         setShowWorkflowInputs(false);
-        setFromId(null); setToId(null); setNotice('워크플로를 적용했습니다. 실행 취소로 직전 타임라인을 복원할 수 있습니다.');
-      } else setNotice('적용하지 못했습니다. 편집기 상태를 확인하세요.');
+        setFromId(null); setToId(null); setNotice(t('워크플로를 적용했습니다. 실행 취소로 직전 타임라인을 복원할 수 있습니다.'));
+      } else setNotice(t('적용하지 못했습니다. 편집기 상태를 확인하세요.'));
       setPendingApply(null);
     } } : {})}
   ><section className="video-canvas canvas-workbench" aria-label="Video connection canvas">

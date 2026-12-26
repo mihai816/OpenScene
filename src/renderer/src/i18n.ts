@@ -26,8 +26,19 @@ function setDocumentLanguage(next: Language): void {
   if (typeof document !== 'undefined') document.documentElement.lang = next;
 }
 
+/** First run follows the system; an explicit choice in Settings always wins. */
+function systemLanguage(): Language {
+  return typeof navigator !== 'undefined' && !/^ko\b/i.test(navigator.language) ? 'en' : 'ko';
+}
+
 export function bootstrapLanguage(): void {
-  language = readLanguage();
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  } catch {
+    // Without storage the system language still applies.
+  }
+  language = stored === 'ko' || stored === 'en' ? stored : systemLanguage();
   setDocumentLanguage(language);
 }
 

@@ -17,10 +17,10 @@ describe('canvas apply impact presentation', () => {
     expect(result.success).toBe(true);
     if (!result.success) throw new Error(result.error);
     const summary = describeCanvasApplyImpact(before, result.timeline, 'Trim');
-    expect(summary.items[0]?.targetLabel).toBe('기존 클립 1개 변경');
+    expect(summary.items[0]).toMatchObject({ targetLabel: '기존 클립 {count}개 변경', values: { count: 1 } });
     expect(summary.items[0]?.detail).toContain('수동 편집 여부는 별도로 추적하지 않습니다');
     expect(summary.preserveManualCaptions).toBe(false);
     expect(before.tracks[0]?.clips[0]?.timelineStartMs).toBe(1200);
-    expect(describeCanvasApplyImpact(before, before, 'Trim').items[0]?.targetLabel).toBe('기존 클립 0개 변경');
+    expect(describeCanvasApplyImpact(before, before, 'Trim').items[0]?.values).toEqual({ count: 0 });
   });
 });

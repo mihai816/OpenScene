@@ -10,6 +10,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Canvas workflows](canvas-workflows.md): quick starts, 12 blocks, original inputs and arrangement.
 - [Menus and layout](editor-menu-layout.md): desktop controls.
 - [Precise clip manipulation](timeline-snapping.md): snapping, trims and manual checks.
+- [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.
 
 - [Desktop-first scope](desktop-focus.md): mobile suspension and restoration boundary.

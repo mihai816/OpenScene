@@ -608,13 +608,13 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(container.querySelector('.live-workspace-timeline')).not.toBeNull();
 
     const shortRow = [...container.querySelectorAll('.desktop-project-video-row')].find(row => row.textContent?.includes('Vertical short'))!;
-    await act(async () => shortRow.querySelector('summary')!.click());
-    await clickButton('Open in nodes', shortRow);
+    await act(async () => { shortRow.querySelector('[aria-haspopup="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === translate('Open in nodes', 'ko'))!.click());
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'short-edit' });
     expect(container.querySelector('.editor-view--node, .canvas-workbench')).not.toBeNull();
 
-    await act(async () => shortRow.querySelector('summary')!.click());
-    await clickButton('Open video chat', shortRow);
+    await act(async () => { shortRow.querySelector('[aria-haspopup="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === translate('Open video chat', 'ko'))!.click());
     const chat = container.querySelector('.desktop-shell__chat')!;
     expect(chat.hasAttribute('hidden')).toBe(false);
     const input = chat.querySelector('textarea')!;
