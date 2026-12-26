@@ -264,6 +264,14 @@ const PROPOSAL_ONLY_PROMPT =
   'For other edits use documented operations when appropriate. Never include operations or imports in a ranges payload. ' +
   'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied.';
 
+/** The model cannot stay inside a length it was never told. */
+function savedTimelineLimit(durationMs: unknown): string {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return '';
+  const end = Math.floor(durationMs);
+  return ` The saved timeline is exactly ${end} ms long. Every endMs must be ${end} or less. ` +
+    `To keep a fixed length around an event near the end, end at ${end} and move startMs earlier. Near the beginning, start at 0 and move endMs later.`;
+}
+
 function failedToolDetail(content: string): string | null {
   try {
     const result = JSON.parse(content);
@@ -306,7 +314,7 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
 
       if (configurable.interactionMode === 'proposal-only') {
         const prompt = String(messages[0]!.content).replace(`\n\n${AGENT_REPLY_CHOICES_POLICY}`, '');
-        messages[0] = new SystemMessage(`${prompt}\n\n${PROPOSAL_ONLY_PROMPT}`);
+        messages[0] = new SystemMessage(`${prompt}\n\n${PROPOSAL_ONLY_PROMPT}${savedTimelineLimit(config.configurable?.savedTimelineDurationMs)}`);
       }
 
       if (state.consecutiveCommentary > 0) {

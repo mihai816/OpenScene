@@ -83,6 +83,14 @@ function readEditDraftPayload(text: string): EditDraft['payload'] | null | undef
   return parsed.length === 1 ? parsed[0] ?? null : null;
 }
 
+function draftRejection(payload: EditDraft['payload'] | null, durationMs: number | null): string {
+  const seconds = (ms: number) => `${Number((ms / 1000).toFixed(3))} s`;
+  const overrun = durationMs ? payload?.ranges?.find(range => range.endMs > durationMs) : undefined;
+  return overrun && durationMs
+    ? `The proposed range ${seconds(overrun.startMs)} to ${seconds(overrun.endMs)} runs past the end of the saved timeline, which is ${seconds(durationMs)} long. Nothing was changed. Ask for a range that ends by ${seconds(durationMs)}.`
+    : 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.';
+}
+
 export class AgentChatSessionManager {
   private readonly graph: AgentChatGraphBundle['graph'];
   private readonly checkpointer: AgentChatGraphBundle['checkpointer'];
@@ -95,7 +103,7 @@ export class AgentChatSessionManager {
   private shuttingDown = false;
   constructor(
     bundle: AgentChatGraphBundle,
-    private readonly editDraftService?: Pick<OpenVideoMcpServer, 'getProjectEditDraftRevision' | 'validateProjectEditDraft' | 'createProjectEdit'>
+    private readonly editDraftService?: Pick<OpenVideoMcpServer, 'getSavedTimelineDurationMs' | 'getProjectEditDraftRevision' | 'validateProjectEditDraft' | 'createProjectEdit'>
   ) {
     this.graph = bundle.graph;
     this.checkpointer = bundle.checkpointer;
@@ -154,7 +162,11 @@ export class AgentChatSessionManager {
       const revision = mode === 'proposal-only' && sourceProjectId
         ? await this.editDraftService?.getProjectEditDraftRevision(sourceProjectId)
         : null;
-      const config = this.runnableConfig(input.conversationId, onProgress);
+      const durationMs = mode === 'proposal-only' && sourceProjectId
+        ? await this.editDraftService?.getSavedTimelineDurationMs(sourceProjectId) ?? null
+        : null;
+      const base = this.runnableConfig(input.conversationId, onProgress);
+      const config = durationMs === null ? base : { ...base, configurable: { ...base.configurable, savedTimelineDurationMs: durationMs } };
       const seed = await this.restoredSeed(input);
       const result = await this.graph.invoke(
         { messages: [...seed, new HumanMessage(input.text)], consecutiveCommentary: 0, childEditRecovery: null },
@@ -172,7 +184,7 @@ export class AgentChatSessionManager {
           this.editDrafts.set(input.conversationId, { reference, payload, revision });
           return { ...turn, editDraft: reference };
         }
-        return { ...turn, error: 'The proposed edit could not be validated against the saved timeline. Request a fresh proposal.' };
+        return { ...turn, error: draftRejection(payload, durationMs) };
       }
       return turn;
     } catch (err) {

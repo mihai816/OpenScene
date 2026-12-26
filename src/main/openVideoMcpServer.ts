@@ -987,6 +987,12 @@ export class OpenVideoMcpServer {
       retainRangesExample: { projectId: 'active-project-id', ranges: [{ startMs: 1000, endMs: 5000 }, { startMs: 7000, endMs: 12000 }] } };
   }
 
+  /** Length of the saved timeline, which a proposal turn needs to stay inside it. */
+  async getSavedTimelineDurationMs(projectId: string): Promise<number | null> {
+    const source = await this.projectStore?.open(projectId);
+    return source ? timelineDurationMs(source.timeline) : null;
+  }
+
   async getProjectEditDraftRevision(projectId: string): Promise<string | null> {
     const source = await this.projectStore?.open(projectId);
     return source ? projectEditRevision(source) : null;

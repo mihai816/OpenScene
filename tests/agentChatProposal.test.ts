@@ -279,6 +279,7 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     const systemPrompt = invoke.mock.calls[0]?.[0][0]?.content;
     expect(systemPrompt).toContain('{"projectId":"existing-project-id","ranges":[{"startMs":1000,"endMs":4000}]}');
     expect(systemPrompt).toContain('0 <= startMs < endMs <= saved timeline duration');
+    expect(systemPrompt).toContain('The saved timeline is exactly 30000 ms long. Every endMs must be 30000 or less.');
     expect(systemPrompt).toContain('startMs <= observed timestamp < endMs');
     expect(systemPrompt).not.toContain('```openscene-choices');
     expect(systemPrompt).toContain('Never include operations or imports in a ranges payload.');
@@ -308,6 +309,19 @@ it.each(['openscene-edit-draft', 'json', 'bare JSON'])('applies exact %s draft r
     expect(child?.editVersion?.parentProjectId).toBe(source.id);
     expect(timelineDurationMs(child!.timeline)).toBe(15_000);
     expect(child?.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStartMs: 5000, sourceEndMs: 20_000 });
+    expect(await projects.open(source.id)).toEqual(source);
+  });
+});
+
+it('names the real limit when a proposed range runs past the saved timeline', async () => {
+  await withProposalProject(async (projects, server, source) => {
+    const { session } = proposalSession(server, replyWithDraft({ projectId: source.id, ranges: [{ startMs: 17_167, endMs: 32_167 }] }));
+    const draft = await session.sendMessage({ conversationId: 'overrun', text: request, modelId, activeProject: {
+      projectId: source.id, name: source.name, assetCount: 1, trackCount: source.timeline.tracks.length
+    } });
+    expect(draft.editDraft).toBeUndefined();
+    expect(draft.error).toContain('17.167 s to 32.167 s runs past the end of the saved timeline, which is 30 s long');
+    expect(await projects.list()).toHaveLength(1);
     expect(await projects.open(source.id)).toEqual(source);
   });
 });
