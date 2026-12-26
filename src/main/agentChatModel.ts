@@ -294,17 +294,20 @@ export function createAgentChatModel(
       const baseUrl = (ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL).replace(/\/$/, '');
       return { invoke: (messages, options) => {
         options?.signal?.throwIfAborted();
-        if (options?.localOllamaOnly && !isLocalOllamaEditModel(modelId, baseUrl, openAiAuthMode)) {
-          throw new AgentChatModelConfigurationError('Edit correction requires a local Ollama model.');
+        const directJson = options?.localOllamaDirectJson && permittedTools.length === 0;
+        const localOnly = options?.localOllamaOnly || directJson;
+        if (localOnly && !isLocalOllamaEditModel(modelId, baseUrl, openAiAuthMode)) {
+          throw new AgentChatModelConfigurationError('This operation requires a local Ollama model.');
         }
         // Ollama's SDK does not register its streaming request until response
         // headers arrive. client.abort() therefore cannot cancel a server that
         // never sends headers. Bind the invocation signal to fetch itself,
         // including body consumption, and isolate clients between invocations.
         const invocationSignal = options?.signal;
-        const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl, fetch: (url, init) => {
+        const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
+          ...(directJson ? { think: false, format: 'json' } : {}), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
-          return fetch(url, { ...init, ...(options?.localOllamaOnly ? { redirect: 'error' } : {}),
+          return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
         } });
         const model = permittedTools.length === 0 ? client : client.bindTools([...permittedTools]);

@@ -178,6 +178,7 @@ export interface AgentChatModelOptions {
   readonly signal?: AbortSignal;
   readonly onText?: (text: string) => void;
   readonly localOllamaOnly?: boolean;
+  readonly localOllamaDirectJson?: true;
 }
 
 export interface AgentChatModelHandle {

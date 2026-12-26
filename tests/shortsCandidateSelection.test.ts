@@ -5,6 +5,7 @@ import type { AgentChatModelHandle } from '../src/main/agentChatGraph';
 import { AIMessage } from '@langchain/core/messages';
 import { selectShortsCandidates, type ShortsSelectionInput } from '../src/shared/shortsCandidateSelection';
 import { createShortsCandidateProvider } from '../src/main/shortsCandidateProvider';
+import { discoverOllama } from '../src/main/ollamaDiscovery';
 
 // Fixed source fixture: setup/conclusion, repeated passage, and an independent scene.
 const fixture: ShortsSelectionInput = {
@@ -94,7 +95,7 @@ describe('evidence-grounded shorts selection', () => {
     const provider = createShortsCandidateProvider({ invoke: async () => new AIMessage({ content: [{ type: 'text', text: JSON.stringify({ candidates: [] }) }] }) });
     expect(await provider(fixture, signal())).toEqual({ candidates: [] });
   });
-  it('executes the existing Ollama client through local HTTP without binding tools or calling a paid model', async () => {
+  it.each([false, true])('executes the tool-free Ollama selector through local HTTP (direct JSON: %s)', async localOllamaDirectJson => {
     let requestBody: Record<string, unknown> = {};
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
@@ -107,13 +108,37 @@ describe('evidence-grounded shorts selection', () => {
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Missing local fixture address');
-      const model = createAgentChatModel([])({ modelId: 'local_ollama/fixture-model', ollamaBaseUrl: `http://127.0.0.1:${address.port}`, openAiAuthMode: undefined, reasoningEffort: undefined });
-      const result = await selectShortsCandidates(fixture, createShortsCandidateProvider(model), signal());
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+      await discoverOllama({ baseUrl }, async url => Response.json(String(url).endsWith('/api/tags')
+        ? { models: [{ name: 'fixture-model' }] } : { capabilities: ['completion'] }));
+      const model = createAgentChatModel([])({ modelId: 'local_ollama/fixture-model', ollamaBaseUrl: baseUrl, openAiAuthMode: undefined, reasoningEffort: undefined });
+      const input = { ...fixture, sceneClues: [], minDurationMs: 20000, maxDurationMs: 20000 };
+      const result = await selectShortsCandidates(input, createShortsCandidateProvider(model, { localOllamaDirectJson }), signal());
       expect(result.candidates[0]?.endMs).toBe(20000);
       expect(requestBody.tools).toBeUndefined();
       expect(requestBody.model).toBe('fixture-model');
       expect(requestBody.messages).toHaveLength(2);
+      expect(requestBody.think).toBe(localOllamaDirectJson ? false : undefined);
+      expect(requestBody.format).toBe(localOllamaDirectJson ? 'json' : undefined);
+      const [_, user] = requestBody.messages as { content: string }[];
+      expect(JSON.parse(user!.content).exactDurationWindows).toEqual(localOllamaDirectJson ? [
+        { firstEvidenceId: 'setup', lastEvidenceId: 'answer' },
+        { firstEvidenceId: 'repeat-setup', lastEvidenceId: 'repeat-answer' }
+      ] : undefined);
     } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+  });
+  it('omits an oversized exact-window hint while preserving every source cue', async () => {
+    const transcript = Array.from({ length: 33 }, (_, index) => ({ id: `cue-${index}`, startMs: 1000 * index,
+      endMs: 1000 * (index + 1), text: `Complete thought ${index}` }));
+    const invoke = vi.fn<AgentChatModelHandle["invoke"]>(async () => new AIMessage(JSON.stringify({
+      candidates: [proposal('cue-32', 'cue-32')]
+    })));
+    const input = { ...fixture, transcript, sceneClues: [], minDurationMs: 1000, maxDurationMs: 1000, requestedCount: 1 };
+    const result = await selectShortsCandidates(input, createShortsCandidateProvider({ invoke }, { localOllamaDirectJson: true }), signal());
+    const sent = JSON.parse(String(invoke.mock.calls[0]?.[0][1]?.content));
+    expect(sent.exactDurationWindows).toBeUndefined();
+    expect(sent.transcript).toEqual(transcript);
+    expect(result.candidates[0]).toMatchObject({ startMs: 32000, endMs: 33000 });
   });
   it('classifies missing configured credentials as configuration errors', async () => {
     const model = createAgentChatModel([])({ modelId: 'openai/gpt-5', openAiAuthMode: undefined, ollamaBaseUrl: undefined, reasoningEffort: undefined });

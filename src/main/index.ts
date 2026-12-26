@@ -96,7 +96,7 @@ import { ShortsService } from './shortsService';
 import { createShortsCandidateProvider } from './shortsCandidateProvider';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
-import { discoverOllama } from './ollamaDiscovery';
+import { discoverOllama, isLocalOllamaEditModel } from './ollamaDiscovery';
 import { measureExportedFile } from './exportMeasurement';
 import { detectVideoSceneCuts } from './videoSceneDetection';
 import { ReaProcessError } from './reaVideoAnalysisProcess';
@@ -236,7 +236,7 @@ const shortsService = new ShortsService({
   jobsDirectory: join(app.getPath('userData'), 'shorts-jobs'),
   providerFor: input => createShortsCandidateProvider(createAgentChatModel([], credentialStore, chatGptOAuthService)({
     modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
-  })),
+  }), { localOllamaDirectJson: isLocalOllamaEditModel(input.modelId, input.ollamaBaseUrl, input.openAiAuthMode) }),
   measureSource: async (projectId, assetId) => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg and FFprobe.');
