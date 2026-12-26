@@ -188,11 +188,13 @@ export function crossfadeForClip(timeline: TimelineDocument, clipId: string, tim
  *
  * The cut stays a cut. The outgoing clip speeds up towards it and the incoming
  * one arrives still moving and settles, so the eye reads one movement. The
- * picture grows by twice as much as it travels, which keeps its edge outside the
+ * picture grows by at least twice as much as it travels, which keeps its edge outside the
  * frame: one that filled the frame before still fills it at full swing.
  */
 const ZOOM_TRANSITION_GROWTH = 0.5;
 const WHIP_TRAVEL = 0.3;
+/** A little more than twice the travel, because the blur softens the picture's edge. */
+const WHIP_GROWTH = 2 * WHIP_TRAVEL + 0.1;
 const WHIP_BLUR_PX = 12;
 export type TransitionMove = { readonly scaleMultiplier: number; readonly offsetX: number; readonly blurPx: number };
 const NO_MOVE: TransitionMove = Object.freeze({ scaleMultiplier: 1, offsetX: 0, blurPx: 0 });
@@ -207,7 +209,7 @@ export function transitionMoveForClip(timeline: TimelineDocument, clipId: string
   if (!leaving && transition.toClipId !== clipId) return NO_MOVE;
   const near = clamp(1 - (leaving ? cutMs - timeMs : timeMs - cutMs) / halfMs, 0, 1), swing = near ** 2;
   if (transition.type === 'zoom') return { scaleMultiplier: 1 + ZOOM_TRANSITION_GROWTH * swing, offsetX: 0, blurPx: 0 };
-  return { scaleMultiplier: 1 + 2 * WHIP_TRAVEL * swing, offsetX: (leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth * swing, blurPx: near >= 0.5 ? WHIP_BLUR_PX : 0 };
+  return { scaleMultiplier: 1 + WHIP_GROWTH * swing, offsetX: (leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth * swing, blurPx: near >= 0.5 ? WHIP_BLUR_PX : 0 };
 }
 
 export type TransitionMoveExprs = {
@@ -227,7 +229,7 @@ export function transitionMoveExprs(clip: PersistedTimelineClip, transitions: re
     const halfMs = transition.durationMs / 2, cutMs = leaving ? clipTimelineEndMs(clip) : clip.timelineStartMs;
     const cut = number(cutMs / 1_000), away = leaving ? `${cut}-t` : `t-${cut}`;
     const swing = `pow(clip(1-(${away})/${number(halfMs / 1_000)},0,1),2)`;
-    scaleFactors.push(`(1+${number(transition.type === 'zoom' ? ZOOM_TRANSITION_GROWTH : 2 * WHIP_TRAVEL)}*${swing})`);
+    scaleFactors.push(`(1+${number(transition.type === 'zoom' ? ZOOM_TRANSITION_GROWTH : WHIP_GROWTH)}*${swing})`);
     if (transition.type !== 'whip') continue;
     offsetXTerms.push(`(${number((leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth)}*${swing})`);
     blurs.push({ sigma: WHIP_BLUR_PX, startMs: leaving ? cutMs - halfMs / 2 : cutMs, endMs: leaving ? cutMs : cutMs + halfMs / 2 });

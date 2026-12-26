@@ -9,6 +9,10 @@ Goal: give people and the editing agent the controls that short vertical videos 
 | 3 | Spoken captions | Word timing, highlighted word, entrances, `captionProjectEdit`, `captions.restyle` | Done; real Whisper timings not yet checked |
 | 4 | Sound | Ducking, noise reduction, loudness, `removeProjectPauses`, `findProjectBeats` | Done |
 | 5 | Social editing | `social-video` skill, safe area, `lower` caption placement | Done; not yet tried with a model |
+| 6 | Seeing the footage and the edit | `readProjectTranscript`, `mapProjectSource`, `measureProjectEdit` | Done; not yet tried with a model or real Whisper |
+| 7 | Motion | Subject point and path in `clip.fit`, `clip.punch`, `clip.shake`, `zoom` and `whip` transitions, `clip.ramp`, `freezeProjectFrame` | Done |
+| 8 | Overlays | Layered preview, transparent stickers, `chromaKey`, `timeline.progressBar` | Done; no shaped masks |
+| 9 | Publishing from chat | `publishExportedVideo`, `getPublishedVideoStats` | Done against stubbed platforms; not yet tried with a real account |
 
 ## Decisions
 
@@ -20,9 +24,7 @@ Goal: give people and the editing agent the controls that short vertical videos 
 
 ## Next, in order
 
-1. Punch-in towards a chosen point, whip and zoom transitions, shake.
-2. Speed ramps and freeze frames.
-3. Transparent overlays: stickers, lower thirds, progress bars, green screen, masks.
-4. Subject tracking for reframing.
-5. Custom fonts.
-6. Hearing ducking, noise reduction and loudness in the editor preview.
+1. Shaped masks, such as a round face camera.
+2. Automatic subject tracking for reframing. The agent can already write a path from the frames it watches.
+3. Custom fonts.
+4. Hearing ducking, noise reduction and loudness in the editor preview.
