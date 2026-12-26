@@ -50,6 +50,7 @@ describe('evidence-grounded shorts selection', () => {
     { candidates: [proposal('missing', 'answer')] },
     { candidates: [proposal('answer', 'setup')] },
     { candidates: [{ ...proposal(), evidenceIds: ['setup', 'answer', 'scene'] }] },
+    { candidates: [{ firstEvidenceId: 'setup', lastEvidenceId: 'answer', reason: 'Reason', context: { completeThought: true, notes: '' } }] },
     { candidates: [{ ...proposal(), context: {} }] },
     { candidates: [{ ...proposal(), reason: '' }] },
     { candidates: 'invalid' }, null
@@ -119,7 +120,21 @@ describe('evidence-grounded shorts selection', () => {
       expect(requestBody.model).toBe('fixture-model');
       expect(requestBody.messages).toHaveLength(2);
       expect(requestBody.think).toBe(localOllamaDirectJson ? false : undefined);
-      expect(requestBody.format).toBe(localOllamaDirectJson ? 'json' : undefined);
+      if (localOllamaDirectJson) {
+        expect(requestBody.format).toMatchObject({
+          type: 'object', additionalProperties: false, required: ['candidates'],
+          properties: { candidates: { type: 'array', items: {
+            type: 'object', additionalProperties: false,
+            required: ['firstEvidenceId', 'lastEvidenceId', 'reason', 'evidenceIds', 'context'],
+            properties: {
+              evidenceIds: { type: 'array', minItems: 1, items: { type: 'string' } },
+              context: { type: 'object', additionalProperties: false, required: ['completeThought', 'notes'] }
+            }
+          } } }
+        });
+      } else {
+        expect(requestBody.format).toBeUndefined();
+      }
       const [_, user] = requestBody.messages as { content: string }[];
       expect(JSON.parse(user!.content).exactDurationWindows).toEqual(localOllamaDirectJson ? [
         { firstEvidenceId: 'setup', lastEvidenceId: 'answer' },

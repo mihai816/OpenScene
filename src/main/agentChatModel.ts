@@ -294,8 +294,8 @@ export function createAgentChatModel(
       const baseUrl = (ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL).replace(/\/$/, '');
       return { invoke: (messages, options) => {
         options?.signal?.throwIfAborted();
-        const directJson = options?.localOllamaDirectJson && permittedTools.length === 0;
-        const localOnly = options?.localOllamaOnly || directJson;
+        const format = permittedTools.length === 0 ? options?.localOllamaJsonSchema : undefined;
+        const localOnly = options?.localOllamaOnly || format !== undefined;
         if (localOnly && !isLocalOllamaEditModel(modelId, baseUrl, openAiAuthMode)) {
           throw new AgentChatModelConfigurationError('This operation requires a local Ollama model.');
         }
@@ -305,7 +305,7 @@ export function createAgentChatModel(
         // including body consumption, and isolate clients between invocations.
         const invocationSignal = options?.signal;
         const client = new ChatOllama({ model: ollamaNativeModelId(modelId) ?? modelId, baseUrl,
-          ...(directJson ? { think: false, format: 'json' } : {}), fetch: (url, init) => {
+          ...(format ? { think: false, format } : {}), fetch: (url, init) => {
           const signals = [invocationSignal, init?.signal].filter((value): value is AbortSignal => value !== undefined && value !== null);
           return fetch(url, { ...init, ...(localOnly ? { redirect: 'error' } : {}),
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }) });
