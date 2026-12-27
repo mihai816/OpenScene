@@ -748,6 +748,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Have some of these songs as files? Choose their folder once. They then play in full with your video.": { ko: "이 음악의 파일이 있나요? 폴더를 한 번만 선택하면 영상과 함께 전체가 재생됩니다.", en: "Have some of these songs as files? Choose their folder once. They then play in full with your video." },
   "The folder {name} cannot be found. Is its drive connected?": { ko: "{name} 폴더를 찾을 수 없습니다. 드라이브가 연결되어 있나요?", en: "The folder {name} cannot be found. Is its drive connected?" },
   "Reading {name}…": { ko: "{name} 읽는 중…", en: "Reading {name}…" },
+  "My music folder: {name}, 1 song": { ko: "내 음악 폴더: {name}, 1곡", en: "My music folder: {name}, 1 song" },
   "My music folder: {name}, {count} songs": { ko: "내 음악 폴더: {name}, {count}곡", en: "My music folder: {name}, {count} songs" },
   "Choose my music folder…": { ko: "내 음악 폴더 선택…", en: "Choose my music folder…" },
   "Change…": { ko: "변경…", en: "Change…" },

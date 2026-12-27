@@ -11,11 +11,14 @@ const ANALYSIS_TIMEOUT_MS = 180_000;
 export type SoundEnergy = { readonly full: readonly number[]; readonly bass: readonly number[] };
 
 /** Mean energy per hop. Samples are reduced as they arrive, so an hour of sound stays small. */
-export function readSoundEnergy(input: { readonly ffmpegPath: string; readonly filePath: string; readonly startMs: number; readonly endMs: number; readonly signal?: AbortSignal | undefined }): Promise<SoundEnergy | null> {
+/** Plain audio files. A playlist that calls itself a song could otherwise make FFmpeg open other files or addresses. */
+export const SONG_FILES_ONLY = ['-protocol_whitelist', 'file', '-format_whitelist', 'mp3,mov,aac,flac,wav,ogg,aiff,asf'] as const;
+
+export function readSoundEnergy(input: { readonly ffmpegPath: string; readonly filePath: string; readonly startMs: number; readonly endMs: number; readonly signal?: AbortSignal | undefined; /** For a file from outside a project. */ readonly songOnly?: boolean }): Promise<SoundEnergy | null> {
   return new Promise((resolve) => {
     if (input.signal?.aborted) { resolve(null); return; }
     const child = localProcesses.launch(() => spawn(input.ffmpegPath, [
-      '-nostdin', '-v', 'error', '-ss', (input.startMs / 1_000).toFixed(3), '-t', ((input.endMs - input.startMs) / 1_000).toFixed(3), '-i', input.filePath,
+      '-nostdin', '-v', 'error', ...(input.songOnly ? SONG_FILES_ONLY : []), '-ss', (input.startMs / 1_000).toFixed(3), '-t', ((input.endMs - input.startMs) / 1_000).toFixed(3), '-i', input.filePath,
       '-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', '-'
     ], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
     const full: number[] = [], bass: number[] = [];

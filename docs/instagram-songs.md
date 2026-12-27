@@ -13,6 +13,12 @@
 
 **Play** asks Instagram for its own preview, also when the list came without one. If there is none, or it does not play, the list plays a 30-second sample of the same song from Apple's public search, named as such and with a link. Only the song's title and artist are sent to Apple, and only after pressing Play. Apple allows its samples in a list but not beside a video, so the preview of an edit and the tempo of the cuts use Instagram's preview only. A sound that neither has, such as somebody's own recording, can be opened on Instagram when Instagram gives a link.
 
+### Your own music folder
+
+**Choose my music folder…** in the list of songs points OpenScene at a folder once. It looks through the folders below it for MP3, M4A, FLAC, WAV, OGG, Opus, AAC, AIFF and WMA files, and reads the title and artist from the file or from a name such as `Artist - Title.mp3`. A slowed, live or remixed version counts as another song.
+
+A song that is there is marked **In my folder**. It plays in full in the list and with the video, also when Instagram has no preview, and reels are cut to its tempo. New files are found when the list is opened. The files are only read, are never sent anywhere, and the song still stays out of the project and the MP4: owning a recording does not allow publishing it, and Instagram adds its own licensed copy. Files with copy protection (M4P) cannot be used.
+
 ### Hearing it with the video
 
 A chosen song plays with the video in the preview, from the first frame, with a line under the player to switch it off and set the song and video volume. The same volumes are used when publishing. This is an estimate of the reel: Instagram may start the song at another point and may balance the sound differently. The preview Instagram supplies can be shorter than the video; the line then says where it ends. Music already on an audio track is heard as well, as it would be in the reel unless it is left out of the export.

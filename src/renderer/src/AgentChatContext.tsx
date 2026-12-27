@@ -1,3 +1,4 @@
+import { storedLocalChatSelection, storeLocalChatSelection, type LocalChatSelection } from './localChatSelection';
 import { createContext, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { AgentChatApprovalMode, AgentChatEditDraft, AgentChatToolActivity } from '../../shared/agentChat';
 import type { AgentArea } from '../../shared/agentAreas';
@@ -121,11 +122,11 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   const { providerConfig, credentialStatus } = useLlmModel();
   const { selectedModel: getSelectedDomainModel, hasConnectedProvider } = useAiDomainModel();
   const selectedModel = getSelectedDomainModel('edit-agent');
-  const [{ runtime: localChatRuntime, model: localChatModel }, setLocalSelection] = useState<{
-    runtime: LocalChatRuntime | null; model: LocalChatModel | null;
-  }>({ runtime: null, model: null });
+  const [{ runtime: localChatRuntime, model: localChatModel }, setLocalSelection] = useState<LocalChatSelection>(storedLocalChatSelection);
   const setLocalChatRuntime = (runtime: LocalChatRuntime | null, model?: LocalChatModel): void => {
-    setLocalSelection({ runtime, model: runtime && model ? model : null });
+    const selection = { runtime, model: runtime && model ? model : null };
+    setLocalSelection(selection);
+    storeLocalChatSelection(selection);
   };
   const localModelId = localChatRuntime
     ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : null;

@@ -6,6 +6,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { z } from 'zod';
 import { matchesFileName, sameSong, type InstagramSoundPreview, type SoundName } from '../shared/instagramSounds';
 import type { MusicFolderStatus } from '../shared/musicFolder';
+import { SONG_FILES_ONLY } from './audioAnalysis';
 import { ffprobePathFor } from './exportMeasurement';
 import { runFfprobe } from './ffprobeRunner';
 import { localProcesses } from './localProcesses';
@@ -109,16 +110,19 @@ export class MusicFolder {
     try {
       const [root, path] = await Promise.all([realpath(folder), realpath(join(folder, song.path))]), inside = relative(root, path), extension = extname(path).toLowerCase();
       if (inside.startsWith('..') || isAbsolute(inside)) return null;
-      const direct = !CONVERT.has(extension) && (song.codec === undefined || PLAYABLE.test(song.codec)) && (await stat(path)).size <= MAX_DIRECT_BYTES;
-      if (direct) return { bytes: new Uint8Array(await readFile(path, { signal })), mimeType: MIME[extension]!, courtesyOf: 'own' };
       const ffmpeg = await this.deps.ffmpegPath();
+      // A file without readable sound is no song, whatever it is called.
+      const codec = song.codec ?? (ffmpeg ? (await (this.deps.readTags ?? readTags)(path, ffmpeg)).codec : undefined);
+      if (!codec) return null;
+      const direct = !CONVERT.has(extension) && PLAYABLE.test(codec) && (await stat(path)).size <= MAX_DIRECT_BYTES;
+      if (direct) return { bytes: new Uint8Array(await readFile(path, { signal })), mimeType: MIME[extension]!, courtesyOf: 'own' };
       return ffmpeg ? { bytes: await convert(path, ffmpeg, signal), mimeType: 'audio/mp4', courtesyOf: 'own' } : null;
     } catch { signal.throwIfAborted(); return null; }
   }
 }
 
 async function readTags(filePath: string, ffmpegPath: string): Promise<Tags> {
-  const result = await runFfprobe({ executablePath: ffprobePathFor(ffmpegPath), filePath, args: ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name:format_tags=title,artist:stream_tags=title,artist', '-of', 'json', filePath] });
+  const result = await runFfprobe({ executablePath: ffprobePathFor(ffmpegPath), filePath, args: ['-v', 'error', ...SONG_FILES_ONLY, '-select_streams', 'a:0', '-show_entries', 'stream=codec_name:format_tags=title,artist:stream_tags=title,artist', '-of', 'json', filePath] });
   const tags = z.record(z.string(), z.unknown()).optional().catch(undefined);
   const parsed = z.object({ streams: z.array(z.object({ codec_name: z.string().optional(), tags })).optional(), format: z.object({ tags }).optional() }).safeParse(JSON.parse(result?.stdout ?? '{}'));
   if (!parsed.success) return {};
@@ -131,7 +135,7 @@ async function convert(filePath: string, ffmpegPath: string, signal: AbortSignal
   const directory = await mkdtemp(join(tmpdir(), 'openscene-own-song-')), output = join(directory, 'song.m4a');
   try {
     await new Promise<void>((done, failed) => {
-      const child = localProcesses.launch(() => spawn(ffmpegPath, ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-i', filePath, '-map', '0:a:0', '-vn', '-t', String(LONGEST_SECONDS), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output], { shell: false, windowsHide: true, stdio: 'ignore' }));
+      const child = localProcesses.launch(() => spawn(ffmpegPath, ['-nostdin', '-v', 'error', ...SONG_FILES_ONLY, '-i', filePath, '-map', '0:a:0', '-vn', '-t', String(LONGEST_SECONDS), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output], { shell: false, windowsHide: true, stdio: 'ignore' }));
       const stop = (): void => { child.kill(); };
       signal.addEventListener('abort', stop, { once: true });
       child.once('error', failed);

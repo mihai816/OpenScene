@@ -37,7 +37,7 @@ function MusicFolderRow({ onChange }: { readonly onChange: () => void }): ReactE
   return <div className="instagram-songs__folder" role="group" aria-label={t('My music folder')}>
     <span>{name === null ? t('Have some of these songs as files? Choose their folder once. They then play in full with your video.')
       : status?.missing ? t('The folder {name} cannot be found. Is its drive connected?', { name })
-      : reading && songs === 0 ? t('Reading {name}…', { name }) : t('My music folder: {name}, {count} songs', { name, count: songs })}</span>
+      : reading && songs === 0 ? t('Reading {name}…', { name }) : t(songs === 1 ? 'My music folder: {name}, 1 song' : 'My music folder: {name}, {count} songs', { name, count: songs })}</span>
     <Button size="sm" onClick={() => void run(() => window.videoTool.chooseMusicFolder())}>{t(name === null ? 'Choose my music folder…' : 'Change…')}</Button>
     {name !== null && <Button size="sm" variant="ghost" title={t('OpenScene forgets the folder. Your files stay where they are.')} onClick={() => void run(() => window.videoTool.forgetMusicFolder())}>{t('Forget')}</Button>}
     {error && <span role="alert">{t(error)}</span>}

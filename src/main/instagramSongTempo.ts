@@ -17,7 +17,7 @@ export async function instagramSongTempo(preview: (payload: unknown) => Promise<
   try {
     const filePath = join(directory, 'preview');
     await writeFile(filePath, response.value.bytes, { mode: 0o600 });
-    const energy = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: 60_000, signal }), beats = energy && findBeats(energy.bass, energy.full);
+    const energy = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: 60_000, signal, songOnly: true }), beats = energy && findBeats(energy.bass, energy.full);
     return beats?.beatsMs.length ? { bpm: beats.bpm, firstBeatMs: beats.beatsMs[0]! } : null;
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

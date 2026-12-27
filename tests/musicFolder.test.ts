@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readSoundEnergy } from '../src/main/audioAnalysis';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
 import { createInstagramSoundService } from '../src/main/instagramSounds';
 import { MusicFolder } from '../src/main/musicFolder';
@@ -12,7 +13,7 @@ let root: string, music: string;
 const live = () => new AbortController().signal;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'openscene-music-')); music = join(root, 'Music'); await mkdir(join(music, 'Phonk'), { recursive: true }); });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-const folder = (tags: Record<string, { title?: string; by?: string; codec?: string }> = {}) => new MusicFolder({ directory: join(root, 'data'), ffmpegPath: async () => 'ffmpeg', readTags: async path => tags[path.split(/[\\/]/u).at(-1)!] ?? {} });
+const folder = (tags: Record<string, { title?: string; by?: string; codec?: string }> = {}) => new MusicFolder({ directory: join(root, 'data'), ffmpegPath: async () => 'ffmpeg', readTags: async path => ({ codec: 'mp3', ...tags[path.split(/[\\/]/u).at(-1)!] }) });
 
 describe('finding a song by name', () => {
   it('reads the usual file names and keeps versions apart', () => {
@@ -76,5 +77,12 @@ describe('the music folder', () => {
     expect(converted.mimeType).toBe('audio/mp4');
     expect(Buffer.from(converted.bytes).includes('mp4a')).toBe(true);
     expect(await songs.play({ id: '2', title: 'Test Tune', by: 'Band flac' }, live())).toMatchObject({ mimeType: 'audio/flac' });
+    // Playlists that call themselves songs, pointing at another file.
+    await writeFile(join(music, 'Band - Fake One.mp3'), `#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:2,\nfile:${join(music, 'b.flac').replaceAll('\\', '/')}\n#EXT-X-ENDLIST\n`);
+    await writeFile(join(music, 'Band - Fake Two.wma'), `ffconcat version 1.0\nfile b.flac\n`);
+    await songs.refresh();
+    for (const title of ['Fake One', 'Fake Two']) expect(await songs.play({ id: '3', title, by: 'Band' }, live()), title).toBeNull();
+    expect(await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: join(music, 'Band - Fake Two.wma'), startMs: 0, endMs: 2_000, songOnly: true })).toBeNull();
+    expect(await readSoundEnergy({ ffmpegPath: ffmpeg.executablePath, filePath: join(music, 'a.m4a'), startMs: 0, endMs: 2_000, songOnly: true })).not.toBeNull();
   }, 30_000);
 });
