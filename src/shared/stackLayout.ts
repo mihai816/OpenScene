@@ -41,7 +41,7 @@ export function isStacked(timeline: TimelineDocument): boolean {
   if (rows === null || rows.size === 0) return false;
   return timeline.tracks.every((track) => track.clips.every((clip) => {
     const place = rows.get(clip.id);
-    return place === undefined || (clip.effects.panel?.row === place.row && clip.effects.panel.rows === place.rows);
+    return place === undefined || (clip.effects.panel?.row === place.row && clip.effects.panel.rows === place.rows && !clip.effects.panel.half);
   }));
 }
 
@@ -57,7 +57,9 @@ export function stackVideos(timeline: TimelineDocument): StackResult {
     rows: Math.max(...[...rows.values()].map((place) => place.rows)),
     timeline: withEffects(timeline, (clip) => {
       const place = rows.get(clip.id);
-      return place === undefined ? clip.effects : { ...clip.effects, panel: { focusX: 0.5, focusY: 0.5, zoom: 1, ...clip.effects.panel, ...place } };
+      if (place === undefined) return clip.effects;
+      const { half: _half, ...framing } = clip.effects.panel ?? { focusX: 0.5, focusY: 0.5, zoom: 1 };
+      return { ...clip.effects, panel: { ...framing, ...place } };
     })
   };
 }

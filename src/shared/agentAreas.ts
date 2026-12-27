@@ -21,9 +21,10 @@ const JOBS: Record<AgentJob, { readonly purpose: string; readonly tools: readonl
     guidance: 'For other shorts, including 쇼츠, call createAutoClipShorts with the active edit project ID. The approved skill uses the saved timeline and its audio mix, creates editable child tabs, and renders MP4s into the project folder. Pass the requested count and duration bounds when given. Use startShortsSelection only if the user explicitly asks to review shorts candidates first. Report actual saved results.'
   },
   reel: {
-    purpose: 'planning or replacing panels of a reel with videos stacked on top of each other',
-    tools: ['planReel', 'createReel'],
-    guidance: 'For a reel or short with several videos stacked as panels, call planReel once with the user request, then createReel with the returned planId. To replace one panel of an open reel, call planReel with onlyPanel, then createReel. To move or zoom the framing of an existing panel, use createProjectEdit with one panel.reframe operation such as {"action":"panel.reframe","row":2,"moveX":-0.1} for slightly left; row 1 is the top.'
+    purpose: 'making a viral, engaging or social reel from the project videos, or a reel with videos stacked on top of each other',
+    tools: ['planTemplateReel', 'planReel', 'createReel'],
+    guidance: 'For a viral, engaging or social reel, go straight to planTemplateReel without watching the footage first; it does that itself, in a fraction of the time. Unless the user names a format, use templateId auto with their own words as wish: it looks at every video and chooses the format, the clips and their order, so never ask which clips to use. Otherwise choose the template of planTemplateReel whose footage matches the project. Call it once, then createReel with the returned planId. Several people doing one exercise: who-did-it-best or rep-relay. People with lively faces: which-one-are-you, or first-rep-last-rep when whole sets were filmed. One set of one person: count-the-reps. A reveal or reaction: wait-for-it. Things to choose between, such as outfits, gifts or meals: pick-one. A trip or event: day-in-seconds. If it answers that the footage does not fit, use the template it suggests. Offer the other hooks it returns. ' +
+      'Only when the user asks for videos stacked as panels, call planReel once with the user request, then createReel with the returned planId. To replace one panel of an open reel, call planReel with onlyPanel, then createReel. To move or zoom the framing of an existing panel, use createProjectEdit with one panel.reframe operation such as {"action":"panel.reframe","row":2,"moveX":-0.1} for slightly left; row 1 is the top.'
   },
   animatedTitles: {
     purpose: 'rendered animated intros, chapter cards and end cards; plain text on screen is titles',
@@ -37,9 +38,9 @@ const JOBS: Record<AgentJob, { readonly purpose: string; readonly tools: readonl
     guidance: 'For requested voice narration, discover getSpeechGenerationOptions, select a connected provider/voice and use generateProjectSpeech only after exact per-call approval. Script text is sent to that provider and may incur charges. Never silently regenerate or reuse an always approval for another voice request. Returned audio asset IDs can be placed through a separate createProjectEdit batch in the same verified project family. Generated speech should be listened to before claiming exact wording.'
   },
   publish: {
-    purpose: 'uploading to YouTube, Instagram or TikTok, or reading the numbers of a published video',
-    tools: ['listPublishingAccounts', 'publishExportedVideo', 'getPublishedVideoStats'],
-    guidance: 'To publish, call listPublishingAccounts, use a finished export, then publishExportedVideo for the platform the user named. Never publish without being asked. Read results with getPublishedVideoStats.'
+    purpose: 'uploading to YouTube, Instagram or TikTok, trending Instagram songs, or reading the numbers of a published video',
+    tools: ['listPublishingAccounts', 'findInstagramSounds', 'publishExportedVideo', 'getPublishedVideoStats'],
+    guidance: 'To publish, call listPublishingAccounts, use a finished export, then publishExportedVideo for the platform the user named. Never publish without being asked. For a trending song on a reel, call findInstagramSounds and let the user pick. Read results with getPublishedVideoStats.'
   },
   generate: {
     purpose: 'creating new video or images with Google Flow',

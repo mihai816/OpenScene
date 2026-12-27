@@ -1,0 +1,16 @@
+.studio-choice { display: grid; grid-template-columns: 64px minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: var(--os-space-1) var(--os-space-2); font-size: var(--type-control); }
+.studio-choice > strong { font-weight: 600; }
+.studio-choice > span { color: var(--os-ui-fg-muted); }
+.studio-choice__picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1); min-inline-size: 0; }
+.studio-choice__song { max-inline-size: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--os-space-2); }
+.studio-way { display: grid; align-content: start; justify-items: start; gap: var(--os-space-2); padding: var(--os-space-3); border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); background: var(--os-ui-sidebar-surface); }
+.studio-way p { margin: 0; font-size: var(--type-control); }
+.studio-way small { color: var(--os-ui-fg-muted); font-size: var(--type-control); }
+.studio-way__actions { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
+.studio-choice--narrow { grid-template-columns: 1fr; align-content: start; padding: var(--os-space-3); background: var(--card); border-block-end: 1px solid var(--os-ui-border); }
+/* In the chat it is one of many small controls. Here it is a choice of its own and has to look like one. */
+.studio-choice__picker .agent-model-picker__trigger, .studio-choice__picker .agent-model-picker > button { border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-sm); background: var(--os-ui-surface, transparent); padding-inline: var(--os-space-2); }
+/* Both together fill the panel: the song takes what it needs, the library the rest. */
+.editor-tool-panel:has(> .studio-choice) { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.editor-tool-panel > .studio-choice { block-size: auto; }

@@ -42,6 +42,18 @@ function stacked(sources: readonly string[] = ['wide', 'tall', 'square']): Timel
 const panelOf = (timeline: TimelineDocument, id: string) => timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === id)?.effects.panel;
 
 describe('panel rows', () => {
+  it('fits four pictures two by two without a gap', () => {
+    for (const width of [1080, 1082, 720]) {
+      const [left, right] = (['left', 'right'] as const).map(half => clipPanelRect(parseClipPanel({ row: 2, rows: 2, half })!, { width, height: 1920 }));
+      expect([left!.x, left!.width, right!.x + right!.width, left!.y, left!.height]).toEqual([0, right!.x, width, 960, 960]);
+    }
+    expect(parseClipPanel({ row: 1, rows: 2, half: 'middle' })).toBeNull();
+    const timeline = edit(stacked(), [{ action: 'clip.panel', clipId: 'clip-1', row: 1, rows: 2, half: 'right' }]);
+    expect(panelOf(timeline, 'clip-1')).toMatchObject({ row: 1, rows: 2, half: 'right' });
+    expect(parseTimelineDocument(JSON.parse(JSON.stringify(timeline)))).toEqual(timeline);
+    expect(panelOf(edit(timeline, [{ action: 'clip.panel', clipId: 'clip-1', half: 'none' }]), 'clip-1')).not.toHaveProperty('half');
+  });
+
   it('divides the frame without gaps or overlap at any size', () => {
     expect([1, 2, 3].map(row => clipPanelRect(parseClipPanel({ row, rows: 3 })!, { width: 1080, height: 1920 }))).toEqual([
       { x: 0, y: 0, width: 1080, height: 640 }, { x: 0, y: 640, width: 1080, height: 640 }, { x: 0, y: 1280, width: 1080, height: 640 }

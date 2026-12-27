@@ -22,7 +22,7 @@ export function hasOnlyClipEffectKeys(effects: Partial<ClipEffects>): boolean {
       key === 'easing' || key === 'motionIn' || key === 'motionInMs' || key === 'motionOut' || key === 'motionOutMs' || key === 'motionPreset' ||
       key === 'brightness' ||
       key === 'contrast' ||
-      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'definition' || key === 'sharpness' || key === 'denoise' || key === 'chromaKey' || key === 'chromaKeyStrength' || key === 'panel' || key === 'mask'
+      key === 'saturation' || key === 'hue' || key === 'blur' || key === 'definition' || key === 'sharpness' || key === 'deflicker' || key === 'denoise' || key === 'chromaKey' || key === 'chromaKeyStrength' || key === 'panel' || key === 'mask' || key === 'mirrored'
   );
 }
 
@@ -54,9 +54,11 @@ export function isValidClipEffects(effects: ClipEffects): boolean {
     (effects.hue === undefined || isBounded(effects.hue, CLIP_EFFECT_RANGES.hue.min, CLIP_EFFECT_RANGES.hue.max)) &&
     (effects.panel === undefined || parseClipPanel(effects.panel) !== null) &&
     (effects.mask === undefined || parseClipMask(effects.mask) !== null) &&
+    (effects.mirrored === undefined || typeof effects.mirrored === 'boolean') &&
     (effects.blur === undefined || isBounded(effects.blur, CLIP_EFFECT_RANGES.blur.min, CLIP_EFFECT_RANGES.blur.max)) &&
     (effects.definition === undefined || isBounded(effects.definition, CLIP_EFFECT_RANGES.definition.min, CLIP_EFFECT_RANGES.definition.max)) &&
     (effects.sharpness === undefined || isBounded(effects.sharpness, CLIP_EFFECT_RANGES.sharpness.min, CLIP_EFFECT_RANGES.sharpness.max)) &&
+    (effects.deflicker === undefined || isBounded(effects.deflicker, CLIP_EFFECT_RANGES.deflicker.min, CLIP_EFFECT_RANGES.deflicker.max)) &&
     (effects.denoise === undefined || isBounded(effects.denoise, CLIP_EFFECT_RANGES.denoise.min, CLIP_EFFECT_RANGES.denoise.max)) &&
     (effects.chromaKey === undefined || isChromaKey(effects.chromaKey)) &&
     (effects.chromaKeyStrength === undefined || isBounded(effects.chromaKeyStrength, CLIP_EFFECT_RANGES.chromaKeyStrength.min, CLIP_EFFECT_RANGES.chromaKeyStrength.max)) &&
@@ -96,8 +98,10 @@ export function clipEffectsEqual(left: ClipEffects, right: ClipEffects): boolean
     (left.blur ?? 0) === (right.blur ?? 0) &&
     (left.definition ?? 0) === (right.definition ?? 0) &&
     (left.sharpness ?? 0) === (right.sharpness ?? 0) &&
+    (left.deflicker ?? 0) === (right.deflicker ?? 0) &&
     clipPanelsEqual(left.panel, right.panel) &&
     clipMasksEqual(left.mask, right.mask) &&
+    (left.mirrored ?? false) === (right.mirrored ?? false) &&
     (left.denoise ?? 0) === (right.denoise ?? 0) &&
     (left.chromaKey ?? 'none') === (right.chromaKey ?? 'none') &&
     (left.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) === (right.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) &&

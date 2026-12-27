@@ -7,11 +7,13 @@ import { useAgentChat } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentChatQuestionCard } from './AgentChatQuestionCard';
 import { AgentTaskPlanCard } from './AgentTaskPlanCard';
+import { AgentWaiting } from './AgentWaiting';
 import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
 import type { OpenVideoResult } from './VideoResultActions';
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
+import { REEL_TEMPLATES } from '../../shared/reelTemplates';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
 import { projectAssetReference, readDraggedAssetId, TIMELINE_MEDIA_DRAG_TYPE } from './editor/mediaAssetDrag';
@@ -28,6 +30,7 @@ const EDITING_COMMANDS = [
 const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   createProjectEdit: 'Create child edit',
   createReel: 'Create reel draft',
+  planTemplateReel: 'Plan the template reel',
   captionProjectEdit: 'Add spoken captions',
   watchProjectEdit: 'Watch the edit',
   removeProjectPauses: 'Cut the pauses',
@@ -46,6 +49,7 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   generateGoogleFlowVideo: 'Generate a Google Flow video',
   generateGoogleFlowImage: 'Generate a Google Flow image (0 credits)',
   publishExportedVideo: 'Publish the video',
+  findInstagramSounds: 'Look up Instagram songs',
   getPublishedVideoStats: 'Read video statistics',
   listMcpServerTools: 'Read MCP tool list',
   callMcpServerTool: 'Run MCP tool'
@@ -101,6 +105,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     modelReady,
     localChatRuntime,
     localChatModel,
+    selectedModel,
     setLocalChatRuntime,
     input,
     setInput,
@@ -128,6 +133,12 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const shownFocuses = AGENT_FOCUS_CHOICES.filter(focus => (focusAreas as readonly string[]).includes(focus));
   const focusLabel = stepByStep ? t('Step by step') : [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
   const draft = useMemo(() => readChatDraft(input), [input]);
+  const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make a first draft from all my videos. You choose the moments, the order and the words.');
+  /** An idea takes the place of another idea, but never of what somebody wrote. */
+  const addIdea = (idea: string): void => {
+    const written = draft.text.trim(), own = written && written !== bestMoments && !REEL_TEMPLATES.some(template => ideaFor(template.name) === written);
+    setInput(writeChatDraft({ ...draft, text: own ? `${written}\n${idea}` : idea }));
+  };
   const messageToSend = chatDraftMessage(draft);
   const listEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -259,6 +270,15 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
       <div className="agent-chat-panel">
         <div className="agent-chat-log" aria-live="polite">
           <div className="agent-chat-log__column">
+            {rows.length === 0 && !isBusy && <section className="agent-chat-starters" aria-label={t('What do you want to make?')}>
+              <strong>{t('What do you want to make?')}</strong>
+              <p>{t('Pick an idea, or write your own below. You can change everything afterwards.')}</p>
+              <div>
+                <Button type="button" size="sm" variant="primary" title={t('It looks at all your videos and decides the rest. Add what you want to the message if you like.')} onClick={() => addIdea(bestMoments)}>{t('First draft from all my videos')}</Button>
+                {REEL_TEMPLATES.map(template => <Button key={template.id} type="button" size="sm" title={`${t(template.promise)} ${t('Best with')}: ${t(template.footage)}`}
+                  onClick={() => addIdea(ideaFor(template.name))}>{t(template.name)}</Button>)}
+              </div>
+            </section>}
             <AgentChatShortsReviewContext.Provider value={shortsReviewScope}>
               {rows.map((row, index) => {
                 if (row.kind === 'message') return <AgentChatMessageView key={row.message.id} message={row.message}
@@ -292,6 +312,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               </section>
             )}
 
+            {isBusy && !activity && !isPlanning && !isCancelling && messages.at(-1)?.role !== 'assistant' && <AgentWaiting key={messages.at(-1)?.id} model={localChatRuntime ? localChatModel?.label ?? '' : selectedModel?.id ? selectedModel.label : ''} local={!localChatRuntime && selectedModel?.providerId === 'local_ollama'} />}
             {isPlanning && <p className="agent-plan__planning" role="status">{t('Planning the steps…')}</p>}
             {plan && <AgentTaskPlanCard plan={plan} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
               onOpen={onOpenVideoResult && (projectId => onOpenVideoResult(projectId, 'timeline'))} />}
@@ -326,10 +347,15 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
                       : pendingApproval.args.platform === 'tiktok' ? 'This sends a draft to your TikTok inbox. You post it from the app.'
                         : pendingApproval.args.privacy === 'private' ? 'This uploads a private video to your YouTube channel.' : 'This uploads a video that others can watch to your YouTube channel.')}
                     {' '}<strong>{String(pendingApproval.args.title ?? '')}</strong>
+                    {typeof pendingApproval.args.song === 'object' && pendingApproval.args.song !== null && 'title' in pendingApproval.args.song
+                      && <> · {t('Song: {title}', { title: String(pendingApproval.args.song.title) })}</>}
                   </p>
                 )}
                 {pendingApproval.toolName === 'getPublishedVideoStats' && (
                   <p className="agent-chat-approval__description">{t('OpenScene reads this video’s numbers from the platform and sends them to the selected chat model.')}</p>
+                )}
+                {pendingApproval.toolName === 'findInstagramSounds' && (
+                  <p className="agent-chat-approval__description">{t('OpenScene asks Instagram for its songs with your connected account and sends their names to the selected chat model.')}</p>
                 )}
                 {pendingApproval.toolName === 'exportSpeechSubtitles' && (
                   <p className="agent-chat-approval__description">{t('OpenScene transcribes speech locally and sends the subtitle text to the selected model for proofreading before saving the SRT.')}</p>

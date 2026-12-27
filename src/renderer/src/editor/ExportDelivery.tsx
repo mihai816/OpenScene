@@ -1,13 +1,18 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { PUBLISH_PLATFORMS, type PublishAccount, type PublishPlatform, type PublishVideo } from '../../../shared/publishing';
+import { PUBLISH_PLATFORMS, REEL_VOLUME, type PublishAccount, type PublishPlatform, type PublishVideo } from '../../../shared/publishing';
 import type { LocalExportJob } from '../../../shared/exportTypes';
 import { Button, Input, Textarea } from '../../components/ui';
 import { useI18n } from '../i18n';
+import { InstagramSongsDialog } from './InstagramSongsDialog';
+import { useInstagramSong } from './instagramSongPreference';
 
 type Destination = 'file' | PublishPlatform;
 
-export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
+export function ExportDelivery({ job, projectId, hasAudioTracks, name, onOpenAccounts, onBusyChange }: {
   readonly job: LocalExportJob | null;
+  readonly projectId: string;
+  /** Whether the rendered file carries sound from an audio track, such as music. */
+  readonly hasAudioTracks: boolean;
   readonly name: string;
   readonly onBusyChange: (busy: boolean) => void;
   readonly onOpenAccounts?: (() => void) | undefined;
@@ -21,6 +26,8 @@ export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
   const [audience, setAudience] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { song, choose, setVolumes } = useInstagramSong(projectId);
+  const [songsOpen, setSongsOpen] = useState(false);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   const account = accounts.find(item => item.platform === destination);
   const completed = job?.state.kind === 'completed';
@@ -34,7 +41,7 @@ export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
     }).catch(() => { if (live) setStatus({ text: 'Could not load publishing accounts.', error: true }); });
     return () => { live = false; };
   }, []);
-  useEffect(() => { setConfirmed(false); setStatus(null); }, [job?.id, destination, account?.id, title, caption, privacy, audience]);
+  useEffect(() => { setConfirmed(false); setStatus(null); }, [job?.id, destination, account?.id, title, caption, privacy, audience, song?.id, song?.songVolume, song?.videoVolume]);
   const deliver = async (): Promise<void> => {
     if (!job || !completed || busy || (destination !== 'file' && (!account || !confirmed)) ||
       (destination === 'youtube' && (!title.trim() || !audience))) return;
@@ -51,7 +58,8 @@ export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
       }
       if (!account) return;
       const result = await window.videoTool.uploadExport({
-        jobId: job.id, accountId: account.id, platform: destination, title: title.trim() || name.slice(0, 100) || 'OpenScene', caption, privacy, madeForKids: audience === 'kids'
+        jobId: job.id, accountId: account.id, platform: destination, title: title.trim() || name.slice(0, 100) || 'OpenScene', caption, privacy, madeForKids: audience === 'kids',
+        ...(destination === 'instagram' && song ? { song: { id: song.id, title: song.title, songVolume: song.songVolume, videoVolume: song.videoVolume } } : {})
       });
       if (!result.ok) {
         setStatus({ text: result.error.message, error: true });
@@ -82,6 +90,23 @@ export function ExportDelivery({ job, name, onOpenAccounts, onBusyChange }: {
       {account ? <strong>{account.label}</strong> : <Button size="sm" onClick={onOpenAccounts} disabled={!onOpenAccounts}>{t('Connect in Publishing Accounts')}</Button>}
       {destination !== 'tiktok' && <label>{t('Caption')}<Textarea maxLength={destination === 'instagram' ? 2200 : 5000}
         value={caption} onChange={event => setCaption(event.target.value)} /></label>}
+      {destination === 'instagram' && account && <div className="export-delivery__song">
+        <span>{t('Song')}</span>
+        <strong>{song ? [song.title, song.by].filter(Boolean).join(' · ') : t('None')}</strong>
+        <div className="export-delivery__song-actions">
+          <Button size="sm" onClick={() => setSongsOpen(true)}>{t(song ? 'Change song' : 'Choose a song')}</Button>
+          {song && <Button size="sm" onClick={() => choose(null)}>{t('Remove song')}</Button>}
+        </div>
+        {song && <>
+          <label>{t('Song volume: {value}%', { value: song.songVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={song.songVolume}
+            onChange={event => setVolumes({ songVolume: Number(event.target.value) })} /></label>
+          <label>{t('Video volume: {value}%', { value: song.videoVolume })}<input type="range" min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={song.videoVolume}
+            onChange={event => setVolumes({ videoVolume: Number(event.target.value) })} /></label>
+          {completed && hasAudioTracks && <p role="status">{t('This MP4 already contains sound from an audio track, so both will be heard. To avoid that, clear it under Sound in this export and export again.')}</p>}
+          <p>{t('Instagram adds the song when it publishes. The start of the song cannot be chosen here, so it may differ from the preview.')}</p>
+        </>}
+        {songsOpen && <InstagramSongsDialog open onOpenChange={setSongsOpen} chosen={song} onChoose={choose} />}
+      </div>}
       {destination === 'youtube' && <>
         <label>{t('Video title')}<Input maxLength={100} value={title} onChange={event => setTitle(event.target.value)} /></label>
         <label>{t('Visibility')}<select className="os-ui-input" value={privacy} onChange={event => setPrivacy(event.target.value as PublishVideo['privacy'])}>

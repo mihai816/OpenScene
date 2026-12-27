@@ -84,9 +84,11 @@
   box-shadow: inset -2px 0 var(--os-ui-focus-ring);
 }
 .desktop-resource-sidebar .editor-tool-rail {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   border-block-end: 1px solid var(--os-ui-border);
 }
+/* Five names have to fit beside each other in a narrow panel. */
+.desktop-resource-sidebar .editor-tool-rail .editor-tool-tab { text-transform: none; letter-spacing: normal; font-size: 11px; }
 .desktop-resource-sidebar :is(.asset-bin, .title-tool-panel, .inspector-panel) {
   border: 0;
   border-radius: 0;
@@ -334,6 +336,9 @@
 }
 
 .edit-version-tabs__label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.numbered-name { display: flex; min-inline-size: 0; }
+.numbered-name__words { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.numbered-name__number { flex: 0 0 auto; white-space: pre; }
 .edit-version-tabs svg { inline-size: var(--os-ui-icon-size); block-size: var(--os-ui-icon-size); }
 .edit-version-tabs .edit-version-tabs__close { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
 
@@ -412,36 +417,20 @@
 .desktop-project-sessions .desktop-project-sessions__session { min-inline-size: 0; max-inline-size: 100%; }
 .edit-version-tabs :is(.edit-version-tabs__select, .edit-version-tabs__close, .edit-version-tabs__actions .os-ui-button):focus-visible { outline-offset: -2px; }
 
-/* One header action per function; the resource rail occupies its panel's span. */
+/* One header action per function. The tools of the right panel have their labelled tabs inside it. */
 .desktop-shell__chrome-leading .desktop-shell__brand {
   inline-size: auto; min-inline-size: 0; padding-inline: 3px;
   font-size: var(--type-control); font-weight: 600; color: var(--os-ui-fg);
   white-space: nowrap;
 }
 .desktop-shell__chrome-trailing { min-inline-size: 0; }
-.desktop-shell__chrome-trailing > .editor-tool-rail--icons {
-  display: flex; align-self: stretch; align-items: stretch; gap: var(--os-space-1);
-  flex: 1 1 0; min-inline-size: 0; padding: 0; border: 0; background: transparent;
-}
-.desktop-shell__chrome-trailing .editor-tool-tab {
-  min-block-size: 0; block-size: 100%;
-  position: relative; display: flex; align-items: center; justify-content: center;
-  flex: 0 1 var(--os-ui-height-sm); inline-size: var(--os-ui-height-sm); min-inline-size: 0;
-  padding: 0; border: 0; border-radius: 0; color: var(--os-ui-fg-muted); background: transparent;
-}
-.desktop-shell__chrome-trailing .editor-tool-tab--active { color: var(--os-ui-fg); }
-.desktop-shell__chrome-trailing .editor-tool-tab--active::after {
-  content: ''; position: absolute; inset-inline: 4px; inset-block-end: 0;
-  block-size: 2px; border-radius: 2px; background: currentColor;
-}
-.desktop-shell__chrome-trailing .editor-tool-tab:hover { background: var(--os-ui-hover); }
 .desktop-sidebar__footer {
   display: flex; align-items: center; flex: 0 0 auto; min-block-size: 40px;
   gap: var(--os-space-1);
   padding: var(--os-space-1) var(--os-space-2); border-block-start: 1px solid var(--os-ui-border);
 }
 .desktop-sidebar__footer-editor { display: flex; gap: var(--os-space-1); margin-inline-start: auto; }
-.desktop-resource-sidebar .editor-left-dock { grid-template-rows: minmax(0, 1fr); }
+.desktop-resource-sidebar .editor-left-dock { grid-template-rows: auto minmax(0, 1fr); }
 .provider-usage-bar {
   display: flex; align-items: center; gap: var(--os-space-3); flex: 0 0 auto;
   block-size: 26px; box-sizing: border-box; inline-size: 100%; min-inline-size: 0;
@@ -541,32 +530,7 @@
   border-block-start: 1px solid var(--os-ui-border);
 }
 
-.editor-tool-overflow { display: none; }
-.desktop-shell[data-resources-open='true'] .desktop-shell__chrome-trailing {
-  container: resource-tools / inline-size;
-}
 .desktop-shell__chrome-content[data-has-tabs='false'] > .desktop-shell__chrome-trailing {
   inline-size: min(210px, 40%);
 }
 .desktop-shell__chrome-trailing > .desktop-icon-button { flex: 0 0 var(--os-ui-height-sm); }
-.editor-tool-overflow__trigger {
-  display: grid;
-  place-items: center;
-  width: var(--os-ui-height-sm);
-  height: var(--os-ui-height-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--os-ui-radius-sm);
-  color: var(--os-ui-fg);
-  background: transparent;
-  cursor: pointer;
-}
-.editor-tool-overflow__trigger:hover { background: var(--os-ui-hover); }
-@container resource-tools (width < 170px) {
-  .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
-  .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
-}
-@container resource-tools (width < 204px) {
-  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-rail--icons { display: none; }
-  .desktop-shell[data-compact-inspector='true'] .desktop-shell__chrome-trailing > .editor-tool-overflow { display: block; margin-inline-start: auto; }
-}

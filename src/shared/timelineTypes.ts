@@ -40,10 +40,12 @@ export const CLIP_EFFECT_RANGES = {
   // saturation is black and white, which is a filter rather than a mistake.
   contrast: { min: 0, max: 2 },
   saturation: { min: 0, max: 2 },
-  blur: { min: 0, max: 24 },
+  // Strong enough that large letters in a full-frame picture cannot be read any more.
+  blur: { min: 0, max: 80 },
   hue: { min: -180, max: 180 },
   definition: { min: 0, max: 1 },
   sharpness: { min: 0, max: 1 },
+  deflicker: { min: 0, max: 1 },
   denoise: { min: 0, max: 1 },
   chromaKeyStrength: { min: 0, max: 1 },
   volumeDb: { min: -40, max: 0 },
@@ -108,6 +110,10 @@ export type ClipEffects = {
   /** Shading around shapes such as muscles, and fine detail such as veins. Absent/0 is neutral. */
   readonly definition?: number;
   readonly sharpness?: number;
+  /** Evens out lamps that change brightness and colour from one frame to the next. Seen in the exported file only. */
+  readonly deflicker?: number;
+  /** Left and right swapped, for footage filmed through a mirror. Absent is the picture as it was filmed. */
+  readonly mirrored?: boolean | undefined;
   /** Fills one row of a stacked layout. Absent is the ordinary full-frame picture. */
   readonly panel?: import('./clipPanel').ClipPanel | undefined;
   /** Cuts the picture to a shape. Absent is the whole picture; a panel ignores it. */
@@ -433,6 +439,8 @@ export type AddTrackInput = {
 export type CreateProjectInput = {
   readonly projectType?: import('./projectTypes').ProjectType;
   readonly name: string;
+  /** Keep the project with the app's own files instead of asking for a folder. */
+  readonly inAppStorage?: true;
 };
 
 export type ListProjectsInput = Readonly<Record<string, never>>;

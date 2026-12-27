@@ -1,11 +1,12 @@
 import type { ExportJobActionInput, StartExportJobInput } from './exportTypes';
 import { parseMetadataPrivacyMode } from './metadataPrivacy';
+import { MAX_EXCLUDED_AUDIO_TRACKS } from './exportSound';
 import { parseSubtitleDelivery } from './subtitleDelivery';
 
 type PlainRecord = Record<string, unknown>;
 
 const OPAQUE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-const START_KEYS = new Set(['projectId', 'width', 'height', 'frameRate', 'subtitleDelivery', 'metadataPrivacyMode']);
+const START_KEYS = new Set(['projectId', 'width', 'height', 'frameRate', 'subtitleDelivery', 'metadataPrivacyMode', 'excludedAudioTrackIds']);
 
 function isPlainRecord(value: unknown): value is PlainRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -22,6 +23,11 @@ function opaqueId(record: PlainRecord, key: string): string | null {
 
 function boundedInteger(value: unknown, minimum: number, maximum: number): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= minimum && value <= maximum ? value : null;
+}
+
+function trackIds(value: unknown): readonly string[] | null {
+  return Array.isArray(value) && value.length <= MAX_EXCLUDED_AUDIO_TRACKS && new Set(value).size === value.length
+    && value.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 128) ? value as string[] : null;
 }
 
 export function parseStartExportJobInput(value: unknown): StartExportJobInput | null {
@@ -42,7 +48,8 @@ export function parseStartExportJobInput(value: unknown): StartExportJobInput | 
   const frameRate = value.frameRate === undefined ? undefined : boundedInteger(value.frameRate, 1, 120);
   const subtitleDelivery = value.subtitleDelivery === undefined ? undefined : parseSubtitleDelivery(value.subtitleDelivery);
   const metadataPrivacyMode = value.metadataPrivacyMode === undefined ? undefined : parseMetadataPrivacyMode(value.metadataPrivacyMode);
-  if (width === null || height === null || frameRate === null || subtitleDelivery === null || metadataPrivacyMode === null || (width !== undefined && width % 2 !== 0) || (height !== undefined && height % 2 !== 0)) {
+  const excludedAudioTrackIds = value.excludedAudioTrackIds === undefined ? undefined : trackIds(value.excludedAudioTrackIds);
+  if (width === null || height === null || frameRate === null || subtitleDelivery === null || metadataPrivacyMode === null || excludedAudioTrackIds === null || (width !== undefined && width % 2 !== 0) || (height !== undefined && height % 2 !== 0)) {
     return null;
   }
   return {
@@ -51,7 +58,8 @@ export function parseStartExportJobInput(value: unknown): StartExportJobInput | 
     ...(height === undefined ? {} : { height }),
     ...(frameRate === undefined ? {} : { frameRate }),
     ...(subtitleDelivery === undefined ? {} : { subtitleDelivery }),
-    ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode })
+    ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode }),
+    ...(excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds })
   };
 }
 

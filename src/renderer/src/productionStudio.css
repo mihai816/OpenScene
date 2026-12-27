@@ -139,6 +139,21 @@
 .export-delivery__project { margin: 0; overflow-wrap: anywhere; }
 .export-delivery .os-ui-input { inline-size: 100%; }
 .export-delivery p { margin: 0; overflow-wrap: anywhere; }
+.export-delivery__song { display: grid; gap: var(--os-space-1); }
+.export-delivery__song strong { overflow-wrap: anywhere; }
+.export-delivery__song-actions { display: flex; flex-wrap: wrap; gap: var(--os-space-2); }
+
+.os-ui-dialog__content.instagram-songs-dialog { inline-size: min(620px, calc(100vw - var(--os-space-6))); }
+.instagram-songs { display: grid; gap: var(--os-space-3); min-block-size: 0; }
+.instagram-songs__search { display: flex; flex-wrap: wrap; gap: var(--os-space-2); }
+.instagram-songs__search select { inline-size: auto; }
+.instagram-songs__search input { flex: 1 1 160px; min-inline-size: 0; }
+.instagram-songs p, .instagram-songs__note { margin: 0; overflow-wrap: anywhere; }
+.instagram-songs__note, .instagram-songs__name span { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.instagram-songs__list { display: grid; margin: 0; padding: 0; max-block-size: min(50vh, 440px); overflow-y: auto; list-style: none; }
+.instagram-songs__list li { display: flex; align-items: center; gap: var(--os-space-2); padding: var(--os-space-2); border-block-end: 1px solid var(--os-ui-border); }
+.instagram-songs__name { display: grid; flex: 1; min-inline-size: 0; }
+.instagram-songs__name > * { overflow-wrap: anywhere; }
 
 .os-ui-dialog__content.production-sequence-dialog {
   inline-size: min(690px, calc(100vw - var(--os-space-6)));

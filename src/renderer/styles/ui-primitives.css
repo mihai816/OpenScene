@@ -585,6 +585,9 @@
 .os-ui-dropdown__content {
   box-sizing: border-box;
   z-index: var(--os-z-dropdown);
+  /* A long list scrolls inside the window. */
+  max-height: var(--radix-dropdown-menu-content-available-height, calc(100vh - 16px));
+  overflow-y: auto;
   min-width: 176px;
   max-width: min(320px, calc(100vw - var(--os-space-4)));
   padding: var(--os-space-1);

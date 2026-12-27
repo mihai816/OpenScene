@@ -28,7 +28,7 @@ const DISCOVERABLE_RUNTIMES = ['claude-code', 'codex'] as const;
 const LOCAL_CONNECTIONS = {
   opencode: { providerId: 'opencode', providerLabel: 'OpenCode', label: 'OpenCode CLI', hint: OPENCODE_CHAT_UNAVAILABLE },
   codex: { providerId: 'openai', providerLabel: 'OpenAI', label: 'Codex CLI', hint: 'Run codex login in a terminal. OpenScene project tools use the existing approval flow.' },
-  'claude-code': { providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude Code', hint: 'Install the official CLI and run claude auth login in a terminal. OpenScene project tools use the existing approval flow.' },
+  'claude-code': { providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude Code', hint: 'Install the official CLI, then run claude auth login in a terminal, or set CLAUDE_CODE_OAUTH_TOKEN if you use a token. OpenScene project tools use the existing approval flow.' },
   agy: { providerId: 'google_gemini', providerLabel: 'Google', label: 'Antigravity CLI', hint: AGY_CHAT_UNAVAILABLE }
 } as const;
 const EFFORT_LABELS: Readonly<Record<string, string>> = {
@@ -45,7 +45,7 @@ const EFFORT_LABELS: Readonly<Record<string, string>> = {
 export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onOpenSettings, localChatRuntime = null, localChatModel = null, onLocalChatRuntimeChange, runtimeLocked = false }: AgentModelPickerProps): ReactElement {
   const { t } = useI18n();
   const { selectedModel, setSelectedModelId, models, modelsLoading, hasConnectedProvider, modelLoadErrors, refreshModels } = useAiDomainModel();
-  const { credentialStatus } = useLlmModel();
+  const { credentialStatus, ollama, connectOllama } = useLlmModel();
   const chatGptAuth = useChatGptAuth();
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -123,11 +123,13 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
     const position = (): void => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
+      // The chat has it at the bottom of the window and other pages near the top, so it opens to where there is room.
+      const below = window.innerHeight - rect.bottom > rect.top;
       setAnchorStyle({
         position: 'fixed',
-        bottom: Math.max(8, window.innerHeight - rect.top + 8),
+        ...(below ? { top: rect.bottom + 8 } : { bottom: Math.max(8, window.innerHeight - rect.top + 8) }),
         left: Math.max(8, Math.min(rect.right - POPOVER_WIDTH_PX, window.innerWidth - POPOVER_WIDTH_PX - 8)),
-        maxHeight: Math.max(0, rect.top - 16)
+        maxHeight: Math.max(0, (below ? window.innerHeight - rect.bottom : rect.top) - 16)
       });
     };
     position();
@@ -192,6 +194,10 @@ export function AgentModelPicker({ reasoningEffort, onReasoningEffortChange, onO
           <Input ref={searchRef} value={query} onChange={event => setQuery(event.target.value)}
             aria-label={t('Search models')} placeholder={t('Search models')} />
         </div>
+        {ollama.status !== 'connected' && !term && <div className="agent-model-picker__local">
+          <Button size="sm" disabled={ollama.status === 'connecting'} onClick={() => { void connectOllama(); }}>{t(ollama.status === 'connecting' ? 'Looking for Ollama…' : 'Use Ollama on this computer')}</Button>
+          <small role="status">{t(ollama.error ?? 'Free and private: your videos stay on this computer. Ollama must be running.')}</small>
+        </div>}
         <div className="agent-model-picker__models" role="group" aria-label={t('Model')}>
           {visibleGroups.length === 0 && <p className="agent-model-picker__hint" role="status">{term
             ? t('No matching models.')

@@ -1,6 +1,7 @@
 import { ClipFadeControls } from './ClipFadeControls';
 import { ClipPanelControls } from './ClipPanelControls';
 import { PropertyGroup, PropertyRow, TimingInput } from './InspectorControls';
+import { useI18n } from '../i18n';
 import { TypographyInspector } from './TypographyInspector';
 import { VisualEffectsInspector } from './VisualEffectsInspector';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -109,6 +110,7 @@ function TransitionControls({ editor }: InspectorContentProps): ReactElement {
 }
 
 function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
+  const { t } = useI18n();
   const [section, setSection] = useState<'edit' | 'video' | 'effects' | 'audio' | 'text'>('edit');
   const clip = editor.selectedClip;
   const effects = clip?.clip.effects ?? DEFAULT_CLIP_EFFECTS;
@@ -261,6 +263,13 @@ function SelectionInspector({ editor }: InspectorContentProps): ReactElement {
                 <span className="property-value-chip">{Math.round((effects.chromaKeyStrength ?? DEFAULT_CHROMA_KEY_STRENGTH) * 100)}%</span>
               </PropertyRow>
             )}
+          </PropertyGroup>
+
+          <PropertyGroup title={t('Mirror')}>
+            <div className="inspector-action-grid">
+              <Button className="inspector-action inspector-action--wide" aria-pressed={effects.mirrored === true} disabled={frame === null} title={t('For footage filmed through a mirror, when words read backwards')}
+                onClick={() => { if (frame) editor.mirrorSelectedClip(effects.mirrored !== true, frame); }}>{t(effects.mirrored ? 'Show as filmed' : 'Swap left and right')}</Button>
+            </div>
           </PropertyGroup>
 
           <ClipPanelControls panel={effects.panel} onChange={panel => editor.updateSelectedClipEffects({ panel })} />

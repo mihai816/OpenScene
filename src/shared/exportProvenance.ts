@@ -1,4 +1,5 @@
 import type { ProvenanceRecord } from './aiProjectDomain';
+import { timelineWithoutAudioTracks } from './exportSound';
 import { metadataPrivacyPlan, type MetadataPrivacyMode, type MetadataPrivacyVerification } from './metadataPrivacy';
 import type { SubtitleDelivery } from './subtitleDelivery';
 import type { LocalProjectSnapshot, TimelineDocument } from './timelineTypes';
@@ -39,6 +40,8 @@ export type DeliveryProvenance = {
     readonly durationMs: number;
     readonly subtitleDelivery: SubtitleDelivery;
     readonly metadataPrivacyMode: MetadataPrivacyMode;
+    /** Audio tracks of this project revision that this file was rendered without. */
+    readonly excludedAudioTrackIds?: readonly string[];
     /** Closed allowlist requested from FFmpeg; actual observations are kept separately. */
     readonly requestedContainerMetadataKeys: readonly string[];
     readonly metadataPrivacyVerification: MetadataPrivacyVerification;
@@ -133,6 +136,7 @@ export function createDeliveryProvenance(input: {
   readonly subtitleDelivery: SubtitleDelivery;
   readonly metadataPrivacyMode: MetadataPrivacyMode;
   readonly metadataPrivacyVerification: MetadataPrivacyVerification;
+  readonly excludedAudioTrackIds?: readonly string[];
   readonly output: { readonly fileName: string; readonly fileSizeBytes: number; readonly sha256: string };
 }): DeliveryProvenance {
   const plan = metadataPrivacyPlan(input.metadataPrivacyMode);
@@ -154,12 +158,13 @@ export function createDeliveryProvenance(input: {
       durationMs: input.durationMs,
       subtitleDelivery: input.subtitleDelivery,
       metadataPrivacyMode: input.metadataPrivacyMode,
+      ...(input.excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds: input.excludedAudioTrackIds }),
       requestedContainerMetadataKeys: plan.removedFields.map((field) => field.key),
       metadataPrivacyVerification: input.metadataPrivacyVerification,
       untargetedSignalClasses: plan.untargetedSignals,
       output: input.output
     },
-    lineage: deliveryLineage(input.project).map(lineageRecord)
+    lineage: deliveryLineage({ ...input.project, timeline: timelineWithoutAudioTracks(input.project.timeline, input.excludedAudioTrackIds ?? []) ?? input.project.timeline }).map(lineageRecord)
   };
 }
 

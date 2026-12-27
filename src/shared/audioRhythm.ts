@@ -23,6 +23,12 @@ export function pauseThresholdDb(levelsDb: readonly number[]): number | null {
   return loud - floor < 12 ? null : floor + (loud - floor) * 0.35;
 }
 
+/** How far the loud and quiet parts of a recording lie apart. A room full of music and fans stays within a few decibels; a laugh or a dropped weight stands far out. */
+export function soundRangeDb(levelsDb: readonly number[]): number {
+  const sorted = [...levelsDb].sort((left, right) => left - right);
+  return sorted.length === 0 ? 0 : Math.max(0, percentile(sorted, 0.95) - percentile(sorted, 0.05));
+}
+
 export type VoiceLevels = {
   /** Where this stretch of sound sits on the timeline. */
   readonly startMs: number;
@@ -141,4 +147,31 @@ export function findBeats(bass: readonly number[], full: readonly number[]): Bea
   if (beats.length < 4) return null;
   const bpm = 60_000 * (beats.length - 1) / (beats.at(-1)! - beats[0]!);
   return { bpm: Math.round(bpm * 10) / 10, beatsMs: beats, confidence: Math.round(confidence * 100) / 100 };
+}
+
+/**
+ * Where a song has to start so that its big moment lands on the picture's.
+ *
+ * The big moment is the beat after which it gets much louder, bass above all,
+ * and stays loud. A song without one starts so that its loudest part is heard.
+ * `null` when the song is too short.
+ */
+export function songStart(energy: { readonly bass: readonly number[]; readonly full: readonly number[] }, beatsMs: readonly number[], picture: { readonly dropMs: number; readonly durationMs: number; readonly songMs: number }): { readonly startMs: number; readonly dropMs: number; readonly lifts: boolean } | null {
+  const sums = [energy.bass, energy.full].map(levels => { const sum = [0]; for (const value of levels) sum.push(sum.at(-1)! + value); return sum; });
+  const mean = (sum: readonly number[], fromMs: number, toMs: number): number => {
+    const from = Math.max(0, Math.round(fromMs / LEVEL_HOP_MS)), to = Math.min(sum.length - 1, Math.round(toMs / LEVEL_HOP_MS));
+    return to > from ? (sum[to]! - sum[from]!) / (to - from) : 0;
+  };
+  const usual = sums.map(sum => sum.at(-1)! / Math.max(1, sum.length - 1) || 1e-9), reach = 4_000;
+  const rated = beatsMs.filter(at => at >= picture.dropMs && at - picture.dropMs + picture.durationMs <= picture.songMs).map(at => {
+    const [low, all] = sums.map((sum, index) => {
+      const floor = usual[index]! * 0.02, after = Math.log2((mean(sum, at, at + reach) + floor) / usual[index]!), before = Math.log2((mean(sum, at - reach, at) + floor) / usual[index]!);
+      // Right after the beat it must already be loud, or a beat too early would score nearly as well.
+      const landed = Math.log2((mean(sum, at, at + 500) + floor) / usual[index]!);
+      return { lift: Math.min(4, after - before), loud: Math.min(after, landed) };
+    }) as [{ lift: number; loud: number }, { lift: number; loud: number }];
+    return { at, lift: low.lift * 0.6 + all.lift * 0.4, score: (low.lift + low.loud) * 0.6 + (all.lift + all.loud) * 0.4 };
+  });
+  const best = rated.reduce<(typeof rated)[number] | undefined>((top, item) => !top || item.score > top.score ? item : top, undefined);
+  return best ? { startMs: Math.round(best.at - picture.dropMs), dropMs: best.at, lifts: best.lift >= 1 } : null;
 }

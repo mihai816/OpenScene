@@ -20,7 +20,7 @@ function getBoundedNumber(record: Record<string, unknown>, key: string, min: num
 }
 
 function parseClipEffects(value: unknown): ClipEffects | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel', 'mask'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['opacity', 'scale', 'positionX', 'positionY', 'rotation', 'volume', 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'deflicker', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset', 'panel', 'mask', 'mirrored'])) {
     return null;
   }
   const opacity = getBoundedNumber(value, 'opacity', CLIP_EFFECT_RANGES.opacity.min, CLIP_EFFECT_RANGES.opacity.max);
@@ -47,7 +47,7 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     round-trips, and present-but-impossible is refused rather than clamped.
   */
   const optionalEffects: {
-    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'definition' | 'sharpness' | 'denoise' | 'chromaKeyStrength' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
+    -readonly [K in 'brightness' | 'contrast' | 'saturation' | 'hue' | 'blur' | 'definition' | 'sharpness' | 'deflicker' | 'denoise' | 'chromaKeyStrength' | 'fadeInMs' | 'fadeOutMs' | 'motionInMs' | 'motionOutMs']?: number;
   } & {
     chromaKey?: ChromaKey;
     easing?: EffectEasing;
@@ -56,8 +56,13 @@ function parseClipEffects(value: unknown): ClipEffects | null {
     motionPreset?: ClipContinuousMotion;
     panel?: ClipPanel;
     mask?: ClipMask;
+    mirrored?: boolean;
   } = {};
-  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'denoise', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
+  if (value.mirrored !== undefined) {
+    if (typeof value.mirrored !== 'boolean') return null;
+    optionalEffects.mirrored = value.mirrored;
+  }
+  for (const key of ['brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'deflicker', 'denoise', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'motionInMs', 'motionOutMs'] as const) {
     if (value[key] === undefined) continue;
     const range = CLIP_EFFECT_RANGES[key];
     const parsed = getBoundedNumber(value, key, range.min, range.max);

@@ -6,6 +6,7 @@ The in-app agent can upload a finished export and read how a published video is 
 | --- | --- | --- |
 | `listPublishingAccounts` | No | Lists connected accounts from local settings. |
 | `publishExportedVideo` | Every time, also under full access | Uploads one completed export. |
+| `findInstagramSounds` | Every time | Lists trending Instagram songs or searches them. See [trending songs](instagram-songs.md). |
 | `getPublishedVideoStats` | Every time | Reads the numbers of one of the account's own videos. |
 
 What happens on each platform:

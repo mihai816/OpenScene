@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ProgramMonitorAudioLayer } from './programMonitorPreview';
 import { syncTimelineMediaPlayback, syncTimelineMediaTime, syncTimelineMediaVolume } from './programMonitorMediaSync';
 
-export function ProgramMonitorAudio({ projectId, layer, playing, muted }: {
+export function ProgramMonitorAudio({ projectId, layer, playing, muted, level }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorAudioLayer;
   readonly playing: boolean;
   readonly muted: boolean;
+  /** Turns every sound of the edit down together. */
+  readonly level: number;
 }): ReactElement | null {
   const assetId = layer.asset?.id;
   const [url, setUrl] = useState<string | null>(null);
@@ -22,8 +24,8 @@ export function ProgramMonitorAudio({ projectId, layer, playing, muted }: {
 
   useEffect(() => {
     syncTimelineMediaTime(audioRef.current, layer.sourceTimeMs);
-    syncTimelineMediaVolume({ media: audioRef.current, volume: layer.mediaVolume });
-  }, [url, layer.sourceTimeMs, layer.mediaVolume]);
+    syncTimelineMediaVolume({ media: audioRef.current, volume: layer.mediaVolume * level });
+  }, [url, layer.sourceTimeMs, layer.mediaVolume, level]);
 
   useEffect(() => {
     const audio = audioRef.current;

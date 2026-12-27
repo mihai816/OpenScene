@@ -15,6 +15,8 @@ export type ClipPanel = {
   /** 1 is the top row. */
   readonly row: number;
   readonly rows: number;
+  /** Only this half of the row, so four pictures fit two by two. Absent is the whole row. */
+  readonly half?: 'left' | 'right';
   readonly focusX: number;
   readonly focusY: number;
   readonly zoom: number;
@@ -40,24 +42,26 @@ function within(value: unknown, min: number, max: number): value is number {
 }
 
 export function parseClipPanel(value: unknown): ClipPanel | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['row', 'rows', 'focusX', 'focusY', 'zoom'])) return null;
-  const { row, rows, focusX = 0.5, focusY = 0.5, zoom = 1 } = value;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['row', 'rows', 'half', 'focusX', 'focusY', 'zoom'])) return null;
+  const { row, rows, half, focusX = 0.5, focusY = 0.5, zoom = 1 } = value;
   if (!within(rows, CLIP_PANEL_RANGES.rows.min, CLIP_PANEL_RANGES.rows.max) || !Number.isInteger(rows)) return null;
   if (!within(row, 1, rows) || !Number.isInteger(row)) return null;
   if (!within(focusX, 0, 1) || !within(focusY, 0, 1) || !within(zoom, CLIP_PANEL_RANGES.zoom.min, CLIP_PANEL_RANGES.zoom.max)) return null;
-  return { row, rows, focusX, focusY, zoom };
+  if (half !== undefined && half !== 'left' && half !== 'right') return null;
+  return { row, rows, ...(half ? { half } : {}), focusX, focusY, zoom };
 }
 
 export function clipPanelsEqual(left: ClipPanel | undefined, right: ClipPanel | undefined): boolean {
   if (left === undefined || right === undefined) return left === right;
-  return left.row === right.row && left.rows === right.rows && left.focusX === right.focusX && left.focusY === right.focusY && left.zoom === right.zoom;
+  return left.row === right.row && left.rows === right.rows && left.half === right.half && left.focusX === right.focusX && left.focusY === right.focusY && left.zoom === right.zoom;
 }
 
 /** Row edges come from one grid. Even numbers, because H.264 stores colour in 2x2 blocks. */
 export function clipPanelRect(panel: ClipPanel, frame: Frame): PanelRect {
   const edge = (row: number): number => row === panel.rows ? frame.height : 2 * Math.round(row * frame.height / panel.rows / 2);
   const y = edge(panel.row - 1);
-  return { x: 0, y, width: frame.width, height: edge(panel.row) - y };
+  const middle = 2 * Math.round(frame.width / 4);
+  return { x: panel.half === 'right' ? middle : 0, y, width: panel.half === 'left' ? middle : panel.half === 'right' ? frame.width - middle : frame.width, height: edge(panel.row) - y };
 }
 
 /** Enlarge to cover the row, then keep the focused part. */
@@ -79,14 +83,14 @@ const clamp = (value: number, min: number, max: number): number => Math.min(max,
 const rounded = (value: number): number => Math.round(value * 1000) / 1000;
 
 /** How much of the picture shows in its row, as a fraction of the picture on each side. */
-function visibleShare(panel: Pick<ClipPanel, 'row' | 'rows' | 'zoom'>, source: Frame): Frame {
+function visibleShare(panel: Pick<ClipPanel, 'row' | 'rows' | 'half' | 'zoom'>, source: Frame): Frame {
   const row = clipPanelRect({ focusX: 0.5, focusY: 0.5, ...panel }, PANEL_OUTPUT_FRAME);
   const cover = Math.max(row.width / source.width, row.height / source.height) * panel.zoom;
   return { width: Math.min(1, row.width / (source.width * cover)), height: Math.min(1, row.height / (source.height * cover)) };
 }
 
 /** Focus values that bring a point of the picture (0..1 from its left and top) as near the row's centre as the crop allows. */
-export function panelFocusForPoint(panel: Pick<ClipPanel, 'row' | 'rows' | 'zoom'>, source: Frame, point: { readonly x: number; readonly y: number }): { focusX: number; focusY: number } {
+export function panelFocusForPoint(panel: Pick<ClipPanel, 'row' | 'rows' | 'half' | 'zoom'>, source: Frame, point: { readonly x: number; readonly y: number }): { focusX: number; focusY: number } {
   const visible = visibleShare(panel, source);
   const focus = (centre: number, share: number): number => 1 - share < 0.001 ? 0.5 : rounded(clamp((centre - share / 2) / (1 - share), 0, 1));
   return { focusX: focus(point.x, visible.width), focusY: focus(point.y, visible.height) };

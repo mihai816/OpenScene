@@ -47,8 +47,11 @@ it('retains saved-edit actions across version tabs in the same family without sh
     value: { activeProjectId: 'sibling', familyProjectIds: ['root', 'sibling'], onOpenVideoResult: onOpen }
   }, createElement(AgentChatMessageView, { message: { id: 'created', role: 'tool', toolName: 'createProjectEdit', text: JSON.stringify({ success: true, projectId: 'child', parentProjectId, name: '편집 2' }) } }))));
   await render('root');
-  expect(host.querySelectorAll('.video-result-actions button')).toHaveLength(3);
+  expect(host.querySelectorAll('.video-result-actions button')).toHaveLength(4);
+  // Saving the video as a file is what most people want next, so it comes first.
   await act(async () => host.querySelector<HTMLButtonElement>('.video-result-actions button')!.click());
+  expect(onOpen).toHaveBeenCalledWith('child', 'export');
+  await act(async () => host.querySelectorAll<HTMLButtonElement>('.video-result-actions button')[1]!.click());
   expect(onOpen).toHaveBeenCalledWith('child', 'timeline');
   await render('unrelated');
   expect(host.querySelector('.video-result-actions')).toBeNull();

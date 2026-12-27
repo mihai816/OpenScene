@@ -14,6 +14,7 @@ import {
 import { createSubtitleSidecar, DEFAULT_SUBTITLE_DELIVERY, timelineForSubtitleDelivery, type SubtitleDelivery, type SubtitleSidecar } from '../shared/subtitleDelivery';
 import { moveLongFilterToScript } from './ffmpegFilterScript';
 import { prepareTimelineTitleFonts } from './timelineTitleFonts';
+import { timelineWithoutAudioTracks } from '../shared/exportSound';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import { outputFrameFor } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
@@ -69,9 +70,11 @@ type PreparedExport = {
   /** What this run promises the file will be, to be checked against it after. */
   readonly promise: ExportPromise;
   readonly sidecar?: SubtitleSidecar;
+  /** The saved project, including anything this file leaves out. */
   readonly project: LocalProjectSnapshot;
   readonly subtitleDelivery: SubtitleDelivery;
   readonly metadataPrivacyMode: MetadataPrivacyMode;
+  readonly excludedAudioTrackIds?: readonly string[];
 };
 
 class MetadataPrivacyVerificationError extends Error {
@@ -81,6 +84,9 @@ class MetadataPrivacyVerificationError extends Error {
 type PrepareExportInput = {
   readonly jobId: string;
   readonly request: StartExportJobInput;
+  /** The saved project. */
+  readonly savedProject: LocalProjectSnapshot;
+  /** The same project without the tracks this file leaves out. */
   readonly project: LocalProjectSnapshot;
   readonly executablePath: string;
 };
@@ -151,13 +157,18 @@ export class ExportIpcService {
       if (ffmpeg.kind === 'unavailable') {
         return fail('EXPORT_UNAVAILABLE', ffmpeg.reason);
       }
-      const project = await this.dependencies.projects.open(input.projectId);
+      const savedProject = await this.dependencies.projects.open(input.projectId);
       if (generation !== this.cancellationGeneration) {
         return fail('EXPORT_UNAVAILABLE', 'The export was cancelled.');
       }
-      if (project === null) {
+      if (savedProject === null) {
         return fail('PROJECT_NOT_FOUND', 'The project to export was not found.');
       }
+      const timeline = timelineWithoutAudioTracks(savedProject.timeline, input.excludedAudioTrackIds ?? []);
+      if (timeline === null) {
+        return fail('EXPORT_REFUSED', 'A sound chosen to be left out is not an audio track of this project. Save the timeline and choose again.');
+      }
+      const project = timeline === savedProject.timeline ? savedProject : { ...savedProject, timeline };
       const delivery = input.subtitleDelivery ?? DEFAULT_SUBTITLE_DELIVERY;
       if (delivery.sidecarFormat !== 'none') {
         try {
@@ -188,6 +199,7 @@ export class ExportIpcService {
       const prepared = await this.prepareExport({
         jobId: job.id,
         request: input,
+        savedProject,
         project,
         executablePath: ffmpeg.executablePath
       });
@@ -382,9 +394,10 @@ export class ExportIpcService {
         stagedAssetPaths: staged.assetPaths,
         args: await moveLongFilterToScript(input.executablePath, compiled.args, join(staged.directory, 'filter-graph.txt')),
         durationMs: compiled.durationMs,
-        project: input.project,
+        project: input.savedProject,
         subtitleDelivery: delivery,
         metadataPrivacyMode,
+        ...(input.request.excludedAudioTrackIds?.length ? { excludedAudioTrackIds: input.request.excludedAudioTrackIds } : {}),
         promise: {
           widthPx: dimensions.width,
           heightPx: dimensions.height,
@@ -532,6 +545,7 @@ export class ExportIpcService {
           subtitleDelivery: prepared.subtitleDelivery,
           metadataPrivacyMode: prepared.metadataPrivacyMode,
           metadataPrivacyVerification,
+          ...(prepared.excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds: prepared.excludedAudioTrackIds }),
           output: { fileName: output.fileName, fileSizeBytes: output.fileSizeBytes, sha256: checksum.sha256 }
         })
       );

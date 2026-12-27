@@ -19,7 +19,7 @@ const ONBOARDING_STEPS = [
     kicker: 'Welcome',
     title: 'Welcome to OpenScene',
     body: 'Edit videos in Chat, then refine the same project in the timeline or node canvas.',
-    bullets: ['Create or open a project from the left sidebar.', 'Add footage and send editing requests in Chat.', 'Your project and editing history stay connected across all three modes.']
+    bullets: ['Create or open a project from the left sidebar.', 'Add footage and send editing requests in Chat.', 'Or open Make a reel, add all your videos and say what you want.', 'Your project and editing history stay connected across all three modes.']
   },
   {
     kicker: 'Local readiness',

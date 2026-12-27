@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdir, realpath, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, realpath, rm, statfs } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 
 import type { LocalProjectSnapshot, MediaAsset, MediaKind, ResultAssetOrigin } from '../shared/timelineTypes';
@@ -9,6 +9,7 @@ import {
   AssetImportValidationError,
   assertAssetImportQuota,
   assertAssetSelectionCount,
+  assertRoomOnDisk,
   type AssetImportLimits
 } from './assetImportPolicy';
 import { supportedAssetExtension } from './assetLibrarySupport';
@@ -48,6 +49,7 @@ type ImportBatchInput = {
   readonly projects: ProjectStore;
   readonly imports: readonly ImportAssetFromPathInput[];
   readonly limits: AssetImportLimits;
+  readonly freeBytes?: (directory: string) => Promise<number | null>;
   readonly now: Date;
 };
 
@@ -154,6 +156,11 @@ async function prepareImport(
   };
 }
 
+/** Null when the disk does not say, as some network drives do. */
+async function freeDiskBytes(directory: string): Promise<number | null> {
+  try { const { bavail, bsize } = await statfs(directory); return bavail * bsize; } catch { return null; }
+}
+
 function projectAssetBytes(project: LocalProjectSnapshot): number {
   return project.assets.reduce((total, asset) => total + asset.byteLength, 0);
 }
@@ -173,9 +180,10 @@ async function importAssetBatchForProject(
     input.imports.map((candidate) => prepareImport(projectPath, assetsDirectory, candidate, timestamp))
   );
   assertAssetImportQuota(
-    { selectedFileBytes: prepared.map(({ asset }) => asset.byteLength), existingProjectBytes: projectAssetBytes(project) },
+    { selectedFileBytes: prepared.map(({ asset }) => asset.byteLength), selectedFileNames: prepared.map(({ asset }) => asset.displayName), existingProjectBytes: projectAssetBytes(project) },
     input.limits
   );
+  assertRoomOnDisk(prepared.reduce((total, { asset }) => total + asset.byteLength, 0), await (input.freeBytes ?? freeDiskBytes)(projectPath));
   const ensuredAssetsDirectory = await ensureAssetsDirectory(projectPath);
   const createdDirectories: string[] = [];
   try {

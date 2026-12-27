@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { mirroredPoint } from '../shared/clipMirror';
 import { FOLLOW_ZOOM, fitClipToFrame, fitScale, followInFrame, hasRoomToFollow, withoutFramingKeyframes, type PathPoint, type PicturePoint } from '../shared/clipFraming';
 import { cameraPath, lostStretches, SubjectTracker, SUBJECT_SIZE, TRACKING_FRAME_PX, TRACKING_FRAMES_PER_SECOND, type GreyFrame, type TrackedPoint } from '../shared/subjectTracking';
 import { outputFrameFor, type OutputFrame } from '../shared/outputFrame';
@@ -143,7 +144,7 @@ export async function followSubjectInProject(project: LocalProjectSnapshot, proj
 /** Write the answer onto the clip. A string says why it does not fit. */
 export function frameFollowedClip(clip: PersistedTimelineClip, asset: MediaAsset, frame: OutputFrame, { path, still }: Pick<FollowedSubject, 'path' | 'still'>, zoom = 1): PersistedTimelineClip | string {
   if (still === null) return followInFrame(clip, asset, frame, 'cover', path, { zoom });
-  const fit = fitClipToFrame(asset, frame, 'cover', still.point, zoom);
+  const fit = fitClipToFrame(asset, frame, 'cover', mirroredPoint(clip, still.point), zoom);
   return fit.success ? { ...withoutFramingKeyframes(clip), effects: { ...clip.effects, ...fit.effects } } : fit.error;
 }
 

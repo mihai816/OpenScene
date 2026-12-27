@@ -4,6 +4,7 @@ import {
   Button, Dialog, DialogContent, DialogDescription, DialogTitle,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
 } from '../components/ui';
+import { NumberedName } from './NumberedName';
 import { SidebarIcon } from './SidebarIcon';
 import { useAgentChat } from './AgentChatContext';
 import { formatAgentChatTime } from './agentChatHistoryView';
@@ -50,7 +51,7 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
                   data-chat-tab={tab.chatTab} aria-current={current ? 'true' : undefined}
                   disabled={disabled} onClick={() => onOpenVideoChat(tab)}>
                   <SidebarIcon name="video" />
-                  <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}>{localizedVideoTabLabel(tab.label, t)}</span>
+                  <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}><NumberedName name={localizedVideoTabLabel(tab.label, t)} /></span>
                 </Button>
                 {renderVideoActions?.(tab.projectId)}
                 </div>

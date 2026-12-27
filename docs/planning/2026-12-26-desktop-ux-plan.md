@@ -31,7 +31,7 @@ One branch, no layout redesign.
 | 2.6 | Translate leftover English in Korean mode, and the shorts review screens in English mode | Both languages are complete on every reachable screen |
 | 2.7 | Closing the last edit tab keeps the project open | Closing a project is a separate, named action |
 
-2.3 decided on 2026-12-26: import saves new projects in the app's own storage; New project still offers a custom folder.
+2.3 decided on 2026-12-26: import saves new projects in the app's own storage; New project still offers a custom folder. Done on 2026-12-27.
 
 ## Phase 3: Navigation structure
 

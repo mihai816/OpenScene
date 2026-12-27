@@ -102,7 +102,7 @@ describe('asset library store', () => {
       if (!(await createSymlinkOrSkip(regularPath, symlinkPath, skip))) return;
       await mkdir(directoryPath);
       await writeFile(oversizedPath, Buffer.from([1]));
-      await truncate(oversizedPath, DEFAULT_ASSET_IMPORT_LIMITS.maximumFileBytes + 1);
+      await truncate(oversizedPath, 3);
       const projects = new ProjectStore(root);
       const project = await projects.create({ name: 'Rejected imports' });
       const assets = new AssetLibraryStore(root, projects);
@@ -122,8 +122,9 @@ describe('asset library store', () => {
         '"take.webm" is not a supported file type for this import.'
       );
       await expect(
-        assets.import({ ...base, sourcePath: oversizedPath, mimeType: 'video/mp4' })
-      ).rejects.toThrow(`A selected media file exceeds the ${DEFAULT_ASSET_IMPORT_LIMITS.maximumFileBytes} byte limit.`);
+        // A small limit: a file over the real one would take that much space on the disk.
+        new AssetLibraryStore(root, projects, { ...DEFAULT_ASSET_IMPORT_LIMITS, maximumFileBytes: 2 }).import({ ...base, sourcePath: oversizedPath, mimeType: 'video/mp4' })
+      ).rejects.toThrow('"Take" is 3 bytes. One file can be up to 2 bytes.');
       await expect(assets.import({ ...base, sourcePath: regularPath, projectId: '../escape' })).rejects.toThrow(
         'Invalid project id.'
       );

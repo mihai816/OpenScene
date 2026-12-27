@@ -21,6 +21,7 @@ import { CLIP_EFFECT_PROPERTIES, CLIP_EFFECT_RANGES, DEFAULT_CLIP_EFFECTS, KEYFR
 import { STILL_DEFAULT_HOLD_MS } from './timelineStills';
 import { rampClip } from './clipRetime';
 import { DEFAULT_PROGRESS_BAR, parseProgressBar, PROGRESS_BAR_HEIGHT } from './progressBar';
+import { mirrorClip, mirroredPoint } from './clipMirror';
 import { CLIP_FIT_MODES, fitClipToFrame, followInFrame, punchIn, withoutFramingKeyframes, PUNCH_ZOOM, SHAKE_RANGES, shakeClip, type ClipFitMode, type PathPoint, type PicturePoint } from './clipFraming';
 import { OUTPUT_SHAPES, outputFrameFor, parseOutputFrame } from './outputFrame';
 import { DEFAULT_TITLE_SHADOW, isTitleFontFamily, TITLE_FONT_FAMILIES, UNKNOWN_TITLE_FONT } from './titleTypography';
@@ -36,7 +37,7 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.add': ['id', 'assetId', 'trackId', 'startMs', 'sourceStartMs', 'sourceEndMs'],
   'output.set': ['shape', 'width', 'height'], 'clip.fit': ['clipId', 'mode', 'pointX', 'pointY', 'path'], 'clip.punch': ['clipId', 'atMs', 'endMs', 'zoom', 'pointX', 'pointY', 'rampMs'], 'timeline.progressBar': ['color', 'heightPx', 'edge'], 'clip.ramp': ['clipId', 'id', 'atMs', 'endMs', 'speed', 'rampMs'], 'clip.shake': ['clipId', 'atMs', 'durationMs', 'strength'],
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
-  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.mask': ['clipId', 'shape', 'focusX', 'focusY', 'size', 'corner', 'width'], 'clip.look': ['clipId', 'preset', 'amount'],
+  'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'half', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.mask': ['clipId', 'shape', 'focusX', 'focusY', 'size', 'corner', 'width'], 'clip.mirror': ['clipId', 'mirrored'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
   'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.sound': ['trackId', 'muted', 'solo'], 'track.reorder': ['trackIds'],
   'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
@@ -55,6 +56,7 @@ export const EDITOR_OPERATION_EXAMPLES: Partial<Record<keyof typeof EDITOR_OPERA
   'clip.panel': { action: 'clip.panel', clipId: 'existing-clip-id', row: 2, rows: 3, focusX: 0.4 },
   'panel.reframe': { action: 'panel.reframe', row: 2, moveX: -0.1 },
   'clip.mask': { action: 'clip.mask', clipId: 'existing-clip-id', shape: 'circle', focusX: 0.5, focusY: 0.3, corner: 'bottomRight' },
+  'clip.mirror': { action: 'clip.mirror', clipId: 'existing-clip-id' },
   'clip.reorder': { action: 'clip.reorder', clipIds: ['third-clip-id', 'first-clip-id', 'second-clip-id'] },
   'clip.split': { action: 'clip.split', clipId: 'existing-clip-id', id: 'new-right-clip-id', atMs: 5000 },
   'clip.delete': { action: 'clip.delete', clipId: 'existing-clip-id' },
@@ -258,8 +260,8 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
               if (op.remove !== true || Object.keys(op).length !== 3) badField('Send remove: true on its own to take the clip out of its row.', 'remove', 'true');
               changed = updateClipEffects(next, { clipId: clip.id, effects: { panel: undefined } }); break;
             }
-            const panel = parseClipPanel({ ...clip.effects.panel, ...Object.fromEntries(['row', 'rows', 'focusX', 'focusY', 'zoom'].filter(key => op[key] !== undefined).map(key => [key, op[key]])) });
-            if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');
+            const panel = parseClipPanel({ ...clip.effects.panel, ...Object.fromEntries(['row', 'rows', 'half', 'focusX', 'focusY', 'zoom'].filter(key => op[key] !== undefined).map(key => [key, key === 'half' && op.half === 'none' ? undefined : op[key]])) });
+            if (!panel) badField(`Use rows ${CLIP_PANEL_RANGES.rows.min} to ${CLIP_PANEL_RANGES.rows.max}, row 1 (top) to rows, half left, right or none, focusX and focusY 0 to 1, and zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'row', 'panel row inside rows');
             changed = updateClipEffects(next, { clipId: clip.id, effects: { panel } }); break;
           }
           case 'clip.mask': {
@@ -283,6 +285,12 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             const before = clipMaskOffset(clip.effects.mask, size), after = clipMaskOffset(mask, size);
             changed = updateClipEffects(next, { clipId: clip.id, effects: { mask, positionX: Math.round(clip.effects.positionX + (after.x - before.x) * clip.effects.scale), positionY: Math.round(clip.effects.positionY + (after.y - before.y) * clip.effects.scale) } }); break;
           }
+          case 'clip.mirror': {
+            const { clip, track } = findClip();
+            if (track.kind !== 'video') badField('Only a picture clip can be mirrored.', 'clipId', 'clip on a video track');
+            if (op.mirrored !== undefined && typeof op.mirrored !== 'boolean') badField('mirrored is true or false. Leave it out to swap left and right.', 'mirrored', 'true or false');
+            changed = replaceClip(next, mirrorClip(clip, assets.find(asset => asset.id === clip.assetId)?.metadata, outputFrameFor({ timeline: next, assets }), op.mirrored ?? true)); break;
+          }
           case 'panel.reframe': {
             const row = number(op.row, undefined, 'row'), moveX = number(op.moveX, 0, 'moveX'), moveY = number(op.moveY, 0, 'moveY');
             const clips = next.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips).filter(clip => clip.effects.panel?.row === row);
@@ -296,7 +304,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
               if (!zoomed) badField(`Use zoom ${CLIP_PANEL_RANGES.zoom.min} to ${CLIP_PANEL_RANGES.zoom.max}.`, 'zoom', 'number from 1 to 4');
               const { width, height } = assets.find(asset => asset.id === clip.assetId)?.metadata ?? {};
               if (!width || !height) throw new Error('Read the video size before reframing its panel.');
-              const panel = moveX === 0 && moveY === 0 ? zoomed : movePanelFraming(zoomed, { width, height }, { x: moveX, y: moveY }) ?? zoomed;
+              const panel = moveX === 0 && moveY === 0 ? zoomed : movePanelFraming(zoomed, { width, height }, { x: clip.effects.mirrored ? -moveX : moveX, y: moveY }) ?? zoomed;
               if (panel.focusX !== clip.effects.panel!.focusX || panel.focusY !== clip.effects.panel!.focusY || panel.zoom !== clip.effects.panel!.zoom) moved = true;
               changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: { panel } });
             }
@@ -348,7 +356,7 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             changed = next;
             for (const clip of clips) {
               if (point) changed = changed && replaceClip(changed, withoutFramingKeyframes(clip));
-              const fit = fitClipToFrame(assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode, point ?? undefined);
+              const fit = fitClipToFrame(assets.find(asset => asset.id === clip.assetId), frame, op.mode as ClipFitMode, point ? mirroredPoint(clip, point) : undefined);
               if (!fit.success) throw new Error(`Clip ${clip.id}: ${fit.error}`);
               changed = changed && updateClipEffects(changed, { clipId: clip.id, effects: fit.effects });
             } break;
@@ -487,14 +495,15 @@ export function editingCapabilities() {
       overlays: 'A clip on a higher video track lies over the ones below it; the first video track is on top. Pictures with transparency (PNG, WebP) work as stickers: size and place them with clip.effects scale, positionX, positionY. clip.effects chromaKey (green, blue or none) makes a studio screen transparent, with chromaKeyStrength 0-1 (default 0.5): raise it if the screen still shows, lower it if the subject thins out. Bright yellow or cyan clothing suffers. timeline.progressBar draws a line that fills as the video plays: color #rrggbb, heightPx 2-80, edge top or bottom; color null removes it.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
-      colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead. definition (0-1) deepens the shading around shapes, so muscles stand out, and sharpness (0-1) brings out fine detail such as veins; the looks muscle-pop, shredded, stage-light and iron use them.',
+      colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead. definition (0-1) deepens the shading around shapes, so muscles stand out, and sharpness (0-1) brings out fine detail such as veins; the looks muscle-pop, shredded, stage-light and iron use them. deflicker (0-1, 0.5 is usual) evens out lamps that change brightness or colour from frame to frame; it shows in the exported video only.',
       transitions: 'crossfade dissolves directly between the two pictures, using footage trimmed off each side and holding the edge frame where there is none. fade and dipToBlack pass through black. zoom and whip keep a hard cut and carry a fast push in, or a blurred sideways swing, across it; 200-400 ms suits both, on a change of scene rather than on every cut.',
       captions: 'captions.restyle changes every speech caption at once (or only titleIds): preset, maxWords 1-12 to break them into short word-timed groups, highlightColor to light the word being said (null removes it), animation, uppercase, sizePx, placement, fontFamily. title.update style also accepts highlightColor and animation for one title. Short vertical videos usually read best with 2-4 words, a bold preset and one highlight colour. placement lower sits low in the picture but clear of the buttons social apps draw over vertical video; bottom does not.',
       audio: 'track.sound with muted or solo silences whole tracks, video tracks included, and keeps their picture; while any track is solo only solo tracks are heard. track.mix mix={gainDb,pan,muted,duckDb}. duckDb (0-30) on a music track lowers it by up to that much whenever another track or a video clip is heard; 10-14 suits music under speech. clip.effects denoise (0-1) cleans steady background noise from one clip; start near 0.4, since high values make voices sound hollow. audio.loudness brings the whole export to one loudness: -14 LUFS suits social platforms, null turns it off.',
       masks: 'clip.mask cuts a clip to a circle or rounded square around focusX, focusY of its own picture, such as a face; size (0.1-1) is how much of the short side it takes. corner (topLeft, topRight, bottomLeft, bottomRight) and width (share of the frame, default 0.32) then place it, clear of app buttons. For a face camera, put that clip on a video track above the footage it covers. shape none brings back the whole picture.',
-      panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
+      mirror: 'clip.mirror swaps left and right in one clip, for footage filmed through a mirror; mirrored: false shows it as filmed again. Points such as pointX always mean the source file.',
+      panels: 'clip.panel stacks videos as equal horizontal rows for the whole frame: row 1 is the top and rows is 2..4. half: "left" or "right" takes only that half of the row, so rows 2 with halves shows four videos two by two; "none" gives the whole row back. The picture is cropped to fill its row. focusX/focusY (0 left/top, 0.5 centre, 1 right/bottom) choose what stays visible and zoom (1..4) moves closer; send only the fields to change. To adjust a whole existing row at once, use panel.reframe with row and moveX/moveY as a share of the row: -0.1 moves the framing slightly left (or up), 0.1 slightly right (or down). It changes every clip in that row and nothing else, and zooms in slightly if there is no hidden picture to move towards. Put each row on its own video track over the same time. Set clip.effects volume 0 on the rows that should be silent. remove: true returns the clip to full frame.',
       titles: 'changes accepts text,timelineStartMs,timelineEndMs,sizePx,color,positionX,positionY,style. Partial style/shadow changes preserve other settings.' },
-    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
+    clipEffectProperties: [...Object.keys(DEFAULT_CLIP_EFFECTS), 'speed', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'definition', 'sharpness', 'deflicker', 'denoise', 'chromaKey', 'chromaKeyStrength', 'fadeInMs', 'fadeOutMs', 'easing', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'motionPreset'], animatedProperties: CLIP_EFFECT_PROPERTIES,
     keyframeInterpolations: KEYFRAME_INTERPOLATIONS, transitionTypes: TRANSITION_TYPES,
     clipEffectRanges: Object.fromEntries(Object.entries(CLIP_EFFECT_RANGES).filter(([name]) => name !== 'volumeDb')),
     titleFonts: TITLE_FONT_FAMILIES, captionPresets: CAPTION_STYLE_PRESETS, captionAnimations: CAPTION_ANIMATIONS, defaultShadow: DEFAULT_TITLE_SHADOW,

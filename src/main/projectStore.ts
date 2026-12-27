@@ -29,7 +29,8 @@ import {
   projectDirectory,
   projectAssetPathWithinDirectory,
   readProjectSnapshotAtDirectory,
-  writeProjectSnapshotAtDirectory
+  writeProjectSnapshotAtDirectory,
+  linkOpenFile
 } from './projectStoreSupport';
 import { parseProjectBrandStyle } from '../shared/projectTypes';
 import type { ProjectLocationRegistry } from './projectLocations';
@@ -256,6 +257,8 @@ export class ProjectStore {
       readonly extraAssets?: readonly ProjectEditAssetCopy[];
       readonly beforeEdit?: (source: LocalProjectSnapshot) => void;
       readonly reelPlanId?: string;
+      /** Instead of Edit and a number. */
+      readonly name?: string;
     }
   ): Promise<LocalProjectSnapshot> {
     const initial = await this.requireProject(projectId);
@@ -283,7 +286,7 @@ export class ProjectStore {
           timeline,
           assets,
           id,
-          name: `Edit ${number}`,
+          name: copyOptions?.name ?? `Edit ${number}`,
           editVersion: { rootProjectId, parentProjectId: source.id, number, ...(source.editVersion?.group ? { group: source.editVersion.group } : {}), ...(source.editVersion?.kind === 'shorts' ? { kind: 'shorts' } : {}), ...(copyOptions?.reelPlanId ? { reelPlanId: copyOptions.reelPlanId } : {}) },
           createdAt: timestamp,
           updatedAt: timestamp
@@ -294,6 +297,8 @@ export class ProjectStore {
         try {
           const totalBytes = assets.reduce((total, asset) => total + asset.byteLength, 0);
           let copiedBytes = 0;
+          // Another program may change files in a folder the user chose. A version of those gets a real copy.
+          const inApp = !await this.locations?.get(source.id);
           for (const asset of assets) {
             const destination = projectAssetPathWithinDirectory(directory, asset.projectRelativePath);
             await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
@@ -301,6 +306,14 @@ export class ProjectStore {
             const file = await openAsset(imported?.sourceProjectId ?? source.id, imported?.sourceAssetId ?? asset.id);
             if (file === null) throw new ProjectStoreError('A source asset is unavailable.');
             try {
+              // Footage in the app's own storage is never changed in place, so another name for the same file is as good as a copy, at once and without disk space.
+              if (inApp && !imported && await linkOpenFile(file, projectAssetPathWithinDirectory(await this.resolveDirectory(source.id), asset.projectRelativePath), destination, asset.byteLength)) {
+                copiedBytes += asset.byteLength;
+                const percent = measuredToolPercent(copiedBytes, totalBytes);
+                if (percent !== undefined) copyOptions?.onProgress?.(percent);
+                copyOptions?.signal?.throwIfAborted();
+                continue;
+              }
               const sourceStream = file.createReadStream({ autoClose: false });
               const output = createWriteStream(destination, { flags: 'wx', mode: 0o600 });
               const options = copyOptions?.signal ? { signal: copyOptions.signal } : {};

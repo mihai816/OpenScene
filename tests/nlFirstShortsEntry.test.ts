@@ -255,6 +255,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     agentChatCancel: ReturnType<typeof vi.fn>;
     agentChatCompact: ReturnType<typeof vi.fn>;
     shortsStart: ReturnType<typeof vi.fn>;
+    listVideoGenerationConnections: ReturnType<typeof vi.fn>;
     shortsList: ReturnType<typeof vi.fn>;
     shortsGet: ReturnType<typeof vi.fn>;
     shortsMaterialize: ReturnType<typeof vi.fn>;
@@ -482,6 +483,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
         ok({ conversationId, messages: [], pendingApproval: null, status: 'idle' })
       ),
       shortsStart: vi.fn(),
+      listVideoGenerationConnections: vi.fn(async () => ok([])),
       shortsList: vi.fn(async ({ projectId }: { projectId: string }) =>
         ok(jobs.filter((job) => job.sourceProjectId === projectId))
       ),
@@ -606,7 +608,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     Object.assign(bridge, { comfyList });
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!;
     await act(async () => generation.click());
     const ready = container.querySelector('.production-studio__results')!;
     await clickButton('Open in editor', ready);
@@ -629,6 +631,20 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.agentChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
       activeProject: expect.objectContaining({ projectId: 'short-edit', chatTab: 'edit' })
     }));
+  });
+
+  it('puts an idea for a reel in the message box, never in place of what was written', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const chat = container.querySelector('.desktop-shell__chat')!, box = chat.querySelector('textarea')!, idea = (name: string) => act(async () => [...chat.querySelectorAll<HTMLButtonElement>('.agent-chat-starters button')].find(item => item.textContent === translate(name, 'ko'))!.click());
+    const text = (name: string) => translate('Make a "{name}" reel from my clips.', 'ko').replace('{name}', translate(name, 'ko'));
+    await idea('Rep relay');
+    expect(box.value).toBe(text('Rep relay'));
+    await idea('Pick one');
+    expect(box.value).toBe(text('Pick one'));
+    await setTextareaValue(box, 'Use the clips from Monday');
+    await idea('Rep relay');
+    expect(box.value).toBe(`Use the clips from Monday\n${text('Rep relay')}`);
   });
 
   it('opens a newly saved child directly from the chat result', async () => {
@@ -657,7 +673,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
   it('uses the saved edit timeline when creating shorts from the production screen', async () => {
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(2) > button')!;
+    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
     await act(async () => shorts.click());
     const workspace = container.querySelector('.production-studio')!;
     expect(workspace.querySelector('select')?.value).toBe('');
@@ -671,7 +687,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await mountActualApp();
     await selectSidebarProject('Project A');
     const chat = container.querySelector('.desktop-shell__chat');
-    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(2) > button');
+    const shorts = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button');
     await act(async () => shorts?.click());
     expect(container.querySelector('[data-mode="shortStudio"]')).not.toBeNull();
     expect(shorts?.getAttribute('aria-current')).toBe('page');
@@ -690,8 +706,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     Object.assign(bridge, { comfyStart, listVideoGenerationConnections, comfyList: vi.fn(async () => ok([])) });
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!;
     await act(async () => generation.click());
+    await clickButton(translate('Open the workflow', 'ko'));
     await clickButton('AI video', container.querySelector('.shot-graph__output')!);
     let dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
     await clickButton('Video generation APIs', dialog);
@@ -723,8 +740,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     Object.assign(bridge, { comfyStart, comfyList: vi.fn(async () => ok([])) });
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!;
     await act(async () => generation.click());
+    await clickButton(translate('Open the workflow', 'ko'));
     await clickButton('Sequence');
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
     const setInput = async (selector: string, value: string): Promise<void> => {
@@ -764,8 +782,9 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     Object.assign(bridge, { comfyStart, comfyList: vi.fn(async () => ok([])) });
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!;
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!;
     await act(async () => generation.click());
+    await clickButton(translate('Open the workflow', 'ko'));
     await clickButton('HyperFrames', container.querySelector('.shot-graph__output')!);
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
     const title = dialog.querySelector<HTMLInputElement>('input[maxlength="100"]')!;
@@ -791,7 +810,8 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const timelineWheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true });
     await act(async () => timeline.dispatchEvent(timelineWheel));
     expect(timelineWheel.defaultPrevented).toBe(true); expect(Number(level.value)).toBeGreaterThan(before);
-    await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!.click());
+    await clickButton(translate('Open the workflow', 'ko'));
     const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
     const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
     const beforeTransform = plane.style.transform;
@@ -805,9 +825,10 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const comfyStart = vi.fn(); Object.assign(bridge, { comfyStart });
     await mountActualApp(); await selectSidebarProject('Project A');
     await act(async () => {
-      const selector = surface === 'editing' ? '.desktop-workspace-menu__children button:nth-child(3)' : '.desktop-workspace-menu__group:nth-child(3) > button';
+      const selector = surface === 'editing' ? '.desktop-workspace-menu__children button:nth-child(3)' : '.desktop-workspace-menu__group:nth-child(4) > button';
       container.querySelector<HTMLButtonElement>(selector)!.click();
     });
+    if (surface !== 'editing') await clickButton(translate('Open the workflow', 'ko'));
     const viewport = container.querySelector<HTMLDivElement>('.video-canvas__scroll')!;
     const plane = viewport.querySelector<HTMLDivElement>('.video-canvas__plane')!;
     viewport.setPointerCapture = vi.fn(); viewport.hasPointerCapture = () => false;
@@ -845,7 +866,8 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     });
     try {
       await mountActualApp(); await selectSidebarProject('Project A');
-      await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button')!.click());
+      await act(async () => container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button')!.click());
+      await clickButton(translate('Open the workflow', 'ko'));
       const plane = container.querySelector<HTMLDivElement>('.shot-graph__plane')!;
       const extent = container.querySelector<HTMLDivElement>('.shot-graph__extent')!;
       const canvas = container.querySelector<HTMLDivElement>('.shot-graph')!;
@@ -867,10 +889,14 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
   it('opens the node canvas directly and provides scene tools on the scene node', async () => {
     await mountActualApp();
     await selectSidebarProject('Project A');
-    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(3) > button');
+    const generation = container.querySelector<HTMLButtonElement>('.desktop-workspace-menu__group:nth-child(4) > button');
     await act(async () => generation?.click());
     expect(generation?.getAttribute('aria-current')).toBe('page');
     expect(generation?.hasAttribute('aria-expanded')).toBe(false);
+    // Plain choices first. The workflow is for those who ask for it.
+    expect([...container.querySelectorAll('.studio-way strong')].map(item => item.textContent)).toEqual(['Animated title', 'New video from a description', 'Restyle a scene'].map(title => translate(title, 'ko')));
+    expect(container.querySelector('.shot-graph')).toBeNull();
+    await clickButton(translate('Open the workflow', 'ko'));
     expect(container.querySelector('.desktop-workspace-menu__children')).toBeNull();
     const canvas = container.querySelector('.shot-graph');
     expect(canvas).not.toBeNull();
@@ -1141,7 +1167,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'r1' });
 
     const sidebarModes = container.querySelector('#desktop-sidebar .desktop-editor-modes');
-    expect(sidebarModes?.querySelectorAll('.desktop-workspace-menu__group > button')).toHaveLength(3);
+    expect(sidebarModes?.querySelectorAll('.desktop-workspace-menu__group > button')).toHaveLength(4);
     expect(sidebarModes?.querySelector('[aria-pressed="true"]')?.textContent).toContain('편집');
     expect(container.querySelector('[data-testid="workspace-safety-strip"]')).toBeNull();
 
@@ -1201,7 +1227,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     await selectSidebarProject('Project A');
     expect(tabs().textContent).not.toContain('편집 2');
 
-    await act(async () => findButton('다시 열기', tabs()).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    await act(async () => findButton('1개 더', tabs()).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
     await act(async () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '편집 2')!.click());
     expect(bridge.openProject).toHaveBeenLastCalledWith({ projectId: 'edit-v2' });
     expect(findButton('편집 2', tabs()).getAttribute('aria-pressed')).toBe('true');

@@ -209,3 +209,14 @@ export async function writeProjectSnapshotAtDirectory(
     throw error;
   }
 }
+
+/** Give an open file a second name. False when the disk cannot, or when the path no longer names that file; copy it then. */
+export async function linkOpenFile(file: FileHandle, path: string, destination: string, byteLength: number): Promise<boolean> {
+  const opened = await file.stat({ bigint: true });
+  if (opened.size !== BigInt(byteLength)) return false;
+  try { await link(path, destination); } catch { return false; }
+  const linked = await lstat(destination, { bigint: true });
+  if (linked.isFile() && linked.dev === opened.dev && linked.ino === opened.ino) return true;
+  await rm(destination, { force: true });
+  return false;
+}

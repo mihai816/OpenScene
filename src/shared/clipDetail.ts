@@ -44,17 +44,23 @@ export function pictureShortSide(effects: ClipEffects, source: SourceSize | null
 }
 
 /** One link of a filter chain. `label` keeps its inner streams apart from every other clip's. */
-export function clipDetailFfmpegFilters(effects: ClipEffects, shortSidePx: number, label: string): readonly string[] {
+export function clipDetailFfmpegFilters(effects: ClipEffects, shortSidePx: number, label: string, picture?: Size | null): readonly string[] {
   const layers = detailLayers(effects, shortSidePx);
   if (layers.length === 0) return [];
   const names = layers.map((_, index) => `${label}-${index}`);
   const weights = [1 + layers.reduce((sum, layer) => sum + layer.gain, 0), ...layers.map((layer) => -layer.gain)];
+  // A wide blur keeps nothing that a quarter-size copy lacks, and there it costs a sixteenth.
+  // The copy must come back at exactly the same size, so this needs the picture's size.
+  const small = picture ? `scale=${picture.width}:${picture.height},` : '';
+  const blurred = (sigma: number): string => picture && sigma >= 12
+    ? `scale=iw/4:ih/4:flags=area,gblur=sigma=${number(sigma / 4)}:planes=1,scale=${picture.width}:${picture.height}:flags=bicubic`
+    : `gblur=sigma=${number(sigma)}:planes=1`;
   return [
     // Only the brightness plane is blurred. The other planes stay equal in every
     // copy and the weights add up to one, so mixing hands them back unchanged.
     [
-      `format=yuva444p,split=${layers.length + 1}[${label}]${names.map((name) => `[${name}]`).join('')}`,
-      ...layers.map((layer, index) => `[${names[index]}]gblur=sigma=${number(layer.sigma)}:planes=1[${names[index]}-soft]`),
+      `${small}format=yuva444p,split=${layers.length + 1}[${label}]${names.map((name) => `[${name}]`).join('')}`,
+      ...layers.map((layer, index) => `[${names[index]}]${blurred(layer.sigma)}[${names[index]}-soft]`),
       `[${label}]${names.map((name) => `[${name}-soft]`).join('')}mix=inputs=${layers.length + 1}:weights='${weights.map(number).join(' ')}':scale=1`
     ].join(';'),
     'format=rgba'

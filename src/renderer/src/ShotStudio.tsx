@@ -9,8 +9,11 @@ import { CloudVideoDialog } from './CloudVideoDialog';
 import { ProductionSequenceDialog } from './ProductionSequenceDialog';
 import { HyperframesTitleDialog } from './HyperframesTitleDialog';
 import { GenerateReferenceImage, ReferenceShotPicker } from './ProductionReferences';
+import { VIDEO_GENERATION_PROVIDERS } from '../../shared/videoGeneration';
 import { useCanvasNavigation } from './editor/useCanvasNavigation';
 import { useI18n } from './i18n';
+import { takeSongOver } from './editor/instagramSongPreference';
+import { StudioMusic } from './StudioChoices';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 
 const INPUTS = [
@@ -122,6 +125,18 @@ function SceneNodeTools(): ReactElement {
   </>;
 }
 
+/** Which services can make a video now, so nobody has to open a form to find out that none can. */
+function ConnectedServices(): ReactElement {
+  const { t } = useI18n();
+  const [names, setNames] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    void window.videoTool.listVideoGenerationConnections().then(response => { if (active && response.ok) setNames([...new Set(response.value.map(item => VIDEO_GENERATION_PROVIDERS[item.provider].label))]); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return names === null ? <></> : <small>{names.length > 0 ? t('Connected: {names}', { names: names.join(', ') }) : t('No service is connected yet.')}</small>;
+}
+
 export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   readonly editor: TimelineEditorController; readonly onOpenGenerationSettings: () => void; readonly onOpenResult: OpenVideoResult;
 }): ReactElement {
@@ -137,6 +152,10 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   const { order, links, images, scene, audio, name } = graph;
   const notes = graph.notes ?? EMPTY_NOTES;
   const [notesDraft, setNotesDraft] = useState<ShotNotes | null>(null);
+  /** The workflow is for people who know it. Whoever has used it here finds it open. */
+  const openKey = `openscene.shot-workflow-open:${project.id}`;
+  const [advanced, setAdvanced] = useState(() => { const kept = localStorage.getItem(openKey); return kept !== null ? kept === 'yes' : graph.images.length > 0 || !!graph.scene || !!graph.audio || !!graph.name || !!graph.notes; });
+  const toggleAdvanced = (): void => { setAdvanced(!advanced); try { localStorage.setItem(openKey, advanced ? 'no' : 'yes'); } catch { /* Opens again by hand next time. */ } };
   const availableImages = project.assets.filter(asset => asset.kind === 'image');
   const availableImageIds = new Set(availableImages.map(asset => asset.id));
   const sceneAvailable = project.assets.some(asset => asset.kind === 'video' && asset.id === scene);
@@ -167,7 +186,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
     if (!element) return;
     navigation.resetView(Math.max(ZOOM_MIN, Math.min(1, (element.clientWidth - 12) / width, (element.clientHeight - 12) / height)));
   };
-  const navigation = useCanvasNavigation({ viewport, zoom, setZoom: setManualZoom, active: true, fit: fitView, zoomRange: [ZOOM_MIN, ZOOM_MAX] });
+  const navigation = useCanvasNavigation({ viewport, zoom, setZoom: setManualZoom, active: advanced, fit: fitView, zoomRange: [ZOOM_MIN, ZOOM_MAX] });
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -177,7 +196,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [advanced]);
   const addNode = (id: Port): void => setGraph(current => {
     if (current.order.includes(id)) return current;
     const nextY = Math.max(24, ...current.order.map(other => (current.positions?.[other] ?? defaultPosition(other, current.order)).y + 244));
@@ -241,7 +260,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
     observer.observe(canvas);
     canvas.querySelectorAll('.shot-graph__node').forEach(node => observer.observe(node));
     return () => observer.disconnect();
-  }, [graph, moving, links, zoom]);
+  }, [graph, moving, links, zoom, advanced]);
   const removeNode = (port: Port): void => {
     setPendingPort(current => current === port ? null : current);
     setGraph(current => ({
@@ -259,10 +278,12 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   const visibleJob = running ?? (!busy && (latest?.status === 'failed' || (latest?.status === 'canceled' && latest.productionKind === 'cloud')) ? latest : undefined);
   const refreshProjects = editor.refreshProjects;
   const seenResults = useRef(new Set<string>());
+  /** Older results keep the sound they have. */
+  const openedAt = useRef(new Date().toISOString());
   useEffect(() => {
     const published = jobs.filter(job => job.resultProjectId && !seenResults.current.has(job.jobId));
     if (published.length === 0) return;
-    for (const job of published) seenResults.current.add(job.jobId);
+    for (const job of published) { seenResults.current.add(job.jobId); takeSongOver(project.id, job.resultProjectId!, openedAt.current); }
     void refreshProjects();
   }, [jobs, refreshProjects]);
   const connect = (port: Port): void => {
@@ -332,8 +353,35 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
   const generateWithHyperframes = (title: HyperframesTitle): Promise<string | null> =>
     startShot({ projectId: project.id, shotName: title.title, prompt: '', narration: '', hyperframesTitle: title });
 
+  const blocked = busy || !!running || editor.isBusy;
   return <div className="production-studio__form shot-studio">
-    <div className="video-canvas canvas-workbench shot-graph__workbench">
+    <div className="studio-ways">
+      <article className="studio-way" aria-label={t('Animated title')}>
+        <strong>{t('Animated title')}</strong>
+        <p>{t('Type a title and get a short clip with moving words, for the start of a video.')}</p>
+        <small>{t('Free. Made on this computer.')}</small>
+        <HyperframesTitleDialog label="Make a title" disabled={blocked} onRender={generateWithHyperframes} />
+      </article>
+      <article className="studio-way" aria-label={t('New video from a description')}>
+        <strong>{t('New video from a description')}</strong>
+        <p>{t('Describe a scene, and an AI service films it for you. You can add a picture to start from.')}</p>
+        <small>{t('The service charges you for every clip. You choose the service and its model in the next step, and nothing starts before you approve it.')}</small>
+        <ConnectedServices />
+        <div className="studio-way__actions">
+          <CloudVideoDialog label="Describe a video" editor={editor} disabled={blocked} initialPrompt={notes.description} initialName={name || t('New clip')} initialImage={undefined} onOpenSettings={onOpenGenerationSettings}
+            onRender={(shotName, prompt, cloudVideo) => startShot({ projectId: project.id, shotName, prompt, narration: '', cloudVideo })} />
+          <Button size="sm" onClick={onOpenGenerationSettings}>{t('Connect a service')}</Button>
+        </div>
+      </article>
+      <article className="studio-way" aria-label={t('Restyle a scene')}>
+        <strong>{t('Restyle a scene')}</strong>
+        <p>{t('Keep the movement of one of your videos and change how it looks, step by step, with pictures and narration.')}</p>
+        <small>{t('Advanced. Needs ComfyUI, a separate free program, on this computer.')}</small>
+        <Button size="sm" aria-expanded={advanced} onClick={toggleAdvanced}>{t(advanced ? 'Hide the workflow' : 'Open the workflow')}</Button>
+      </article>
+    </div>
+    <StudioMusic projectId={project.id} without="Until you choose one, new clips have only their own sound." />
+    {advanced && <div className="video-canvas canvas-workbench shot-graph__workbench">
       <aside className="canvas-library" aria-label={t('Workflow library')}>
         <strong>{t('Workflow library')}</strong>
         <div className="canvas-library__items">
@@ -483,7 +531,7 @@ export function ShotStudio({ editor, onOpenGenerationSettings, onOpenResult }: {
         </div>
         {pendingPort && <div className="video-canvas__status" role="status">{t('Choose the matching input on the shot node.')}</div>}
       </div>
-    </div>
+    </div>}
     {error && <p role="alert">{error}</p>}
     <div className="production-studio__results" aria-live="polite">
       {latest?.resultProjectId && editor.projects.some(item => item.id === latest.resultProjectId) && <article className="production-studio__card">

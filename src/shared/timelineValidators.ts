@@ -32,12 +32,13 @@ export { migrateTimelineDocumentV1, migrateTimelineDocumentV2, parseTimelineDocu
 import { parseTimelineDocument } from './timelineDocumentValidators';
 
 export function parseCreateProjectInput(value: unknown): CreateProjectInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['name', 'projectType'])) {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['name', 'projectType', 'inAppStorage'])) {
     return null;
   }
   const name = getTrimmedString(value, 'name', TIMELINE_VALIDATION_LIMITS.nameLength);
   if (value.projectType !== undefined && value.projectType !== 'editing' && value.projectType !== 'generation') return null;
-  return name === null ? null : { name, ...(value.projectType === undefined ? {} : { projectType: value.projectType }) };
+  if (value.inAppStorage !== undefined && value.inAppStorage !== true) return null;
+  return name === null ? null : { name, ...(value.projectType === undefined ? {} : { projectType: value.projectType }), ...(value.inAppStorage ? { inAppStorage: true as const } : {}) };
 }
 
 export function parseListProjectsInput(value: unknown): ListProjectsInput | null {

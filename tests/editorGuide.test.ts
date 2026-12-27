@@ -79,6 +79,13 @@ describe('guide placement', () => {
   it('rests in the bottom right corner without a target', () => {
     expect(placeGuideCard(null, card, area)).toEqual({ left: 910, top: 360 });
   });
+
+  it('leaves the message box free while it waits for another view', () => {
+    const messageBox = { left: 868, top: 627, width: 340, height: 145 };
+    expect(placeGuideCard(null, { width: 300, height: 255 }, area, messageBox).top + 255).toBeLessThanOrEqual(messageBox.top);
+    // Without room above it the corner is still the best place.
+    expect(placeGuideCard(null, { width: 300, height: 700 }, area, messageBox)).toEqual(placeGuideCard(null, { width: 300, height: 700 }, area));
+  });
 });
 
 describe('guide range', () => {

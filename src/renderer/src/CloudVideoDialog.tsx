@@ -24,13 +24,14 @@ function durationChoices(model: VideoGenerationModel | undefined, hasEndFrame: b
   return base;
 }
 
-export function CloudVideoDialog({ editor, disabled, initialPrompt, initialName, initialImage, onOpenSettings, onRender }: {
+export function CloudVideoDialog({ editor, disabled, initialPrompt, initialName, initialImage, onOpenSettings, onRender, label = 'AI video' }: {
   readonly editor: TimelineEditorController;
   readonly disabled: boolean;
   readonly initialPrompt: string;
   readonly initialName: string;
   readonly initialImage: string | undefined;
   readonly onOpenSettings: () => void;
+  readonly label?: string;
   readonly onRender: (shotName: string, prompt: string, options: CloudVideoShot) => Promise<string | null>;
 }): ReactElement {
   const { t } = useI18n();
@@ -115,7 +116,7 @@ export function CloudVideoDialog({ editor, disabled, initialPrompt, initialName,
     }
     setApproved(false); setError(''); setOpen(next);
   }}>
-    <DialogTrigger asChild><Button size="sm" disabled={disabled}>{t('AI video')}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" variant={label === 'AI video' ? 'default' : 'primary'} disabled={disabled}>{t(label)}</Button></DialogTrigger>
     <DialogContent className="production-reference-dialog" showCloseButton={!submitting}>
       <DialogTitle>{t('Generate AI video')}</DialogTitle>
       <DialogDescription>{t('Generate a new clip and save it as an edit under the current project.')}</DialogDescription>

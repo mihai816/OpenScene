@@ -1,6 +1,5 @@
 import type { OpenVideoResult } from './VideoResultActions';
 import { ProviderUsageBar } from './ProviderUsageBar';
-import { EditorToolRail } from './editor/workbench/EditorToolRail';
 import { useI18n } from './i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
@@ -136,6 +135,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
       onTreeExportHandled?.();
     }
   }, [treeExportId, exportEditor?.project?.id, onTreeExportHandled]);
+  // Projects that only hold clips have an empty timeline. Exporting one next to a finished reel would save the wrong video.
+  const shownTimeline = exportEditor?.project?.timeline, nothingToExport = !!shownTimeline && shownTimeline.tracks.every(track => track.clips.length === 0) && !shownTimeline.titles?.length;
   const openExport = (): void => {
     if (!canExport || !exportEditor) return;
     void (async () => {
@@ -190,8 +191,6 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         <div className="desktop-shell__drag-space" aria-hidden="true" />
 
         <div className="desktop-shell__chrome-trailing">
-        {resourcesVisible && <EditorToolRail activeTabId={resourceTab} onActiveTabChange={setResourceTab} includeProject={false} includeProperties={inspectorInRightSidebar} iconOnly />}
-
         {editorActive && exportEditor && (
           <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("소스 사이드바 전환")}
             title={t("파일, 오디오, 텍스트")} aria-controls="desktop-resource-sidebar" aria-expanded={resourcesVisible}
@@ -239,8 +238,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
             disabled={!canExport || saving || !unsaved} onClick={() => { void exportEditor.saveTimeline(); }}>
             <span role="status">{t(saving ? 'Saving…' : unsaved ? 'Save' : 'Saved')}</span>
           </Button>}
-          <Button variant="default" size="sm" data-guide="export" aria-label={t('Export video')} title={t('Export video')}
-            disabled={!canExport} onClick={openExport}>{t('Export')}</Button>
+          <Button variant="default" size="sm" data-guide="export" aria-label={t('Export video')} title={t(nothingToExport ? 'The timeline of this project is empty, so there is nothing to export yet.' : 'Export video')}
+            disabled={!canExport || nothingToExport} onClick={openExport}>{t('Export')}</Button>
         </div>}
         </div>
       </aside>
@@ -260,7 +259,7 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
           onLeftDockWidthChange={width => updateLayoutPreference(current => ({ ...current, leftDockWidth: clampEditorLeftDockWidth(width) }))} />
         <aside id="desktop-resource-sidebar" className="desktop-resource-sidebar" aria-label={t(inspectorInRightSidebar ? "파일, 오디오, 텍스트, 속성" : "파일, 오디오, 텍스트")}
           style={{ width: layoutPreference.leftDockWidth }} hidden={!resourcesVisible} inert={navigationLocked}>
-          <TimelineEditorLeftDock hideToolRail includeProperties={inspectorInRightSidebar} activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
+          <TimelineEditorLeftDock includeProperties={inspectorInRightSidebar} activeTabId={resourceTab} editor={exportEditor} leftDockVisible={resourcesVisible}
             projectPanelFloating={false} onActiveTabChange={setResourceTab}
             destination={naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline'} onInsertPrompt={insertPrompt} onInsertAssetReference={insertAssetReference} />
         </aside>

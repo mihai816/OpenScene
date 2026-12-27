@@ -2,15 +2,19 @@ import { tool, type DynamicStructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import { REEL_LIMITS } from '../shared/reelPlan';
+import { REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplateId } from '../shared/reelTemplates';
+import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEXT_LIMIT, REEL_WEIGHT_LIMIT, REEL_WISH_LIMIT } from '../shared/reelTemplateTypes';
 import { toolProgressReporter } from './agentToolProgress';
 import type { FootageModel } from './footageIndex';
 import type { ReelService } from './reelService';
+import type { TemplateReelService } from './templateReelService';
 
 type Config = { readonly configurable?: Record<string, unknown>; readonly signal?: AbortSignal } | undefined;
 export type ReelModelSelection = { readonly modelId: string; readonly ollamaBaseUrl?: string; readonly openAiAuthMode?: unknown };
 
 export const REEL_PLAN_TOOL = 'planReel';
 export const REEL_CREATE_TOOL = 'createReel';
+export const REEL_TEMPLATE_TOOL = 'planTemplateReel';
 export const FOOTAGE_MOMENTS_TOOL = 'findFootageMoments';
 
 function activeProject(config: Config): string | undefined {
@@ -24,7 +28,7 @@ const refused = (error: string): string => JSON.stringify({ success: false, erro
 
 /** A finished plan goes straight to its approval card. */
 export function reelNextStep(toolName: string, result: string): { name: string; args: { projectId: string; planId: string } } | null {
-  if (toolName !== REEL_PLAN_TOOL) return null;
+  if (toolName !== REEL_PLAN_TOOL && toolName !== REEL_TEMPLATE_TOOL) return null;
   try {
     const { success, projectId, planId } = JSON.parse(result) as Record<string, unknown>;
     return success === true && typeof projectId === 'string' && typeof planId === 'string' ? { name: REEL_CREATE_TOOL, args: { projectId, planId } } : null;
@@ -39,13 +43,13 @@ function notOpen(projectId: string, config: Config): string | null {
     : 'Open the project to use and make the request from its chat.';
 }
 
-export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'moments'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string): readonly DynamicStructuredTool[] {
-  // Frames of private footage only ever go to a model on this computer.
-  const permitted = (projectId: string, config: Config): FootageModel | string => {
+export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'moments'>, resolveModel: (selection: ReelModelSelection) => FootageModel | string, templates?: Pick<TemplateReelService, 'plan' | 'create' | 'owns'>, /** Templates may also be seen by Claude, once the user has allowed that. */ resolveTemplateModel = resolveModel): readonly DynamicStructuredTool[] {
+  // Whole recordings only ever go to a model on this computer.
+  const permitted = (projectId: string, config: Config, resolve = resolveModel): FootageModel | string => {
     const wrong = notOpen(projectId, config);
     if (wrong) return wrong;
     const { modelId, ollamaBaseUrl, openAiAuthMode } = config?.configurable ?? {};
-    return typeof modelId === 'string' ? resolveModel({ modelId, openAiAuthMode, ...(typeof ollamaBaseUrl === 'string' ? { ollamaBaseUrl } : {}) }) : 'Select a model first.';
+    return typeof modelId === 'string' ? resolve({ modelId, openAiAuthMode, ...(typeof ollamaBaseUrl === 'string' ? { ollamaBaseUrl } : {}) }) : 'Select a model first.';
   };
   const moments = tool(async (args, config: Config) => {
     const model = permitted(args.projectId, config);
@@ -54,7 +58,7 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
     return JSON.stringify(await reels.moments(args, model, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
   }, {
     name: FOOTAGE_MOMENTS_TOOL,
-    description: 'Watch whole recordings from start to end on this computer and list what is seen and said at which time. Read-only. Use it to find when something happens before choosing times to keep. The result is remembered, so asking again is quick.',
+    description: 'Watch whole recordings from start to end on this computer and list what is seen and said at which time. Read-only. Use it to find when something happens before choosing times to keep. Takes minutes. Not for a reel: planTemplateReel and planReel look at the footage themselves. The result is remembered, so asking again is quick.',
     schema: z.object({ projectId: z.string().min(1), videoIds: z.array(z.string().min(1)).min(1).max(4).optional().describe('Imported video asset IDs. Omit for all project videos.') }).strict()
   });
   const plan = tool(async (args, config: Config) => {
@@ -82,11 +86,35 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
     const wrong = notOpen(args.projectId, config);
     if (wrong) return refused(wrong);
     const report = toolProgressReporter(config);
-    return JSON.stringify(await reels.create(args, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
+    const maker = await templates?.owns(args.projectId, args.planId) ? templates! : reels;
+    return JSON.stringify(await maker.create(args, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
   }, {
     name: REEL_CREATE_TOOL,
-    description: 'Save the reel from planReel as one new editable version. The original project is unchanged. Requires approval; the user sees the plan on the approval card.',
+    description: 'Save the reel from planTemplateReel or planReel as one new editable version. The original project is unchanged. Requires approval; the user sees the plan on the approval card.',
     schema: z.object({ projectId: z.string().min(1), planId: z.string().min(1) }).strict()
   });
-  return [moments, plan, create] as unknown as readonly DynamicStructuredTool[];
+  const template = tool(async (args, config: Config) => {
+    const wrong = notOpen(args.projectId, config);
+    if (wrong) return refused(wrong);
+    // Movement is measured without a model. One that may see the footage adds who is who and better words.
+    const model = permitted(args.projectId, config, resolveTemplateModel), report = toolProgressReporter(config);
+    return JSON.stringify(await templates!.plan(args, model, config?.signal ?? new AbortController().signal, (stage, percent) => report?.({ stage, ...(percent === undefined ? {} : { percent }) })));
+  }, {
+    name: REEL_TEMPLATE_TOOL,
+    description: 'Plan a finished vertical reel from a proven template: opening words, cuts on the beat, music and an ending. Use this first when the user asks for a video, a draft or a viral, engaging or social reel. Saves nothing. Then call createReel with the returned planId. ' +
+      `Use templateId ${REEL_DRAFT} unless the user names a format: it looks at every video and chooses the format, the clips and their order. Pass what the user asked for as wish. Templates: ` +
+      REEL_TEMPLATES.map(item => `${item.id} (${item.promise} Needs: ${item.footage})`).join(' '),
+    schema: z.object({
+      projectId: z.string().min(1),
+      templateId: z.enum([REEL_DRAFT, ...REEL_TEMPLATES.map(item => item.id)] as [typeof REEL_DRAFT, ...ReelTemplateId[]]),
+      wish: z.string().max(REEL_WISH_LIMIT).optional().describe('What the user asked for, in their own words. Omit when they left everything open.'),
+      assetIds: z.array(z.string().min(1)).min(1).max(REEL_DRAFT_CLIPS).optional().describe('Imported video asset IDs. Omit to choose from every project video.'),
+      hook: z.string().max(REEL_TEXT_LIMIT).optional().describe('Opening words on screen, at most six. Omit unless the user gave their own.'),
+      ending: z.string().max(REEL_TEXT_LIMIT).optional().describe('Closing words on screen. Empty for none.'),
+      weight: z.string().max(REEL_WEIGHT_LIMIT).optional().describe('For count-the-reps: what was lifted, such as "+20 kg". Only when the user said it. Never guess.'),
+      sound: z.enum(['none', ...REEL_SOUNDS.map(item => item.id)] as ['none', ...ReelSoundId[]]).optional().describe('A built-in beat, or none when the user will add a song in the app they post to.'),
+      musicAssetId: z.string().min(1).optional().describe('An imported song to cut to.')
+    }).strict()
+  });
+  return [...(templates ? [template] : []), moments, plan, create] as unknown as readonly DynamicStructuredTool[];
 }

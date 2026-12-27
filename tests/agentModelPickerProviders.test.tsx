@@ -7,13 +7,13 @@ const state = vi.hoisted(() => ({
     { id: 'openai/test', providerId: 'openai', providerLabel: 'OpenAI', label: 'GPT sample', available: true },
     { id: 'anthropic/test', providerId: 'anthropic', providerLabel: 'Anthropic', label: 'Claude sample', available: true }
   ],
-  select: vi.fn(), runtime: vi.fn()
+  select: vi.fn(), runtime: vi.fn(), connect: vi.fn(async () => {})
 }));
 vi.mock('../src/renderer/src/AiDomainModelContext', () => ({ useAiDomainModel: () => ({
   selectedModel: () => state.models[0], setSelectedModelId: state.select, models: state.models,
   modelsLoading: false, hasConnectedProvider: true, modelLoadErrors: {}, refreshModels: vi.fn()
 }) }));
-vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => ({ credentialStatus: { openaiApiKey: true, anthropicApiKey: true } }) }));
+vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => ({ credentialStatus: { openaiApiKey: true, anthropicApiKey: true }, ollama: { status: 'disconnected', models: [] }, connectOllama: state.connect }) }));
 vi.mock('../src/renderer/src/ChatGptAuthContext', () => ({ useChatGptAuth: () => ({ isConnected: false }) }));
 import { AgentModelPicker } from '../src/renderer/src/AgentModelPicker';
 import { setLanguage } from '../src/renderer/src/i18n';
@@ -80,4 +80,11 @@ it('searches only within the selected provider and retains explicit model select
   const option = Array.from(document.querySelectorAll<HTMLButtonElement>('.agent-model-picker__option')).find(button => button.textContent?.includes('Claude sample'))!;
   await act(async () => option.click());
   expect(state.select).toHaveBeenCalledWith('edit-agent', 'anthropic/test');
+});
+
+it('connects to Ollama on this computer with one click', async () => {
+  await mount();
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.agent-model-picker__local button')).find(item => item.textContent === 'Use Ollama on this computer')!;
+  await act(async () => button.click());
+  expect(state.connect).toHaveBeenCalledOnce();
 });

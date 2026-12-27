@@ -2,6 +2,7 @@ import { clipMaskAlphaFilter, clipMaskCropFilter } from './clipMask';
 import { fadeDurations } from './clipFades';
 import { ffmpegKeyframeExpr, propertyIsEverPositive } from './clipKeyframes';
 import { chromaKeyFfmpegFilters } from './chromaKey';
+import { clipDeflickerFfmpegFilters } from './clipFlicker';
 import { clipDetailFfmpegFilters, pictureShortSide } from './clipDetail';
 import type { SourceSize } from './clipFraming';
 import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
@@ -254,8 +255,12 @@ function videoFilter(
   source?: SourceSize | null
 ): string {
   const speed = clipSpeed(clip);
-  const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed);
-  const end = seconds(clip.sourceEndMs + reach.tailFootageMs * speed);
+  const opened = openedAtMs(clip, reach);
+  const start = seconds(clip.sourceStartMs - reach.leadFootageMs * speed - opened);
+  // Two frames more than the clip needs: rounding to the output's frames could leave the last one empty.
+  // The overlay window still ends the clip where the timeline says.
+  const spare = reach === NO_REACH ? 2_000 / frameRate * speed : 0;
+  const end = seconds(clip.sourceEndMs + reach.tailFootageMs * speed + spare - opened);
   const offset = seconds(clip.timelineStartMs - reach.leadMs);
   const animatedRotation = ffmpegKeyframeExpr(clip, 'rotation');
   const rotation = animatedRotation === null
@@ -274,7 +279,9 @@ function videoFilter(
     placement === null ? `[${inputIndex}:v:0]trim=start=${start}:end=${end}` : `[${inputIndex}:v:0]trim=end_frame=1`,
     // Retimed before it is offset, so the clip lands where the timeline says
     // rather than where its original length would have put it.
-    ...(placement !== null ? [placement] : reach === NO_REACH ? [`setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`] : [
+    ...(placement !== null ? [placement] : reach === NO_REACH ? [`setpts=(PTS-STARTPTS)/${speed}+${offset}/TB`,
+      // Frames that will not be shown are dropped before the costly filters. 60 fps footage at double speed would otherwise be filtered four times over.
+      ...(speed >= 1 ? [`fps=${frameRate}`] : [])] : [
       `setpts=(PTS-STARTPTS)/${speed}`,
       // Held frames are counted, so the rate has to be constant first. The tail
       // holds a little longer than needed because a file's picture can end just
@@ -286,12 +293,18 @@ function videoFilter(
     // Cut before scaling, so only the pixels that show are worked on.
     ...(mask ? [clipMaskCropFilter(mask)] : []),
     ...(staticScaleFilter ? [staticScaleFilter] : []),
+    // Before the picture gets see-through parts, which this would lose. One still has no neighbours to compare with.
+    ...(frameAtMs === undefined ? clipDeflickerFfmpegFilters(clip.effects, `video-flicker-${inputIndex}`) : []),
     ...(panel ? clipPanelFilters(panel, frame) : ['format=rgba']),
+    // After the crop, so a row or a shape keeps showing the same part of the picture.
+    ...(clip.effects.mirrored ? ['hflip'] : []),
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
     // An animated clip is still at its own size here; it is scaled at the very end.
-    ...clipDetailFfmpegFilters(clip.effects, pictureShortSide(clip.effects, source, frame, motion.scaleExpr ? 1 : clip.effects.scale), `video-detail-${inputIndex}`),
+    ...clipDetailFfmpegFilters(clip.effects, pictureShortSide(clip.effects, source, frame, motion.scaleExpr ? 1 : clip.effects.scale), `video-detail-${inputIndex}`,
+      // A masked, tracked or row clip has another size by now; those keep the plain blur.
+      panel || mask || !source?.width || !source.height ? null : { width: Math.trunc(source.width * (motion.scaleExpr ? 1 : clip.effects.scale)), height: Math.trunc(source.height * (motion.scaleExpr ? 1 : clip.effects.scale)) }),
     // After any blur, which would otherwise soften the edge of the shape.
     ...(mask ? [clipMaskAlphaFilter(mask)] : []),
     ...(panel ? [] : [`rotate=${rotation}:fillcolor=black@0`]),
@@ -360,9 +373,9 @@ function tempoFilters(speed: number): readonly string[] {
   return filters;
 }
 
-function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outputLabel: string): string {
+function videoAudioFilter(clip: PersistedTimelineClip, inputIndex: number, outputLabel: string, openedMs: number): string {
   return [
-    `[${inputIndex}:a:0]atrim=start=${seconds(clip.sourceStartMs)}:end=${seconds(clip.sourceEndMs)}`,
+    `[${inputIndex}:a:0]atrim=start=${seconds(clip.sourceStartMs - openedMs)}:end=${seconds(clip.sourceEndMs - openedMs)}`,
     'asetpts=PTS-STARTPTS',
     // Sound follows the picture. A clip at 2× whose audio still runs at 1× is a
     // sync bug that reads as a broken export.
@@ -610,6 +623,17 @@ function audioFilter(track: AudioTimelineTrack, clip: PersistedTimelineClip, inp
   ].join(',');
 }
 
+/**
+ * How far into its file a video clip is opened.
+ *
+ * Without this, a reel of twenty short pieces decodes twenty whole recordings
+ * from their first frame. A second of margin keeps the exact cut with `trim`.
+ */
+function openedAtMs(clip: PersistedTimelineClip, reach: CrossfadeReach): number {
+  const first = clip.sourceStartMs - reach.leadFootageMs * clipSpeed(clip) - 1_000;
+  return first < 1_000 ? 0 : Math.floor(first);
+}
+
 /** Where to open a source so that its first frame is the one on screen at `atMs`. */
 function sourceSeekMs(clip: PersistedTimelineClip, reach: CrossfadeReach, atMs: number, frameRate: number): number {
   const speed = clipSpeed(clip);
@@ -671,6 +695,9 @@ export function compileFfmpegTimeline(request: CompileFfmpegTimelineInput): Comp
         // and then retimed, so a still played at 2× still needs the material
         // the trim asks for before `setpts` compresses it.
         args.push('-loop', '1', '-t', seconds(clipSourceSpanMs(clip)));
+      } else if (track.kind === 'video') {
+        const reach = reachOf(clip), from = openedAtMs(clip, reach);
+        if (from > 0) args.push('-ss', seconds(from), '-t', seconds(clip.sourceEndMs + reach.tailFootageMs * clipSpeed(clip) - from + 1_000));
       }
       args.push('-i', requireAssetPath(input.assetPaths, clip.assetId));
       if (track.kind === 'video') {
@@ -727,7 +754,9 @@ export function compileFfmpegTimeline(request: CompileFfmpegTimelineInput): Comp
     const y = row ? `${row.y}` : motion?.offsetYExpr
       ? `(main_h-overlay_h)/2+${positionY}+(${motion.offsetYExpr})`
       : `(main_h-overlay_h)/2+${positionY}`;
-    filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='between(t,${seconds(clip.timelineStartMs - reach.leadMs)},${seconds(endMs)})':eof_action=pass[${nextLabel}]`);
+    // A slowed clip can run out of frames just before its end, so the last one is held.
+    // Letting the layer below through instead showed a single black frame at the cut.
+    filters.push(`[${currentVideoLabel}][${clipLabel}]overlay=x='${x}':y='${y}':enable='gte(t,${seconds(clip.timelineStartMs - reach.leadMs)})*lt(t,${seconds(endMs)})':eof_action=${frameAtMs === undefined ? 'repeat' : 'pass'}[${nextLabel}]`);
     currentVideoLabel = nextLabel;
   });
   // Dips to black go over the finished picture, in cut order so two of them
@@ -829,7 +858,7 @@ export function compileFfmpegTimeline(request: CompileFfmpegTimelineInput): Comp
   });
   videoAudioClips.forEach(({ clip, inputIndex: clipInputIndex }, index) => {
     const label = `video-audio-${index}`;
-    filters.push(videoAudioFilter(clip, clipInputIndex, label));
+    filters.push(videoAudioFilter(clip, clipInputIndex, label, input.stillAssetIds?.has(clip.assetId) === true ? 0 : openedAtMs(clip, reachOf(clip))));
     audioLabels.push(`[${label}]`);
   });
   const mixed = (labels: readonly string[]): string => `${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0`;

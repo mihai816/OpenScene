@@ -20,11 +20,14 @@ export function clampGuideCard(card: Size, area: GuideRect, left: number, top: n
 
 /**
  * Beside the target when there is room, otherwise wherever hides the least of it.
- * Without a target the card rests in the bottom right corner.
+ * Without a target the card rests in the bottom right corner, above the message box when that is there.
  */
-export function placeGuideCard(target: GuideRect | null, card: Size, area: GuideRect): { readonly left: number; readonly top: number } {
+export function placeGuideCard(target: GuideRect | null, card: Size, area: GuideRect, messageBox: GuideRect | null = null): { readonly left: number; readonly top: number } {
   const corner = clampGuideCard(card, area, Infinity, Infinity);
-  if (target === null) return corner;
+  if (target === null) {
+    const above = messageBox && overlap({ ...corner, ...card }, messageBox) > 0 ? clampGuideCard(card, area, corner.left, messageBox.top - card.height - GAP) : corner;
+    return messageBox && overlap({ ...above, ...card }, messageBox) > 0 ? corner : above;
+  }
   const right = target.left + target.width, bottom = target.top + target.height;
   const candidates = [
     clampGuideCard(card, area, right + GAP, target.top),

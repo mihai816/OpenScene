@@ -8,7 +8,7 @@ import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { levelsDb, readSoundEnergy } from '../src/main/audioAnalysis';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
-import { keptRanges, pauseThresholdDb, speechPauses } from '../src/shared/audioRhythm';
+import { keptRanges, pauseThresholdDb, songStart, speechPauses } from '../src/shared/audioRhythm';
 import { applyEditorOperations } from '../src/shared/editorOperations';
 import { compileFfmpegTimeline } from '../src/shared/ffmpegTimelineCompiler';
 import { retainTimelineRanges } from '../src/shared/retainTimelineRanges';
@@ -168,5 +168,25 @@ describe.skipIf(!available)('rendered sound', () => {
     const levels = levelsDb(energy!.full);
     expect(levels[50]! - levels[150]!).toBeGreaterThan(30);
     expect(await readSoundEnergy({ ffmpegPath: ffmpeg, filePath: file('missing.wav'), startMs: 0, endMs: 1000 })).toBeNull();
+  });
+});
+
+describe('where a song starts', () => {
+  // 60 seconds at 120 beats a minute: quiet, then a drop at 24 s, then a quieter ending from 44 s.
+  const steps = 6_000, beats = Array.from({ length: 120 }, (_, index) => index * 500);
+  const level = (low: number, high: number, dropAt: number, endAt: number): number[] => Array.from({ length: steps }, (_, index) => { const ms = index * 10, near = ms % 500 < 100 ? 1 : 0.2; return near * (ms >= dropAt && ms < endAt ? high : low); });
+  const energy = { bass: level(0.01, 1, 24_000, 44_000), full: level(0.05, 1, 24_000, 44_000) };
+
+  it('puts the lift of the song on the big moment of the picture', () => {
+    expect(songStart(energy, beats, { dropMs: 8_000, durationMs: 14_000, songMs: 60_000 })).toEqual({ startMs: 16_000, dropMs: 24_000, lifts: true });
+  });
+
+  it('never starts before the song or runs past its end', () => {
+    // The lift comes too soon for the eight seconds before it, so a loud beat that fits is taken.
+    const early = { bass: level(0.01, 1, 4_000, 44_000), full: level(0.05, 1, 4_000, 44_000) }, start = songStart(early, beats, { dropMs: 8_000, durationMs: 14_000, songMs: 60_000 })!;
+    expect(start.startMs).toBeGreaterThanOrEqual(0);
+    expect(start.lifts).toBe(false);
+    expect(start.dropMs).toBeLessThan(40_000);
+    expect(songStart(energy, beats, { dropMs: 8_000, durationMs: 61_000, songMs: 60_000 })).toBeNull();
   });
 });

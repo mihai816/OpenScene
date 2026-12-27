@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { EffectsToolPanel } from './EffectsToolPanel';
 import { EditorToolRail } from './workbench/EditorToolRail';
 import { DEFAULT_MEDIA_LIBRARY_FILTERS, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
+import { StudioMusic } from '../StudioChoices';
 import { AssetBin } from './AssetBin';
 import { getDefaultInspectorTabId, getInspectorTabDefinitions, type EditorInspectorTabId, type EditorResourceTabId } from './dockTabs';
 import { InspectorPanel } from './InspectorPanel';
@@ -12,7 +13,6 @@ import { TitleToolPanel } from './TitleToolPanel';
 import type { TimelineEditorController } from './useTimelineEditor';
 
 type TimelineEditorLeftDockProps<TTabId extends EditorResourceTabId = EditorResourceTabId> = {
-  readonly hideToolRail?: boolean;
   readonly includeProperties?: boolean;
   readonly activeTabId: TTabId;
   readonly editor: TimelineEditorController;
@@ -24,7 +24,7 @@ type TimelineEditorLeftDockProps<TTabId extends EditorResourceTabId = EditorReso
   readonly onInsertAssetReference?: (assetId: string) => void;
 };
 
-export function TimelineEditorLeftDock<TTabId extends EditorResourceTabId = EditorResourceTabId>({ hideToolRail = false, includeProperties = false, activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange, destination, onInsertPrompt, onInsertAssetReference }: TimelineEditorLeftDockProps<TTabId>): ReactElement {
+export function TimelineEditorLeftDock<TTabId extends EditorResourceTabId = EditorResourceTabId>({ includeProperties = false, activeTabId, editor, leftDockVisible, projectPanelFloating, onActiveTabChange, destination, onInsertPrompt, onInsertAssetReference }: TimelineEditorLeftDockProps<TTabId>): ReactElement {
   const { t } = useI18n();
   const [mediaFilters, setMediaFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
   const [audioFilters, setAudioFilters] = useState<MediaLibraryFilters>(DEFAULT_MEDIA_LIBRARY_FILTERS);
@@ -50,14 +50,14 @@ export function TimelineEditorLeftDock<TTabId extends EditorResourceTabId = Edit
   } : {};
 
   return <div className="editor-left-dock" id="editor-left-dock-panel" role="region" aria-label={t("Editor tools")} hidden={!leftDockVisible}>
-    {!hideToolRail && <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} includeProject={destination === undefined} includeProperties={includeProperties} />}
+    <EditorToolRail activeTabId={activeTabId} onActiveTabChange={onActiveTabChange} includeProject={destination === undefined} includeProperties={includeProperties} />
     <div className="editor-tool-panel" id="editor-tool-panel" role="tabpanel" aria-labelledby={`editor-tool-tab-${activeTabId}`}>
       {activeTabId === 'project'
         ? (projectPanelFloating ? <div className="empty-slate">The project panel is floating above the editor.</div> : <ProjectRail editor={editor} />)
         : activeTabId === 'media'
           ? <AssetBin editor={editor} filters={mediaFilters} onFiltersChange={setMediaFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
           : activeTabId === 'audio'
-            ? <AssetBin editor={editor} filter="audio" filters={audioFilters} onFiltersChange={setAudioFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} />
+            ? <><StudioMusic narrow projectId={editor.project?.id} without="Or use a sound file of your own below." /><AssetBin editor={editor} filter="audio" filters={audioFilters} onFiltersChange={setAudioFilters} allowImportWithoutProject={destination !== undefined} {...mediaOptions} /></>
             : activeTabId === 'effects'
               ? <EffectsToolPanel key={projectId} editor={editor} allowPlacement={destination === 'chat'} />
               : activeTabId === 'properties'

@@ -8,7 +8,8 @@ import { useI18n } from './i18n';
 export const FORMAT_LABELS = { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' } as const;
 const THEME_LABELS = { indigo: 'Indigo', amber: 'Amber', mono: 'Monochrome' } as const;
 
-export function HyperframesTitleDialog({ disabled, onRender }: {
+export function HyperframesTitleDialog({ disabled, onRender, label = 'HyperFrames' }: {
+  readonly label?: string;
   readonly disabled: boolean;
   readonly onRender: (title: HyperframesTitle) => Promise<string | null>;
 }): ReactElement {
@@ -31,7 +32,7 @@ export function HyperframesTitleDialog({ disabled, onRender }: {
   const preview = motionTitlePreview({...request,title:title.trim()||t('Your chapter title'),durationSeconds:Number(duration)||2});
   const [frameWidth,frameHeight]=MOTION_TITLE_FRAMES[format];
   return <Dialog open={open} onOpenChange={next => { if (!submitting) { setOpen(next); if (!next) setError(''); } }}>
-    <DialogTrigger asChild><Button size="sm" disabled={disabled}>HyperFrames</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" variant={label === 'HyperFrames' ? 'default' : 'primary'} disabled={disabled}>{t(label)}</Button></DialogTrigger>
     <DialogContent className="motion-title-dialog" showCloseButton={!submitting}>
       <DialogTitle>{t('HyperFrames motion title')}</DialogTitle>
       <DialogDescription>{t('Create an animated title card as a new edit under this project. First use may download the local render runtime.')}</DialogDescription>

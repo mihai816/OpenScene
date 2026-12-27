@@ -17,11 +17,12 @@ const ADJUSTMENTS = [
   { key: 'saturation', label: 'Saturation', step: 0.01 },
   { key: 'definition', label: 'Definition', step: 0.01, hint: 'Deepens the shading between muscles.' },
   { key: 'sharpness', label: 'Sharpness', step: 0.01, hint: 'Brings out veins and fine detail.' },
+  { key: 'deflicker', label: 'Remove flicker', step: 0.05, hint: 'Evens out lamps that flicker or change colour. You see it in the exported video, not in the preview.' },
   { key: 'hue', label: 'Hue', step: 1 },
   { key: 'blur', label: 'Gaussian blur', step: 1 }
 ] as const;
 
-const NEUTRAL_ADJUSTMENTS = { ...NEUTRAL_COLOUR, blur: 0, definition: 0, sharpness: 0 };
+const NEUTRAL_ADJUSTMENTS = { ...NEUTRAL_COLOUR, blur: 0, definition: 0, sharpness: 0, deflicker: 0 };
 
 const LOOK_GROUPS = [
   { label: 'Visual effect presets', presets: VISUAL_EFFECT_PRESETS.filter(preset => !MUSCLE_LOOKS.includes(preset.id)) },

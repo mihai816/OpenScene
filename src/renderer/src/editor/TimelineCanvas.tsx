@@ -596,6 +596,17 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
   const [laneWidthPx, setLaneWidthPx] = useState(0);
   const navigation = useCanvasNavigation({ viewport: stackRef, zoom: zoomLevel, setZoom: setZoomLevel, active: project !== null, fit: fitTimeline, surface: 'timeline', zoomRange: [1, 5] });
 
+  // A layered edit starts with rows that are used later on. The row that is on screen first should not be the one below the fold.
+  const openedId = project?.id ?? null;
+  const firstRow = project?.timeline.tracks.find(track => track.kind === 'video' && track.clips.some(clip => clip.timelineStartMs === 0))?.id ?? null, firstRowRef = useRef(firstRow);
+  firstRowRef.current = firstRow;
+  useEffect(() => {
+    const stack = stackRef.current, row = [...stack?.querySelectorAll<HTMLElement>('.timeline-track') ?? []].find(item => item.dataset.testid === `timeline-track-${firstRowRef.current}`);
+    if (!stack || !row) return;
+    const hidden = Math.ceil(row.getBoundingClientRect().bottom - stack.getBoundingClientRect().top - stack.clientHeight);
+    if (hidden > 0) stack.scrollTop += hidden;
+  }, [openedId]);
+
   // Adaptive ruler: measure the scale cell so tick/label intervals can follow
   // the real pixel density (re-measures on zoom and container resize).
   const rulerScaleRef = useRef<HTMLDivElement | null>(null);
@@ -885,6 +896,8 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
               width: `calc(100% * ${zoomLevel})`,
               minWidth: '100%',
               minHeight: '100%',
+              // As tall as all rows, or the ruler and the playhead line stop halfway down.
+              height: 'max-content',
               boxSizing: 'border-box',
               position: 'relative',
               display: 'flex',
@@ -907,11 +920,13 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                 // Flex children shrink by default. In the old grid this row
                 // could not be squashed; without this the ruler collapses.
                 flexShrink: 0,
-                position: 'relative',
+                // The time stays in view while many rows scroll by.
+                position: 'sticky',
+                top: 0,
                 overflow: 'visible',
                 padding: 0,
                 border: 'none',
-                background: 'transparent'
+                background: 'var(--card)'
               }}
             >
               {/* Rail cell: current playhead readout, aligned over the track labels */}

@@ -7,19 +7,30 @@ import { ClaudeFootageConsent } from './ClaudeFootageConsent';
 import { useLlmModel } from './LlmProviderContext';
 import { ShortsReferencePicker } from './ProductionReferences';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
+import { ReelTemplateStudio } from './ReelTemplateStudio';
 import { ShotStudio } from './ShotStudio';
 import { useI18n } from './i18n';
+import { takeSongOver } from './editor/instagramSongPreference';
+import { StudioModel, StudioMusic } from './StudioChoices';
 import { Button, Textarea } from '../components/ui';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './productionStudio.css';
 
-export type ProductionMode = 'shortStudio' | 'shotStudio';
+export type ProductionMode = 'reelTemplates' | 'shortStudio' | 'shotStudio';
+const TITLES: Record<ProductionMode, string> = { reelTemplates: 'Make a reel', shortStudio: 'Create Shorts', shotStudio: 'Generate video' };
 type StudioProps = {
   readonly editor: TimelineEditorController;
   readonly mode: ProductionMode;
   readonly onOpenResult: OpenVideoResult;
   readonly onOpenGenerationSettings: () => void;
+  readonly onOpenReels: () => void;
 };
+
+/** These pages work on one video, which nobody can tell from their names. */
+function ManyVideosHint({ about, onOpenReels }: { readonly about: string; readonly onOpenReels: () => void }): ReactElement {
+  const { t } = useI18n();
+  return <p className="production-studio__hint">{t(about)} <Button size="sm" onClick={onOpenReels}>{t('Make one reel from all my videos')}</Button></p>;
+}
 
 function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   const { t } = useI18n();
@@ -50,6 +61,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   const visibleJob = running ?? (!starting && latest?.error && latest.stage !== 'cancelled' ? latest : undefined);
   const latestResultId = latest?.items.find(item => (item.status === 'ready' || item.status === 'completed') &&
     editor.projects.some(project => project.id === item.resultProjectId))?.resultProjectId;
+  // Every short takes the song of the project over, also when this page was closed while it was made.
+  useEffect(() => { for (const job of jobs) for (const item of job.items) if (item.resultProjectId && item.status !== 'failed') takeSongOver(projectId, item.resultProjectId, job.createdAt); }, [jobs, projectId]);
   useEffect(() => {
     let active = true;
     let interval: ReturnType<typeof setTimeout>;
@@ -142,6 +155,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
             if (assets?.[0]) { setAssetId(assets[0].id); setUseTimeline(false); }
           });
         }}>{t('Import video')}</Button>
+        <StudioModel note="Finds the parts worth keeping. The chat uses the same one." />
+        <StudioMusic projectId={projectId} without="Until you choose one, the shorts keep only their own sound." />
         <label>{t('What to look for (optional)')}
           <Textarea value={cue} maxLength={CUE_CLIP_LIMITS.maxCueLength} rows={2} onChange={event => setCue(event.target.value)}
             placeholder={t('For example: every working set, skip the rest periods.')} />
@@ -173,7 +188,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
         <label>{t('Maximum clips')}<select className="os-ui-input" value={cue.trim() ? count : Math.min(count, 5)} onChange={event => setCount(Number(event.target.value))}>
           {(cue.trim() ? [1, 2, 3, 4, 5, 6, 8, 10, 12] : [1, 2, 3, 4, 5]).map(value => <option key={value}>{value}</option>)}
         </select></label>
-        {(!modelReady) && <p>{t('Choose a connected model in chat to generate Shorts.')}</p>}
+        {(!modelReady) && <p>{t('Choose a model above first.')}</p>}
         <Button type="submit" variant="primary" disabled={editor.isBusy || starting || !!running || !selectedId || !modelReady}>{t('Create Shorts')}</Button>
       </form>
     </div>
@@ -198,14 +213,17 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
 
 export function ProductionStudio(props: StudioProps): ReactElement {
   const { t } = useI18n();
-  const project = props.editor.project;
-  return <section className="production-studio" data-mode={props.mode} aria-label={t(props.mode === 'shortStudio' ? 'Create Shorts' : 'Generate video')}>
+  const project = props.editor.project, projectId = project?.id;
+  // Another project starts with a fresh page. The first clips make a project too, and then the choices made before it have to stay.
+  const [page, setPage] = useState({ projectId, number: 0 });
+  if (page.projectId !== projectId) setPage({ projectId, number: page.projectId === undefined ? page.number : page.number + 1 });
+  return <section className="production-studio" data-mode={props.mode} aria-label={t(TITLES[props.mode])}>
     <header className="production-studio__heading">
-      <h1>{t(props.mode === 'shortStudio' ? 'Create Shorts' : 'Generate video')}</h1>
+      <h1>{t(TITLES[props.mode])}</h1>
       {project && <span>{project.name}</span>}
     </header>
-    {!project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
-      ? <ShortsStudio key={project.id} {...props} />
-      : <ShotStudio key={project.id} editor={props.editor} onOpenResult={props.onOpenResult} onOpenGenerationSettings={props.onOpenGenerationSettings} />}
+    {props.mode === 'reelTemplates' ? <ReelTemplateStudio key={page.number} editor={props.editor} onOpenResult={props.onOpenResult} /> : !project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
+      ? <><ManyVideosHint about="This page cuts one long video into several short ones." onOpenReels={props.onOpenReels} /><ShortsStudio key={project.id} {...props} /></>
+      : <><ManyVideosHint about="This page creates new pictures and video with AI." onOpenReels={props.onOpenReels} /><ShotStudio key={project.id} editor={props.editor} onOpenResult={props.onOpenResult} onOpenGenerationSettings={props.onOpenGenerationSettings} /></>}
   </section>;
 }

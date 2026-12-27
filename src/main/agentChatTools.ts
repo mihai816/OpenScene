@@ -3,7 +3,7 @@ import type { InstanceResolver } from '@theorvane/type-mcp';
 import { createLangChainTools } from '@theorvane/type-mcp/langchain';
 import {
   CAPTION_EDIT_DESCRIPTION, captionEditInput, MAP_SOURCE_DESCRIPTION, mapSourceInput, MEASURE_EDIT_DESCRIPTION, measureEditInput, OpenVideoMcpServer,
-  FOLLOW_SUBJECT_DESCRIPTION, followSubjectInput, FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
+  EXCLUDED_AUDIO_DESCRIPTION, excludedAudioInput, FOLLOW_SUBJECT_DESCRIPTION, followSubjectInput, FREEZE_FRAME_DESCRIPTION, freezeFrameInput, projectEditInput, READ_TRANSCRIPT_DESCRIPTION, readTranscriptInput, REMOVE_PAUSES_DESCRIPTION, removePausesInput
 } from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
@@ -20,7 +20,7 @@ import {
   googleFlowImageInput,
   googleFlowVideoInput
 } from './googleFlowVideo';
-import { AGENT_AREAS, OPEN_EDITING_TOOLS } from '../shared/agentAreas';
+import { AGENT_AREAS, OPEN_EDITING_TOOLS, isAgentArea } from '../shared/agentAreas';
 import type { AgentEditFocus } from '../shared/agentEditFocus';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
 import { PROJECT_BRAND_STYLE_MAX_LENGTH } from '../shared/projectTypes';
@@ -66,6 +66,7 @@ export const AGENT_CHAT_READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   LIST_PUBLISH_ACCOUNTS_TOOL,
   // Reads footage with the local model and stores its notes outside the project.
   'planReel',
+  'planTemplateReel',
   'findFootageMoments',
   // Changes only what the agent is shown.
   OPEN_EDITING_TOOLS
@@ -136,14 +137,15 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     schema: z.object({ jobId: z.string().min(1), resultProjectIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
   const exportVideo = tool(async (args, config) => {
     const report = toolProgressReporter(config);
-    const { projectId, metadataPrivacyMode } = args;
+    const { projectId, metadataPrivacyMode, excludedAudioTrackIds } = args;
     return JSON.stringify(await instance.exportProjectVideoForChat({
-      projectId, ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode })
+      projectId, ...(metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode }),
+      ...(excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds })
     }, config?.signal, percent => report?.({ stage: 'rendering', percent })));
   }, {
     name: 'exportProjectVideo',
-    description: 'Render the current saved project timeline to a local MP4 and wait for the real export result. Requires approval.',
-    schema: z.object({ projectId: z.string().min(1), metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional() }).strict()
+    description: 'Render the current saved project timeline to a local MP4 and wait for the real export result. ' + EXCLUDED_AUDIO_DESCRIPTION + ' Requires approval.',
+    schema: z.object({ projectId: z.string().min(1), metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional(), excludedAudioTrackIds: excludedAudioInput }).strict()
   });
   const createEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
@@ -201,10 +203,15 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     schema: googleFlowImageInput
   });
   // The agent loop reads the areas from the call and shows their tools on the next step.
-  const openTools = tool(async ({ areas }) => JSON.stringify({ success: true, opened: areas, next: 'Their tools and instructions are available now. Continue with the request.' }), {
+  const openTools = tool(async ({ areas }) => {
+    const opened = areas.filter(isAgentArea), unknown = areas.filter(area => !isAgentArea(area));
+    // A made-up name costs nothing. What was understood opens, and the request goes on.
+    return JSON.stringify({ success: true, opened, ...(unknown.length ? { notAreas: unknown, areas: AGENT_AREAS } : {}),
+      next: opened.length ? 'Their tools and instructions are available now. Continue with the request.' : 'No area has that name. Continue with the tools you have, or open one of the listed areas.' });
+  }, {
     name: OPEN_EDITING_TOOLS,
     description: 'Show the tools and instructions of more editing areas for this request. Changes nothing in the project.',
-    schema: z.object({ areas: z.array(z.enum(AGENT_AREAS as [string, ...string[]])).min(1).max(8) })
+    schema: z.object({ areas: z.array(z.string().max(60)).min(1).max(8).describe(`Any of: ${AGENT_AREAS.join(', ')}`) })
   });
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
@@ -213,7 +220,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
   return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
-    ...createPublishAgentTools(() => instance.publishing), openTools];
+    ...createPublishAgentTools(() => instance.publishing, () => instance.instagramSounds), openTools];
 }
 
 const point = z.object({ x: z.number().finite().nonnegative(), y: z.number().finite().nonnegative() }).strict();

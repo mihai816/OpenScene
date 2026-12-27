@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { CLIP_PANEL_RANGES, type ClipPanel } from '../../../shared/clipPanel';
+import { useI18n } from '../i18n';
 import { PropertyGroup, PropertyRow } from './InspectorControls';
 
 const ROW_COUNTS = [2, 3, 4] as const;
@@ -14,6 +15,7 @@ export function ClipPanelControls({ panel, onChange }: {
   readonly panel: ClipPanel | undefined;
   readonly onChange: (panel: ClipPanel | undefined) => void;
 }): ReactElement {
+  const { t } = useI18n();
   const start: ClipPanel = panel ?? { row: 1, rows: 3, focusX: 0.5, focusY: 0.5, zoom: 1 };
   return (
     <PropertyGroup title="Panel" {...(panel ? { onReset: () => onChange({ ...panel, focusX: 0.5, focusY: 0.5, zoom: 1 }) } : {})}>
@@ -33,6 +35,14 @@ export function ClipPanelControls({ panel, onChange }: {
             {Array.from({ length: panel.rows }, (_, index) => index + 1).map(row => (
               <option key={row} value={row}>{row === 1 ? 'Top' : row === panel.rows ? 'Bottom' : panel.rows === 3 ? 'Middle' : `Row ${row}`}</option>
             ))}
+          </select>
+        </PropertyRow>
+        <PropertyRow label={t('Width')}>
+          <select className="os-ui-input" aria-label={t('Panel width')} title={t('Two rows with a left and a right half show four videos two by two.')} value={panel.half ?? ''}
+            onChange={event => { const { half: _half, ...whole } = panel, side = event.currentTarget.value; onChange(side === 'left' || side === 'right' ? { ...whole, half: side } : whole); }}>
+            <option value="">{t('Whole row')}</option>
+            <option value="left">{t('Left half')}</option>
+            <option value="right">{t('Right half')}</option>
           </select>
         </PropertyRow>
         {FRAMING.map(({ key, label, name, min, max }) => (

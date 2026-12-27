@@ -1,11 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 import {
   formatFrameTimestamp,
   planFrameTimestamps,
+  tileFrames,
   WATCH_FRAME_DEFAULT_MAX,
   WATCH_FRAME_HARD_CAP
 } from '../src/main/videoFrameAnalysis';
+
+const available = (() => { try { execFileSync(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
 describe('video frame analysis planning', () => {
   it('budgets full-video sampling by duration and centers timestamps in the range', () => {
@@ -48,5 +52,24 @@ describe('video frame analysis planning', () => {
     expect(formatFrameTimestamp(500)).toBe('0:00');
     expect(formatFrameTimestamp(65_000)).toBe('1:05');
     expect(formatFrameTimestamp(600_000)).toBe('10:00');
+  });
+
+  it.skipIf(!available)('puts frames on one sheet in rows, each with a number in its corner', async () => {
+    const ffmpegPath = process.env.FFMPEG_PATH ?? 'ffmpeg';
+    const picture = (colour: string) => execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', `color=${colour}:s=160x200`, '-frames:v', '1', '-f', 'mjpeg', '-']).toString('base64');
+    const frames = ['blue', 'blue', 'blue'].map((colour, index) => ({ timeMs: index * 500, jpegBase64: picture(colour) }));
+    const sheet = await tileFrames({ ffmpegPath, frames, columns: 2 }), plain = await tileFrames({ ffmpegPath, frames, columns: 2, numbers: false });
+    expect(sheet?.timesMs).toEqual([0, 500, 1000]);
+    const yellow = (jpegBase64: string, x: number, y: number) => {
+      const rgb = execFileSync(ffmpegPath, ['-v', 'error', '-f', 'mjpeg', '-i', '-', '-vf', `crop=50:60:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: Buffer.from(jpegBase64, 'base64') });
+      let count = 0;
+      for (let at = 0; at < rgb.length; at += 3) if (rgb[at]! > 170 && rgb[at + 1]! > 170 && rgb[at + 2]! < 110) count += 1;
+      return count;
+    };
+    for (const [x, y] of [[0, 0], [160, 0], [0, 200]] as const) {
+      expect(yellow(sheet!.jpegBase64, x, y)).toBeGreaterThan(50);
+      expect(yellow(plain!.jpegBase64, x, y)).toBe(0);
+    }
+    expect(await tileFrames({ ffmpegPath, frames: [], columns: 2 })).toBeNull();
   });
 });

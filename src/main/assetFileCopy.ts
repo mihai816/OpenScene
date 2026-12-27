@@ -24,7 +24,7 @@ function isSameFileVersion(
   );
 }
 
-const COPY_BUFFER_BYTES = 64 * 1_024;
+const COPY_BUFFER_BYTES = 1_024 * 1_024;
 
 async function hashOpenFile(file: FileHandle): Promise<Buffer> {
   const hash = createHash('sha256');

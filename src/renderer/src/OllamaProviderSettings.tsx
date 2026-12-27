@@ -32,7 +32,7 @@ export function OllamaProviderSettings(): ReactElement {
     <label className="field-label" htmlFor="ollama-base-url">{t('서버 주소')}</label>
     <Input id="ollama-base-url" type="url" value={providerConfig.ollamaBaseUrl ?? ''} placeholder="http://localhost:11434" onChange={event => updateProviderConfig({ ollamaBaseUrl: event.target.value })} />
     <div className="settings-list__actions">
-      <Button disabled={ollama.status === 'connecting' || !providerConfig.ollamaBaseUrl?.trim()} onClick={() => { void connectOllama(); }}>{t(ollama.status === 'connecting' ? '연결 확인 중…' : ollama.status === 'connected' ? '모델 목록 새로고침' : '연결')}</Button>
+      <Button disabled={ollama.status === 'connecting'} onClick={() => { void connectOllama(); }}>{t(ollama.status === 'connecting' ? '연결 확인 중…' : ollama.status === 'connected' ? '모델 목록 새로고침' : '연결')}</Button>
       {ollama.status === 'connected' && <Button variant="ghost" onClick={disconnectOllama}>{t('연결 해제')}</Button>}
     </div>
     <p role="status">{ollama.status === 'connected'

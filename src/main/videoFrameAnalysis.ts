@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { localProcesses } from './localProcesses';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -71,21 +71,17 @@ export type ExtractFramesInput = {
   readonly ffmpegPath: string;
   readonly filePath: string;
   readonly timestampsMs: readonly number[];
+  /** Smaller pictures cost a local model less time. */
+  readonly widthPx?: number;
 };
 
-function runFfmpegFrame(ffmpegPath: string, filePath: string, timeMs: number, outFile: string): Promise<void> {
+function runFfmpegFrame(ffmpegPath: string, filePath: string, timeMs: number, outFile: string, widthPx = WATCH_FRAME_WIDTH_PX): Promise<void> {
+  return runFfmpeg(ffmpegPath, ['-ss', (timeMs / 1000).toFixed(3), '-i', filePath, '-frames:v', '1', '-vf', `scale=${widthPx}:-2`, '-q:v', '6', '-y', outFile], `Frame at ${timeMs}ms`);
+}
+
+function runFfmpeg(ffmpegPath: string, args: readonly string[], what: string): Promise<void> {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = localProcesses.launch(() => spawn(ffmpegPath, [
-      '-hide_banner',
-      '-loglevel', 'error',
-      '-ss', (timeMs / 1000).toFixed(3),
-      '-i', filePath,
-      '-frames:v', '1',
-      '-vf', `scale=${WATCH_FRAME_WIDTH_PX}:-2`,
-      '-q:v', '6',
-      '-y',
-      outFile
-    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }));
+    const child = localProcesses.launch(() => spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }));
 
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -93,7 +89,7 @@ function runFfmpegFrame(ffmpegPath: string, filePath: string, timeMs: number, ou
     });
     const timeout = setTimeout(() => {
       child.kill('SIGKILL');
-      rejectPromise(new Error(`FFmpeg frame extraction timed out at ${timeMs}ms.`));
+      rejectPromise(new Error(`${what}: FFmpeg took too long.`));
     }, FFMPEG_FRAME_TIMEOUT_MS);
     child.on('error', (error) => {
       clearTimeout(timeout);
@@ -119,17 +115,18 @@ export async function extractVideoFrames(input: ExtractFramesInput): Promise<rea
   if (input.timestampsMs.length === 0) return [];
   const workDir = await mkdtemp(join(tmpdir(), 'openvideo-watch-'));
   try {
-    const frames: ExtractedFrame[] = [];
-    for (const [index, timeMs] of input.timestampsMs.entries()) {
-      const outFile = join(workDir, `frame-${index}.jpg`);
-      await runFfmpegFrame(input.ffmpegPath, input.filePath, timeMs, outFile);
-      try {
-        frames.push({ timeMs, jpegBase64: (await readFile(outFile)).toString('base64') });
-      } catch {
+    const frames: (ExtractedFrame | undefined)[] = [], waiting = [...input.timestampsMs.entries()];
+    const work = async (): Promise<void> => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const [index, timeMs] = next, outFile = join(workDir, `frame-${index}.jpg`);
+        try { await runFfmpegFrame(input.ffmpegPath, input.filePath, timeMs, outFile, input.widthPx); } catch (error) { waiting.length = 0; throw error; }
         // ffmpeg can exit 0 without an output frame when seeking past EOF.
+        frames[index] = await readFile(outFile).then(data => ({ timeMs, jpegBase64: data.toString('base64') }), () => undefined);
       }
-    }
-    return frames;
+    };
+    const ended = await Promise.allSettled([work(), work(), work(), work()]), failed = ended.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return frames.filter(frame => frame !== undefined);
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -140,4 +137,38 @@ export function formatFrameTimestamp(timeMs: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+export type ContactSheet = { readonly jpegBase64: string; readonly timesMs: readonly number[] };
+
+/** The seven strokes of a digit, as on a pocket calculator, so no font has to be found: x, y, width, height in eighths of the digit's height. */
+const STROKES = [[0, 0, 5, 1], [4, 0, 1, 4], [4, 4, 1, 4], [0, 7, 5, 1], [0, 4, 1, 4], [0, 0, 1, 4], [0, 3.5, 5, 1]] as const;
+const DIGITS = ['012345', '12', '01643', '01236', '5612', '05623', '056423', '012', '0123456', '012356'] as const;
+function numberBoxes(value: number, frame: number): string[] {
+  const unit = 5, digits = String(value), on = `enable='eq(n,${frame})'`;
+  return [`drawbox=x=0:y=0:w=${digits.length * 6 * unit + unit * 2}:h=${unit * 11}:color=black:t=fill:${on}`,
+    ...[...digits].flatMap((digit, place) => [...DIGITS[Number(digit)]!].map(stroke => {
+      const [x, y, width, height] = STROKES[Number(stroke)]!;
+      return `drawbox=x=${unit * 1.5 + place * 6 * unit + x * unit}:y=${unit * 1.5 + y * unit}:w=${width * unit}:h=${height * unit}:color=yellow:t=fill:${on}`;
+    }))];
+}
+
+/** One picture with numbered frames in rows. A model that runs on this computer pays per picture, so one sheet is far quicker than its frames. */
+export async function extractContactSheet(input: ExtractFramesInput & { readonly columns: number; /** Only this share of the height, from the top. */ readonly keepTop?: number }): Promise<ContactSheet | null> {
+  const { ffmpegPath, columns, keepTop } = input;
+  return tileFrames({ ffmpegPath, frames: await extractVideoFrames(input), columns, ...(keepTop ? { keepTop } : {}) });
+}
+
+/** The same sheet from pictures that are already there. */
+export async function tileFrames(input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly keepTop?: number; readonly widthPx?: number; readonly numbers?: boolean }): Promise<ContactSheet | null> {
+  const { frames } = input;
+  if (frames.length === 0) return null;
+  const workDir = await mkdtemp(join(tmpdir(), 'openvideo-sheet-'));
+  try {
+    await Promise.all(frames.map((frame, index) => writeFile(join(workDir, `frame-${index}.jpg`), Buffer.from(frame.jpegBase64, 'base64'))));
+    const columns = Math.min(input.columns, frames.length), outFile = join(workDir, 'sheet.jpg');
+    await runFfmpeg(input.ffmpegPath, ['-start_number', '0', '-i', join(workDir, 'frame-%d.jpg'),
+      '-vf', [...(input.widthPx ? [`scale=${input.widthPx}:-2`] : []), ...(input.numbers === false ? [] : frames).flatMap((_, index) => numberBoxes(index + 1, index)), ...(input.keepTop ? [`crop=iw:trunc(ih*${input.keepTop}/2)*2:0:0`] : []), `tile=${columns}x${Math.ceil(frames.length / columns)}:padding=6:color=white`].join(','), '-frames:v', '1', '-q:v', '5', '-y', outFile], 'Contact sheet');
+    return { jpegBase64: (await readFile(outFile)).toString('base64'), timesMs: frames.map(frame => frame.timeMs) };
+  } finally { await rm(workDir, { recursive: true, force: true }); }
 }

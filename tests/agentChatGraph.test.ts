@@ -191,6 +191,22 @@ describe('agent chat graph', () => {
     expect(waiting.pendingApproval).toMatchObject({ toolName: 'createReel', args: { projectId: 'edit-3', planId: 'plan-1' } });
   });
 
+  it('plans a reel from a template in chat, and saves it with the template maker after approval', async () => {
+    const plan = vi.fn(async () => ({ success: true, projectId: 'edit-3', planId: 'plan-9' })), create = vi.fn(async () => ({ success: true, projectId: 'reel-1' }));
+    const others = { plan: vi.fn(), create: vi.fn(), moments: vi.fn() };
+    const tools = createReelTools(others as never, () => 'This model may not see the footage.', { plan, create, owns: async (_project: string, planId: string) => planId === 'plan-9' } as never);
+    const call = (id: string, projectId: string) => new AIMessage({ content: '', tool_calls: [{ id, name: 'planTemplateReel', args: { projectId, templateId: 'which-one-are-you', hook: 'WHICH FACE ARE YOU?' } }] });
+    const replies = [call('wrong', 'edit-1'), call('right', 'edit-3')];
+    const invoke = vi.fn(async (_messages: readonly { content: unknown }[]) => replies.shift() ?? new AIMessage(''));
+    const session = new AgentChatSessionManager(buildAgentChatGraph({ tools, mutatingToolNames: new Set(['createReel']), nextStep: reelNextStep, createModel: () => ({ invoke }) }));
+    const waiting = await session.sendMessage({ conversationId: 'viral', text: 'Make a viral reel.', modelId: 'openai/gpt-5.6-terra', activeProject: { projectId: 'edit-3', name: 'Edit 3', assetCount: 5, trackCount: 1 } });
+    // Only for the open project, and a model that may not look still gets a plan from the movement.
+    expect(plan).toHaveBeenCalledOnce();
+    expect(plan.mock.calls[0]!.slice(0, 2)).toEqual([{ projectId: 'edit-3', templateId: 'which-one-are-you', hook: 'WHICH FACE ARE YOU?' }, 'This model may not see the footage.']);
+    expect(waiting.pendingApproval).toMatchObject({ toolName: 'createReel', args: { projectId: 'edit-3', planId: 'plan-9' } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('asks a local model to write a broken tool call again, a limited number of times', async () => {
     const look = tool(async () => JSON.stringify({ success: true }), { name: 'getProjectTimeline', description: 'Look', schema: z.object({}) });
     const start = (failures: number) => {
@@ -209,6 +225,28 @@ describe('agent chat graph', () => {
     expect(always.invoke).toHaveBeenCalledTimes(5);
     expect(isToolCallSyntaxError(new Error('XML syntax error on line 4: element <function> closed by </parameter>'))).toBe(true);
     expect(isToolCallSyntaxError(new Error('fetch failed'))).toBe(false);
+  });
+
+  it.each([
+    ['an argument the tool does not accept', { name: 'openThings', args: { areas: 7 } }],
+    ['a tool that does not exist', { name: 'openThingz', args: {} }]
+  ])('lets the model correct %s, because nothing ran', async (_name, wrong) => {
+    const opened = vi.fn(async (_args: { areas: string }) => JSON.stringify({ success: true }));
+    // Not on any list of look-ups that may be retried.
+    const open = tool(opened, { name: 'openThings', description: 'Open', schema: z.object({ areas: z.string() }) });
+    const start = (replies: AIMessage[]) => {
+      const invoke = vi.fn(async () => replies.length > 1 ? replies.shift()! : replies[0]!);
+      const session = new AgentChatSessionManager(buildAgentChatGraph({ tools: [open], mutatingToolNames: new Set(), createModel: () => ({ invoke }) }));
+      return { invoke, send: () => session.sendMessage({ conversationId: 'wrong-args', text: 'Go', modelId: 'local_ollama/qwen3.8:27b' }) };
+    };
+    const call = (id: string, request: { name: string; args: Record<string, unknown> }) => new AIMessage({ content: '', tool_calls: [{ id, ...request }] });
+    const once = start([call('one', wrong), call('two', { name: 'openThings', args: { areas: 'reel' } }), new AIMessage('Done.')]);
+    expect((await once.send()).messages.at(-1)?.text).toBe('Done.');
+    expect(opened).toHaveBeenCalledOnce();
+    const always = start([call('same', wrong)]);
+    expect((await always.send()).status).not.toBe('awaiting-approval');
+    expect(always.invoke.mock.calls.length).toBeLessThan(8);
+    expect(opened).toHaveBeenCalledOnce();
   });
 
   it.each([

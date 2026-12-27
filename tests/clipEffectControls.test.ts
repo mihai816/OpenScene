@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  effectCssFilter,
   effectCssTransform,
   effectDbToVolume,
   effectPercentToOpacity,
@@ -36,5 +37,23 @@ describe('clip effect control conversions', () => {
       rotation: 45,
       scale: 1.5
     })).toBe('translate(12px, -8px) scale(1.5) rotate(45deg)');
+  });
+});
+
+describe('blur in the preview', () => {
+  const output = { width: 1080, height: 1920 }, blurred = (more: object = {}, paneWidth = 360): number => {
+    const effects = { ...DEFAULT_CLIP_EFFECTS, blur: 64, scale: 1920 / 1080, ...more }, geometry = { source: { width: 1920, height: 1080 }, output, paneWidth };
+    const local = Number(/^blur\((.+)px\)$/u.exec(effectCssFilter(effects, geometry)!)![1]), scale = 'panel' in more ? 1 : Number(/scale\(([\d.]+)\)/u.exec(effectCssTransform(effects, geometry))![1]);
+    // What reaches the screen, back in output pixels.
+    return local * scale * output.width / (paneWidth || output.width);
+  };
+  it('is as strong as in the export, at any size of the window and of the clip', () => {
+    expect(blurred()).toBeCloseTo(64, 1);
+    expect(blurred({}, 200)).toBeCloseTo(64, 1);
+    expect(blurred({ scale: 3 })).toBeCloseTo(64, 1);
+    expect(blurred({ panel: { row: 1, rows: 2, focusX: 0.5, focusY: 0.5, zoom: 1 } })).toBeCloseTo(64, 1);
+  });
+  it('still works before the window is measured', () => {
+    expect(effectCssFilter({ ...DEFAULT_CLIP_EFFECTS, blur: 12 })).toBe('blur(12px)');
   });
 });

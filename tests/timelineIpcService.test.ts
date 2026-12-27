@@ -60,6 +60,26 @@ describe('timeline IPC service', () => {
     });
   });
 
+  it('creates a project in app storage without asking for a folder', async () => {
+    await withTempDirectory(async (directory) => {
+      const projects = new ProjectStore(join(directory, 'projects'), new ProjectLocationRegistry(join(directory, 'project-locations.json')));
+      let asked = 0;
+      const service = new TimelineIpcService({
+        projects,
+        assets: new AssetLibraryStore(join(directory, 'projects'), projects),
+        selectProjectDirectory: async () => { asked += 1; return { canceled: true, filePaths: [] }; }
+      });
+
+      const created = await service.createProject({ name: 'Dropped clips', inAppStorage: true });
+      const wrong = await service.createProject({ name: 'Dropped clips', inAppStorage: 'yes' });
+
+      expect(created).toMatchObject({ ok: true, value: { cancelled: false, project: { name: 'Dropped clips' } } });
+      expect(asked).toBe(0);
+      expect(wrong).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      expect((await projects.list()).map(project => project.name)).toEqual(['Dropped clips']);
+    });
+  });
+
   it('given a cancelled directory dialog, when a project is created, then a cancelled result is returned without touching disk', async () => {
     await withTempDirectory(async (directory) => {
       const projects = new ProjectStore(

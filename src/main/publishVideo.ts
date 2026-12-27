@@ -8,11 +8,29 @@ import type { PublishReceipt, PublishVideo } from '../shared/publishing';
 export const INSTAGRAM_API = 'https://graph.facebook.com/v27.0';
 const tikTokApi = 'https://open.tiktokapis.com/v2';
 
+/**
+ * Why a platform refused, in its own words. The status alone does not tell a wrong
+ * account ID from a missing permission. A refusal can quote the token it was
+ * given, so anything long enough to be one is taken out.
+ */
+export async function refusalReason(response: Response): Promise<string> {
+  const body = await response.text().catch(() => '');
+  let error: { readonly code?: unknown; readonly message?: unknown } | null = null;
+  try { error = z.object({ error: z.object({ code: z.unknown(), message: z.unknown() }) }).parse(JSON.parse(body)).error; } catch { /* Not every refusal is JSON. */ }
+  const code = typeof error?.code === 'number' ? error.code : null, meta = URL.parse(response.url)?.hostname === new URL(INSTAGRAM_API).hostname;
+  const hint = !meta || code === null ? ''
+    : code === 190 ? ' The access token has expired or is not valid: create a new one.'
+      : code === 10 || (code >= 200 && code <= 299) ? ' The access token lacks a permission: create one that includes instagram_basic, instagram_content_publish and pages_read_engagement.'
+        : code === 100 ? ' Check the Instagram account ID: use the id inside instagram_business_account, not the ID of the Facebook Page or the app.' : '';
+  const message = typeof error?.message === 'string' ? error.message.replace(/[\w|.~+/=-]{30,}/gu, '…').replace(/\s+/gu, ' ').trim().slice(0, 300) : '';
+  return `${message && ` It said: “${message}”`}${hint}`;
+}
+
 export async function platformJson<T>(url: string, schema: z.ZodType<T>, options: RequestInit): Promise<T> {
   const response = await fetch(url, { ...options, redirect: 'error' });
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`The platform rejected the request (HTTP ${response.status}). Check account authorization and video requirements.`);
+    const reason = await refusalReason(response);
+    throw new Error(`The platform rejected the request (HTTP ${response.status}).${reason || ' Check account authorization and video requirements.'}`);
   }
   return schema.parse(await response.json());
 }
@@ -99,7 +117,8 @@ export async function sendVideo(input: PublishVideo, account: { accessToken: str
 
   if (input.caption.length > 2200) throw new Error('Instagram captions are limited to 2200 characters.');
   const accountPath = `${INSTAGRAM_API}/${encodeURIComponent(account.accountId)}`;
-  const container = json({ media_type: 'REELS', upload_type: 'resumable', caption: input.caption });
+  const container = json({ media_type: 'REELS', upload_type: 'resumable', caption: input.caption,
+    ...(input.song === undefined ? {} : { audio_configuration: { audio_id: input.song.id, audio_volume: input.song.songVolume, video_volume: input.song.videoVolume } }) });
   const { id, uri } = await platformJson(`${accountPath}/media`, idResponse.extend({ uri: z.string() }),
     { method: 'POST', signal, body: container.body, headers: { ...headers, ...container.headers } });
   const uploaded = await sendFile(uploadUrl(uri, ['rupload.facebook.com']), path, {

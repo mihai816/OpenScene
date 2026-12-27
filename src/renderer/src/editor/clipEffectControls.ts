@@ -57,7 +57,7 @@ export function effectCssTransform(effects: ClipEffects, geometry?: PreviewGeome
   const scale = contained === null ? effects.scale : effects.scale / contained;
   const pixel = geometry !== undefined && geometry.paneWidth > 0 ? geometry.paneWidth / geometry.output.width : 1;
   const middle = clipMaskPreview(effects, geometry)?.offset;
-  return `translate(${effects.positionX * pixel}px, ${effects.positionY * pixel}px) scale(${scale}) rotate(${effects.rotation}deg)${middle ? ` translate(${-middle.x}px, ${-middle.y}px)` : ''}`;
+  return `translate(${effects.positionX * pixel}px, ${effects.positionY * pixel}px) scale(${scale}) rotate(${effects.rotation}deg)${effects.mirrored ? ' scaleX(-1)' : ''}${middle ? ` translate(${-middle.x}px, ${-middle.y}px)` : ''}`;
 }
 
 /** A clip's shape in the pane, where the picture sits contained and centred before it is transformed. */
@@ -74,7 +74,7 @@ export function clipMaskPreview(effects: ClipEffects, geometry?: PreviewGeometry
 /** The row's place in the frame. Percentages of the export frame, so the pane can be any size; the half pixel closes the seam a fractional edge leaves. */
 export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number; readonly height: number }): CSSProperties {
   const row = clipPanelRect(panel, frame);
-  return { position: 'absolute', left: 0, width: '100%', top: `${row.y / frame.height * 100}%`, height: `calc(${row.height / frame.height * 100}% + 0.5px)`, overflow: 'hidden' };
+  return { position: 'absolute', left: `${row.x / frame.width * 100}%`, width: row.width === frame.width ? '100%' : `calc(${row.width / frame.width * 100}% + 0.5px)`, top: `${row.y / frame.height * 100}%`, height: `calc(${row.height / frame.height * 100}% + 0.5px)`, overflow: 'hidden' };
 }
 
 /**
@@ -83,11 +83,12 @@ export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number;
  * The box is the row enlarged by `zoom`; `cover` fills that box. Offsetting both
  * by the same focus gives (picture - row) * focus, which is FFmpeg's crop offset.
  */
-export function panelPictureStyle(panel: ClipPanel): CSSProperties {
+export function panelPictureStyle(panel: ClipPanel, mirrored = false): CSSProperties {
   const focusX = `${panel.focusX * 100}%`, focusY = `${panel.focusY * 100}%`;
   return {
     position: 'absolute', width: `${panel.zoom * 100}%`, height: `${panel.zoom * 100}%`, maxWidth: 'none', maxHeight: 'none',
-    left: `${(1 - panel.zoom) * panel.focusX * 100}%`, top: `${(1 - panel.zoom) * panel.focusY * 100}%`,
+    // The box is flipped about its own middle, so it sits on the other side to show the same part.
+    ...(mirrored ? { transform: 'scaleX(-1)' } : {}), left: `${(1 - panel.zoom) * (mirrored ? 1 - panel.focusX : panel.focusX) * 100}%`, top: `${(1 - panel.zoom) * panel.focusY * 100}%`,
     objectFit: 'cover', objectPosition: `${focusX} ${focusY}`
   };
 }
@@ -118,6 +119,13 @@ export function gradeCssFilter({ brightness, contrast, saturation }: Pick<ClipCo
   return `${line} saturate(${number(saturation / (contrast || 1))})`;
 }
 
+/** The export blurs in output pixels, after scaling. CSS blurs in pane pixels, and its transform then enlarges the blur too. */
+function blurPixel(effects: ClipEffects, geometry?: PreviewGeometry): number {
+  if (geometry === undefined || geometry.paneWidth <= 0) return 1;
+  const pixel = geometry.paneWidth / geometry.output.width;
+  return effects.panel ? pixel : pixel * (fitScale(geometry.source, geometry.output, 'contain') ?? 1) / effects.scale;
+}
+
 /**
  * A clip's look, as a CSS filter for the program monitor. Empty when the clip
  * is neutral, which keeps the monitor free of a filter that does nothing.
@@ -126,7 +134,7 @@ export function effectCssFilter(effects: ClipEffects, geometry?: PreviewGeometry
   const filters: string[] = [];
   const key = chromaKeySvg(effects);
   if (key !== null) filters.push(`url(#${key.id})`);
-  if (effects.blur) filters.push(`blur(${effects.blur}px)`);
+  if (effects.blur) filters.push(`blur(${Number((effects.blur * blurPixel(effects, geometry)).toFixed(3))}px)`);
   const detail = clipDetailPreview(effects, geometry);
   if (detail !== null) filters.push(`url(#${detail.id})`);
   if (isGraded(effects)) {

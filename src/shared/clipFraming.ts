@@ -1,5 +1,6 @@
 import type { OutputFrame } from './outputFrame';
 import { keyframedValue } from './clipKeyframes';
+import { mirroredPoint } from './clipMirror';
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { CLIP_EFFECT_RANGES, type ClipEffectProperty, type ClipEffects, type ClipKeyframe, type KeyframeInterpolation, type MediaAsset, type PersistedTimelineClip } from './timelineTypes';
 
@@ -83,7 +84,7 @@ export function followInFrame(clip: PersistedTimelineClip, asset: MediaAsset | u
   if (path.some((point, index) => point.atMs < clip.timelineStartMs || point.atMs > endMs || (index > 0 && point.atMs <= path[index - 1]!.atMs))) {
     return `Path times must rise and stay inside the clip, ${Math.round(clip.timelineStartMs)} to ${Math.round(endMs)} ms.`;
   }
-  const fits = path.map((point) => fitClipToFrame(asset, frame, mode, point, measured?.zoom));
+  const fits = path.map((point) => fitClipToFrame(asset, frame, mode, mirroredPoint(clip, point), measured?.zoom));
   const keyframes: ClipKeyframe[] = [];
   for (const [index, fit] of fits.entries()) {
     if (!fit.success) return fit.error;
@@ -105,7 +106,7 @@ export function picturePointAt(clip: PersistedTimelineClip, source: SourceSize |
   if (!width || !height || !(scale > 0)) return null;
   const along = (place: number, limit: number, offset: number, size: number): number => 0.5 + ((place - 0.5) * limit - offset) / (size * scale);
   const point = { x: along(at.x, frame.width, keyframedValue(clip, 'positionX', atMs), width), y: along(at.y, frame.height, keyframedValue(clip, 'positionY', atMs), height) };
-  return [point.x, point.y].every((value) => value >= 0 && value <= 1) ? point : null;
+  return [point.x, point.y].every((value) => value >= 0 && value <= 1) ? mirroredPoint(clip, point) : null;
 }
 
 type Framing = Record<(typeof FRAMING)[number], number>;
@@ -150,7 +151,7 @@ export function punchIn(clip: PersistedTimelineClip, asset: MediaAsset | undefin
   const scale = base.scale * zoom;
   if (scale > CLIP_EFFECT_RANGES.scale.max) return `That zoom enlarges the source too far (limit ${CLIP_EFFECT_RANGES.scale.max}×).`;
   // With no point given, the middle of what is on screen now stays in the middle.
-  const near = offsetFor({ width, height }, frame, scale, punch.point ?? { x: 0.5 - base.positionX / (width * base.scale), y: 0.5 - base.positionY / (height * base.scale) });
+  const near = offsetFor({ width, height }, frame, scale, punch.point ? mirroredPoint(clip, punch.point) : { x: 0.5 - base.positionX / (width * base.scale), y: 0.5 - base.positionY / (height * base.scale) });
   const close = { scale, ...near };
   return withKeyframes(clip, atMs, base, FRAMING.flatMap((property): ClipKeyframe[] => {
     const key = (timelineTimeMs: number, value: number, interpolation: KeyframeInterpolation): ClipKeyframe => ({ property, timelineTimeMs, value, interpolation });

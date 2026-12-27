@@ -17,6 +17,8 @@ export type StartExportJobInput = {
   readonly subtitleDelivery?: SubtitleDelivery;
   /** Absent preserves container metadata for backward compatibility. */
   readonly metadataPrivacyMode?: MetadataPrivacyMode;
+  /** Audio tracks left out of this file only, such as a song that will be added in the posting app. The project keeps them. */
+  readonly excludedAudioTrackIds?: readonly string[];
 };
 
 export type ExportJobActionInput = {

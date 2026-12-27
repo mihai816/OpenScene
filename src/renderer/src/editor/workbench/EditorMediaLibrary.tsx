@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n';
-import { useState, type DragEvent, type ReactElement } from 'react';
+import { useState, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
 import type { MediaLibraryFilters, MediaLibrarySort } from '../../../../shared/mediaLibraryView';
 import type { MediaKind } from '../../../../shared/timelineTypes';
@@ -14,6 +14,8 @@ export type MediaLibraryAsset = {
   readonly usageCount: number;
   readonly ready: boolean;
   readonly failureMessage?: string;
+  /** A still of the clip, behind its badges. */
+  readonly picture?: ReactNode;
 };
 
 export type EditorMediaLibraryProps = {
@@ -229,6 +231,7 @@ export function EditorMediaLibrary({
                   {viewMode === 'grid' ? (
                     <>
                       <span className={`asset-tile__preview${asset.kind === 'audio' ? ' asset-tile__preview--audio' : ''}`}>
+                        {asset.picture}
                         <span className="asset-tile__kind badge">{KIND_LABELS[asset.kind]}</span>
                         <span className="asset-tile__glyph" aria-hidden="true">
                           {asset.kind === 'video' ? '▶' : asset.kind === 'audio' ? '♪' : '▣'}

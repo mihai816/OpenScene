@@ -1,4 +1,3 @@
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui';
 import { useI18n } from '../../i18n';
 import { useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 
@@ -9,7 +8,6 @@ import {
 } from '../dockTabs';
 
 export type EditorToolRailProps<TTabId extends EditorResourceTabId = EditorResourceTabId> = {
-  readonly iconOnly?: boolean;
   readonly activeTabId: TTabId;
   readonly onActiveTabChange: (tabId: TTabId) => void;
   readonly includeProject?: boolean;
@@ -92,8 +90,7 @@ export function EditorToolRail<TTabId extends EditorResourceTabId = EditorResour
   activeTabId,
   onActiveTabChange,
   includeProject = true,
-  includeProperties = false,
-  iconOnly = false
+  includeProperties = false
 }: EditorToolRailProps<TTabId>): ReactElement {
   const { t } = useI18n();
   const visibleTabs = TOOL_TABS.filter((tab) => {
@@ -118,8 +115,7 @@ export function EditorToolRail<TTabId extends EditorResourceTabId = EditorResour
   };
 
   return (
-    <>
-    <div className={`editor-tool-rail${iconOnly ? " editor-tool-rail--icons" : ""}`} role="tablist" aria-label={t("Editor tools")}>
+    <div className="editor-tool-rail" role="tablist" aria-label={t("Editor tools")}>
       {visibleTabs.map((tab) => {
         const isActive = tab.id === activeTabId;
         return (
@@ -139,25 +135,10 @@ export function EditorToolRail<TTabId extends EditorResourceTabId = EditorResour
             onKeyDown={(event) => onKeyDown(event, tab.id)}
           >
             {tab.icon}
-            <span className={iconOnly ? "visually-hidden" : undefined}>{t(tab.label)}</span>
+            <span>{t(tab.label)}</span>
           </button>
         );
       })}
     </div>
-    {iconOnly && <div className="editor-tool-overflow">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" className="editor-tool-overflow__trigger" aria-label={t('More editor tools')} title={t('More editor tools')}>
-            {railIcon(<path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />)}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {visibleTabs.map(tab => <DropdownMenuItem key={tab.id} onSelect={() => onActiveTabChange(tab.id as TTabId)}>
-            {tab.icon}<span>{t(tab.label)}</span>{tab.id === activeTabId && <span aria-hidden="true">&#10003;</span>}
-          </DropdownMenuItem>)}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>}
-    </>
   );
 }

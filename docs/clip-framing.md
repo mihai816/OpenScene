@@ -78,3 +78,9 @@ Under **Video → Shape**, a clip can be cut to a circle or a rounded square, fo
 - The frame is saved in the project timeline as an optional `output` key. OpenScene 0.12.0 and earlier cannot open a project that contains it, or a clip scaled above 2×.
 
 The Program Monitor uses the same geometry as the export: it converts source-relative scale and output-pixel positions to the preview pane.
+
+## Mirrored footage
+
+Footage filmed through a gym mirror or with some front cameras shows its lettering backwards. Select the clip, open **Video** and press **Swap left and right**. Press **Show as filmed** to undo it. The agent uses `clip.mirror`, and [reel templates](reel-templates.md) do it by themselves when the model reads backwards words on clothes or weights.
+
+A picture that fills the frame is flipped about the middle of the frame, so whoever stands in the middle stays there, and camera moves turn around with it. A sticker, a face in a corner or a panel row is flipped where it is. Points such as `pointX` always mean the source file, also after flipping. The rule is in `src/shared/clipMirror.ts`.

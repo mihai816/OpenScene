@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { AssetImportLimits } from '../src/main/assetImportPolicy';
+import { importAssetBatch } from '../src/main/assetImportTransaction';
 import { ProjectStore } from '../src/main/projectStore';
 import { ProjectStoreError } from '../src/main/projectStoreSupport';
 
@@ -61,9 +62,21 @@ describe('asset import transaction', () => {
       ]);
 
       // Then
-      await expect(imported).rejects.toThrow('Selected media exceeds the 3 byte request limit.');
+      await expect(imported).rejects.toThrow('These files are 4 bytes together. Add up to 3 bytes at once.');
       expect((await projects.open(project.id))?.assets).toEqual([]);
       await expect(stat(join(root, project.id, 'assets'))).rejects.toThrow();
+    });
+  });
+
+  it('given a nearly full disk, when files are imported, then nothing is copied', async () => {
+    await withTempDirectory(async (directory) => {
+      const root = join(directory, 'projects'), sourcePath = join(directory, 'first.mp4');
+      await writeFile(sourcePath, Buffer.from([1, 2]));
+      const projects = new ProjectStore(root), project = await projects.create({ name: 'Full disk' });
+      const imports = [{ projectId: project.id, sourcePath, displayName: 'First', kind: 'video' as const, mimeType: 'video/mp4' }];
+      await expect(importAssetBatch({ rootDirectory: root, projects, imports, limits: SMALL_LIMITS, now: new Date(), freeBytes: async () => 1_024 ** 3 })).rejects.toThrow('Not enough free space on the disk.');
+      await expect(stat(join(root, project.id, 'assets'))).rejects.toThrow();
+      await expect(importAssetBatch({ rootDirectory: root, projects, imports, limits: SMALL_LIMITS, now: new Date(), freeBytes: async () => null })).resolves.toHaveLength(1);
     });
   });
 
@@ -83,7 +96,7 @@ describe('asset import transaction', () => {
       // When / Then
       await expect(
         assets.import({ projectId: project.id, sourcePath: secondPath, displayName: 'Second', kind: 'video', mimeType: 'video/mp4' })
-      ).rejects.toThrow('The project asset library would exceed the 3 byte limit.');
+      ).rejects.toThrow('This project would become 4 bytes. A project can hold up to 3 bytes.');
       expect((await projects.open(project.id))?.assets).toHaveLength(1);
       expect(await readdir(join(root, project.id, 'assets'))).toHaveLength(1);
     });

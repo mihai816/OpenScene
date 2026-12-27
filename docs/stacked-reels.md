@@ -25,7 +25,7 @@ Planning needs Focus on **Auto** or **Everything**; **Framing** is enough to mov
 
 1. Drag each video from the media library or your file manager onto the timeline. A video dropped where another one plays gets its own track.
 2. Press **Stack** in the timeline toolbar. Videos that play at the same time become equal rows, with the top track as the top row. **Unstack** gives them the whole frame back.
-3. To choose what shows in a row, select its clip, open **Video** in its properties and use **Panel**.
+3. To choose what shows in a row, select its clip, open **Video** in its properties and use **Panel**. For four videos two by two, choose **2 rows** and give each clip the left or right half under **Width**.
 4. Mute the tracks you do not want to hear. Muting a video track keeps its picture.
 
 ## How moments are found

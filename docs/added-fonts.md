@@ -1,6 +1,6 @@
 # Added fonts
 
-Titles and captions can use a TTF or OTF file the user adds, next to the four built-in choices.
+Titles and captions can use a TTF or OTF file the user adds, next to the five built-in choices.
 
 - **Adding one:** Edit → Properties → Text → Typography → Add a font file. The file is copied to `title-fonts` in the app's data folder, so the original can be moved or deleted.
 - **What a project saves:** only an id such as `custom-anton-1a2b3c4d`, made from the font's name and content. On another computer the preview and the export say which font is missing. Adding the same file there gives the same id and completes the project. The font itself is not copied into the project.

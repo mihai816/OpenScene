@@ -15,12 +15,16 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Agent focus and skills](agent-focus-and-skills.md): how the app picks the agent's tools, limiting it to one aspect, working step by step, the fixed agent test, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
+- [Reel templates](reel-templates.md): finished upright reels from imported clips, with or without a model.
+- [Remove flicker](remove-flicker.md): even out lamps that flicker or change colour.
 - [Muscle looks](muscle-looks.md): filters and sliders that bring out muscle definition.
 - [Added fonts](added-fonts.md): using a font file in titles and captions.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Publishing from the agent](agent-publishing.md): uploads with approval, and reading a video's numbers.
 - [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
+- [Trending songs and sound left out of an export](instagram-songs.md): Instagram's song list, daily tracking, and exporting without a track.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
+- [Creative engine improvements](planning/2026-12-27-creative-engine-improvements.md): what a night of reviewed reels showed, what changed and what to build next.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
 - [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.
 - [Caption delivery](planning/2026-09-07-subtitle-delivery.md): burn-in and sidecar rules.

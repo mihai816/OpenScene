@@ -98,6 +98,7 @@ export class TimelineIpcService {
       return fail('INVALID_INPUT', 'The project creation payload was not valid.');
     }
     try {
+      if (input.inAppStorage) return ok({ cancelled: false, project: await this.dependencies.projects.create(input) });
       const dialogResult = await this.selectProjectDirectory();
       const parentDirectory = dialogResult.filePaths[0];
       if (dialogResult.canceled || parentDirectory === undefined) {

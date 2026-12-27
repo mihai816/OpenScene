@@ -57,12 +57,20 @@ import { readTitleFontData } from './titleFontData';
 import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
 import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
+import { readFlicker, readMotionFrames, readSharpness } from './motionProfile';
+import { readSoundEnergy } from './audioAnalysis';
+import { TemplateReelError, TemplateReelService } from './templateReelService';
+import { parseReelReviewInput } from '../shared/reelReview';
+import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
 import { AudioDetachService } from './audioDetachService';
 import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
 import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
+import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
+import { instagramSongTempo } from './instagramSongTempo';
+import { createInstagramSoundService } from './instagramSounds';
 import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
 import { fail, ok } from './ipcResponses';
 import { resolvePreloadScriptPath } from './preloadPath';
@@ -110,7 +118,9 @@ import { findCueClips, VisualCueError } from './visualCueFinder';
 import { extractVideoSection } from './videoSection';
 import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
-import { extractVideoFrames } from './videoFrameAnalysis';
+import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
+import { renderEditedFrames } from './editedFrameRenderer';
+import { ReelReviewError, ReelReviewService } from './reelReviewService';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
 import { discoverOllama, discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
@@ -236,6 +246,7 @@ const publishingService = createPublishingService(credentialStore, exportIpcServ
     ? await dialog.showSaveDialog(reaAnalysisWindow, options) : await dialog.showSaveDialog(options);
   return result.canceled ? undefined : result.filePath;
 });
+const instagramSounds = createInstagramSoundService({ account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json'), openPage: url => shell.openExternal(url) });
 
 function notifyProjectTimelineChanged(projectId: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -294,6 +305,34 @@ const reelService = new ReelService({
     }
   })
 });
+
+const templateReels = new TemplateReelService({
+  songTempo: async (id, signal) => {
+    const ffmpeg = await discoverFfmpeg();
+    return ffmpeg.kind === 'unavailable' ? null : instagramSongTempo(instagramSounds.preview, id, ffmpeg.executablePath, signal);
+  },
+  directory: join(app.getPath('userData'), 'reel-plans'), cacheDirectory: join(app.getPath('userData'), 'footage-index'), projects: projectStore, onChildSaved: notifyProjectTimelineChanged,
+  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), readFrames: readMotionFrames, readFlicker, readSound: async (ffmpegPath, filePath, durationMs, signal) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(durationMs, 180_000), signal }))?.full ?? null, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
+  ffmpegPath: async () => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new TemplateReelError('Set up FFmpeg in Settings first.');
+    return ffmpeg.executablePath;
+  }
+});
+
+const reelReviews = new ReelReviewService({
+  open: projectId => projectStore.open(projectId), directory: projectId => projectStore.resolveDirectory(projectId), renderFrames: renderEditedFrames, tile: tileFrames,
+  ffmpegPath: async () => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new ReelReviewError('Set up FFmpeg in Settings first.');
+    return ffmpeg.executablePath;
+  }
+});
+
+/** The chosen model when it may look at footage: one on this computer, or Claude once the user has allowed that. */
+function templateFootageModel(selection: { modelId: string; ollamaBaseUrl?: string | undefined; openAiAuthMode?: unknown }): FootageModel | string {
+  return isClaudeCodeModel(selection.modelId) ? claudeFootageModel(selection.modelId, () => footageSharing.claudeAllowed, invokeLocalChat) : localFootageModel(selection);
+}
 
 /** A model on this computer that can see footage. A string says what to change. */
 function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId: string; ollamaBaseUrl?: string | undefined; openAiAuthMode?: unknown }): FootageModel | string {
@@ -565,6 +604,11 @@ async function installIpcHandlers(): Promise<void> {
     ipcMain.handle(PUBLISH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
       ? publishingService[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
   }
+  for (const action of ['list', 'preview', 'open'] as const) {
+    ipcMain.handle(INSTAGRAM_SOUND_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
+      ? instagramSounds[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
+  }
+  instagramSounds.startDailyChecks();
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
@@ -629,6 +673,25 @@ async function installIpcHandlers(): Promise<void> {
     }
   });
   ipcMain.handle(COMFY_SHOT_CHANNELS.cancel, (_event, payload: unknown) => comfyShots.cancel(payload));
+  ipcMain.handle(IPC_CHANNELS.reelTemplateStart, (_event, payload: unknown) => {
+    const input = parseReelTemplateStart(payload);
+    if (!input) return fail('INVALID_INPUT', 'Check the template, clips and words.');
+    const model = input.modelId ? templateFootageModel({ modelId: input.modelId, ollamaBaseUrl: input.ollamaBaseUrl }) : null;
+    return ok(templateReels.start(input, model));
+  });
+  ipcMain.handle(IPC_CHANNELS.reelTemplateGet, (_event, jobId: unknown) => {
+    const job = typeof jobId === 'string' ? templateReels.get(jobId) : null;
+    return job ? ok(job) : fail('JOB_NOT_FOUND', 'That reel is no longer being made.');
+  });
+  ipcMain.handle(IPC_CHANNELS.reelTemplateCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && templateReels.cancel(jobId) }));
+  ipcMain.handle(IPC_CHANNELS.reelReview, async (_event, payload: unknown) => {
+    const input = parseReelReviewInput(payload);
+    if (!input) return fail('INVALID_INPUT', 'Choose an edit and a model first.');
+    const model = templateFootageModel({ modelId: input.modelId, ollamaBaseUrl: input.ollamaBaseUrl });
+    if (typeof model === 'string') return fail('INVALID_INPUT', model);
+    try { return ok(await reelReviews.review(input.projectId, model)); }
+    catch (error) { return fail('UNKNOWN_ERROR', error instanceof ReelReviewError ? error.message : 'The review did not finish. Check that the model is running, then try again.'); }
+  });
   ipcMain.handle(IPC_CHANNELS.shortsStart, (_event, payload: unknown) => shortsService.start(payload));
   ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
   ipcMain.handle(IPC_CHANNELS.shortsGet, (_event, payload: unknown) => shortsService.get(payload));
@@ -745,6 +808,7 @@ async function installIpcHandlers(): Promise<void> {
     (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
   mcpServerInstance.setTranscriptionService(transcriptionService);
   mcpServerInstance.publishing = publishingService;
+  mcpServerInstance.instagramSounds = instagramSounds;
   mcpServerInstance.subjectTracking = () => subjectTracking.mode;
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
@@ -780,7 +844,7 @@ async function installIpcHandlers(): Promise<void> {
   const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
     createAgentChatModel([], credentialStore, chatGptOAuthService));
   const hyperframes = createHyperframesTool(comfyShots, projectStore);
-  const reelTools = createReelTools(reelService, localFootageModel);
+  const reelTools = createReelTools(reelService, localFootageModel, templateReels, templateFootageModel);
   const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
   const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio, ...reelTools];
   const agentChatGraphBundle = buildAgentChatGraph({
@@ -793,7 +857,7 @@ async function installIpcHandlers(): Promise<void> {
     subjectTracking: () => subjectTracking.mode,
     canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
     resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
-    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? reelService.describe(args.projectId, args.planId)
+    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? await templateReels.describe(args.projectId, args.planId) ?? reelService.describe(args.projectId, args.planId)
       : toolName === 'createProjectEdit' ? mcpServerInstance.describeKeptRanges(args) : null,
     nextStep: reelNextStep,
     projectEditCheck: mcpServerInstance,
@@ -873,6 +937,7 @@ let shutdownComplete = false;
 app.on('before-quit', event => {
   productionAssets.shutdown();
   publishingService.shutdown();
+  instagramSounds.shutdown();
   if (shutdownComplete) return;
   event.preventDefault();
   if (shutdownStarted) return;
@@ -882,6 +947,7 @@ app.on('before-quit', event => {
     speechGeneration.shutdown(),
     finishedSound.dispose(),
     comfyShots.shutdown(),
+    Promise.resolve(templateReels.shutdown()),
     shortsService.shutdown(),
     exportIpcService.shutdown(),
     transcriptionService.shutdown(),

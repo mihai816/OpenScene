@@ -131,13 +131,13 @@ describe('compact inspector in right resource sidebar', () => {
 
       await act(async () => harness.emitWidth(1280));
       expect(host.querySelector('.desktop-shell')?.getAttribute('data-compact-inspector')).toBe('false');
-      expect(host.querySelectorAll('.desktop-shell__chrome-trailing [role="tab"]')).toHaveLength(4);
+      expect(host.querySelectorAll('#desktop-resource-sidebar .editor-tool-rail [role="tab"]')).toHaveLength(4);
       expect(host.querySelector('#editor-tool-tab-properties')).toBeNull();
       expect(latestHost.current?.inspectorInRightSidebar).toBe(false);
 
       await act(async () => harness.emitWidth(880));
       expect(host.querySelector('.desktop-shell')?.getAttribute('data-compact-inspector')).toBe('true');
-      expect(host.querySelectorAll('.desktop-shell__chrome-trailing [role="tab"]')).toHaveLength(5);
+      expect(host.querySelectorAll('#desktop-resource-sidebar .editor-tool-rail [role="tab"]')).toHaveLength(5);
       const propertiesTab = host.querySelector<HTMLButtonElement>('#editor-tool-tab-properties');
       expect(propertiesTab).not.toBeNull();
       expect(latestHost.current?.inspectorInRightSidebar).toBe(true);

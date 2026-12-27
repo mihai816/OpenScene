@@ -1,4 +1,4 @@
-export const TITLE_FONT_FAMILIES = ['sans', 'serif', 'mono', 'korean'] as const;
+export const TITLE_FONT_FAMILIES = ['sans', 'heavy', 'serif', 'mono', 'korean'] as const;
 export type BuiltInTitleFont = (typeof TITLE_FONT_FAMILIES)[number];
 /** A font file the user added. Its id is made from the name and content, never a path. */
 export type CustomTitleFontFamily = `custom-${string}`;
@@ -6,7 +6,7 @@ export type CustomTitleFont = { readonly family: CustomTitleFontFamily; readonly
 export type TitleFontFamily = BuiltInTitleFont | CustomTitleFontFamily;
 export type TitleFontWeight = 'regular' | 'bold';
 export type TitleFontKey = `${TitleFontFamily}:${TitleFontWeight}`;
-export const TITLE_FONT_LABELS: Readonly<Record<BuiltInTitleFont, string>> = { sans: 'Sans serif', serif: 'Serif', mono: 'Monospace', korean: 'Korean sans' };
+export const TITLE_FONT_LABELS: Readonly<Record<BuiltInTitleFont, string>> = { sans: 'Sans serif', heavy: 'Heavy condensed', serif: 'Serif', mono: 'Monospace', korean: 'Korean sans' };
 export type TitleShadow = { readonly color: string; readonly opacity: number; readonly offsetX: number; readonly offsetY: number };
 export const DEFAULT_TITLE_SHADOW: TitleShadow = Object.freeze({ color: '#000000', opacity: 0, offsetX: 4, offsetY: 4 });
 export type TitleFontRequest = { readonly family: TitleFontFamily; readonly weight: TitleFontWeight };

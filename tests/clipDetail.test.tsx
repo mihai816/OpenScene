@@ -63,7 +63,10 @@ describe('definition and sharpness on a clip', () => {
     expect(blurOf(graph(timeline({ definition: 1, scale: 0.25 }), undefined, undefined, large))).toBeCloseTo(whole);
     // An animated scale is applied last, so the picture is still at its own size here.
     const zoom = timeline({ definition: 1, scale: 0.25 }, { keyframes: [{ property: 'scale', timelineTimeMs: 0, value: 0.25, interpolation: 'linear' }, { property: 'scale', timelineTimeMs: 400, value: 0.5, interpolation: 'linear' }] });
-    expect(blurOf(graph(zoom, undefined, undefined, large))).toBeCloseTo(whole * 4);
+    // A blur this wide is done on a quarter-size copy, where the same share is a quarter of the size.
+    const zoomed = graph(zoom, undefined, undefined, large);
+    expect(blurOf(zoomed) * 4).toBeCloseTo(whole * 4);
+    expect(zoomed).toContain('scale=1280:960:flags=bicubic');
     // A row of a stacked layout is filled, not fitted.
     expect(blurOf(graph(timeline({ definition: 1, panel: { row: 1, rows: 2, focusX: 0.5, focusY: 0.5, zoom: 2 } }), undefined, undefined, large))).toBeCloseTo(whole * 2);
   });

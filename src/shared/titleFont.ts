@@ -32,6 +32,12 @@ export function fontCandidates(platform: string, weight: 'regular' | 'bold' = 'r
     if (platform === 'darwin') return ['/System/Library/Fonts/AppleSDGothicNeo.ttc'];
     return [`/usr/share/fonts/opentype/noto/NotoSansCJK-${weight === 'bold' ? 'Bold' : 'Regular'}.ttc`];
   }
+  if (family === 'heavy') {
+    // One weight. Where the face is missing, the nearest narrow or bold one keeps the video exportable.
+    if (platform === 'win32') return ['C:\\Windows\\Fonts\\impact.ttf', ...fontCandidates(platform, 'bold')];
+    if (platform === 'darwin') return ['/System/Library/Fonts/Supplemental/Impact.ttf', '/Library/Fonts/Impact.ttf', ...fontCandidates(platform, 'bold')];
+    return ['/usr/share/fonts/truetype/msttcorefonts/Impact.ttf', '/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf', ...fontCandidates(platform, 'bold')];
+  }
   if (family !== 'sans') {
     if (platform === 'win32') return family === 'serif'
       ? [weight === 'bold' ? 'C:\\Windows\\Fonts\\timesbd.ttf' : 'C:\\Windows\\Fonts\\times.ttf']

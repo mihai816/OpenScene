@@ -10,6 +10,7 @@ import { detachVideoAudioOnTimeline } from '../../../shared/detachVideoAudio';
 import type { NarrationPlan } from '../../../shared/narrationPlan';
 import { addSubtitleFileToTimeline, applySubtitleCues } from '../../../shared/subtitleWorkflow';
 import { STILL_REASONS } from '../../../shared/subjectTrackingMode';
+import { mirrorClip, mirroredPoint } from '../../../shared/clipMirror';
 import { fitClipToFrame, followInFrame, picturePointAt, withoutFramingKeyframes, type PicturePoint } from '../../../shared/clipFraming';
 import type { OutputFrame } from '../../../shared/outputFrame';
 import { clipDurationMs, clipSpeed, clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
@@ -272,8 +273,8 @@ export function useTimelineEditor() {
     };
   }, [openProject]);
 
-  const createProjectForImport = useCallback(async (name = newProjectName): Promise<LocalProjectSnapshot | null> => {
-    const response = await invokeWhileBusy(() => window.videoTool.createProject({ name }), 'The project could not be created.');
+  const createProjectForImport = useCallback(async (name = newProjectName, inAppStorage = false): Promise<LocalProjectSnapshot | null> => {
+    const response = await invokeWhileBusy(() => window.videoTool.createProject({ name, ...(inAppStorage ? { inAppStorage: true as const } : {}) }), 'The project could not be created.');
     if (response === null) return null;
     if (response.ok) {
       if (response.value.cancelled) {
@@ -284,12 +285,14 @@ export function useTimelineEditor() {
       setSelectedAssetId('');
       setSelectedClipId('');
       await refreshProjects();
-      setStatusMessage({ tone: 'success', text: `Created ${project.name} in its own folder.` });
+      setStatusMessage({ tone: 'success', text: inAppStorage ? `Created ${project.name}. It is saved in the app.` : `Created ${project.name} in its own folder.` });
       return project;
     }
     setStatusMessage({ tone: 'danger', text: errorMessage(response.error) });
     return null;
   }, [invokeWhileBusy, newProjectName, refreshProjects, setLoadedProject]);
+
+  const createStoredProject = useCallback(() => createProjectForImport(undefined, true), [createProjectForImport]);
 
   const createProject = useCallback(async (name?: string): Promise<boolean> => (await createProjectForImport(name)) !== null, [createProjectForImport]);
 
@@ -344,7 +347,7 @@ export function useTimelineEditor() {
     pendingFirstVideoRef.current = assetId;
   }, []);
   const { importAssets, importRecordingResult, mergeAssetsIntoProject } = useProjectAssetImports({
-    project, createProjectForImport, onVideoImported: queueFirstImportedVideo, setIsBusy,
+    project, createProjectForImport: createStoredProject, onVideoImported: queueFirstImportedVideo, setIsBusy,
     setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage
   });
 
@@ -512,7 +515,7 @@ export function useTimelineEditor() {
       const applied = latestReplaceTimeline.current((timeline) => {
         const track = timeline.tracks.find((entry) => entry.clips.some((candidate) => candidate.id === clip.id)), current = track?.clips.find((entry) => entry.id === clip.id);
         const sameFootage = current !== undefined && (['timelineStartMs', 'sourceStartMs', 'sourceEndMs'] as const).every((key) => current[key] === clip[key]) && clipSpeed(current) === clipSpeed(clip);
-        const fit = still === null ? null : fitClipToFrame(asset, frame, 'cover', still.point, zoom);
+        const fit = still === null ? null : fitClipToFrame(asset, frame, 'cover', mirroredPoint(clip, still.point), zoom);
         const next = !sameFootage ? null : fit === null ? followInFrame(current, asset, frame, 'cover', path, { zoom })
           : fit.success ? { ...withoutFramingKeyframes(current), effects: { ...current.effects, ...fit.effects } } : null;
         if (next === null || typeof next === 'string') return null;
@@ -813,6 +816,15 @@ export function useTimelineEditor() {
       'Duplicated the selected clip after itself.'
     );
     if (timeline === null) return;
+  }, [replaceTimeline, selectedClip]);
+
+  const mirrorSelectedClip = useCallback((mirrored: boolean, frame: OutputFrame) => {
+    if (selectedClip === null) return;
+    const { clip: { id }, asset } = selectedClip;
+    replaceTimeline(
+      (current) => ({ ...current, tracks: current.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.id === id ? mirrorClip(clip, asset?.metadata, frame, mirrored) : clip) })) as TimelineDocument['tracks'] }),
+      mirrored ? 'Swapped left and right in the selected clip.' : 'The selected clip shows left and right as filmed.'
+    );
   }, [replaceTimeline, selectedClip]);
 
   const updateSelectedClipEffects = useCallback((effects: Partial<ClipEffects>) => {
@@ -1163,7 +1175,7 @@ export function useTimelineEditor() {
       'Connected clips. The video track now plays continuously in the new order.'
     ),
     dropFilesOnTimeline, setTimelineTrackSound, toggleStackedVideos, videosStacked,
-    addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
+    mirrorSelectedClip, addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,

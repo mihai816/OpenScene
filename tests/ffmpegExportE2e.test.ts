@@ -67,4 +67,23 @@ describe('FFmpeg export end to end', () => {
     expect(inspected.stderr).toContain('Video: h264');
     expect(inspected.stderr).toContain('Audio: aac');
   }, 20_000);
+
+  it('shows no black frame where two pieces of slowed footage meet', async () => {
+    const discovery = await discoverFfmpeg();
+    if (discovery.kind === 'unavailable') throw new Error(discovery.reason);
+    const root = await mkdtemp(join(tmpdir(), 'ffmpeg-slow-cuts-')), sourcePath = join(root, 'source.mp4'), outputPath = join(root, 'output.mp4');
+    await execFileAsync(discovery.executablePath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=64x64:r=60:d=4', '-c:v', 'mpeg4', '-an', sourcePath]);
+    // Slower than half speed, 60 fps footage has no new frame for some output frames, and the cuts do not fall on one.
+    const cuts = [0, 607, 1_231, 1_846, 2_469, 3_077], clips = cuts.slice(1).map((endMs, index) => {
+      const startMs = cuts[index]!, sourceEndMs = Math.round((endMs - startMs) * 0.41);
+      return { id: `piece-${index}`, assetId: 'source', timelineStartMs: startMs, sourceStartMs: 0, sourceEndMs, sourceDurationMs: 4_000, effects: { ...DEFAULT_CLIP_EFFECTS, speed: sourceEndMs / (endMs - startMs) }, keyframes: [] };
+    });
+    const compiled = compileFfmpegTimeline({ timeline: { schemaVersion: TIMELINE_SCHEMA_VERSION, tracks: [{ id: 'video', name: 'Video', kind: 'video', clips }], transitions: [] },
+      assetPaths: new Map([['source', sourcePath]]), outputPath, width: 64, height: 64, frameRate: 30 });
+    await startFfmpegExportProcess({ executablePath: discovery.executablePath, args: compiled.args, durationMs: compiled.durationMs, onProgress: () => undefined }).completion;
+    const levels = await execFileAsync(discovery.executablePath, ['-hide_banner', '-loglevel', 'error', '-i', outputPath, '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
+    const frames = [...levels.stdout];
+    expect(frames.length).toBeGreaterThanOrEqual(92);
+    expect(frames.flatMap((level, index) => level < 200 ? [index] : [])).toEqual([]);
+  }, 20_000);
 });

@@ -1,6 +1,10 @@
 export const IPC_CHANNELS = {
   getProviderUsage: 'llm:provider-usage',
   ollamaDiscover: 'llm:ollama-discover',
+  reelTemplateStart: 'reel-template:start',
+  reelTemplateGet: 'reel-template:get',
+  reelTemplateCancel: 'reel-template:cancel',
+  reelReview: 'reel:review',
   shortsStart: 'shorts:start',
   shortsGet: 'shorts:get',
   shortsList: 'shorts:list',

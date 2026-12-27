@@ -1,9 +1,10 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 
 import { EditorMediaLibrary, type MediaLibraryAsset } from './workbench/EditorMediaLibrary';
 import { formatBytes, formatDuration } from '../format';
 import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFiltersActive, mediaLibraryView, MEDIA_LIBRARY_SORTS, timelineUsesMediaAsset, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
 import type { MediaAsset } from '../../../shared/timelineTypes';
+import { ClipPicture } from './clipPicture';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
 import type { TimelineEditorController } from './useTimelineEditor';
@@ -40,10 +41,12 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     durationLabel: durationLabel(asset, editor.metadataProbeFailuresByAssetId[asset.id]),
     usageCount: usage.get(asset.id) ?? 0,
     ready: mediaAssetReady(asset),
+    ...(project !== null && asset.kind === 'video' ? { picture: <ClipPicture projectId={project.id} assetId={asset.id} durationMs={asset.metadata?.durationMs ?? null} /> } : {}),
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
-  return <EditorMediaLibrary
+  return <>
+  <EditorMediaLibrary
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}
@@ -75,5 +78,6 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
       event.dataTransfer.setData(TIMELINE_MEDIA_DRAG_TYPE, JSON.stringify({ kind: 'asset', assetId }));
       event.dataTransfer.effectAllowed = 'copy';
     }}
-  />;
+  />
+  </>;
 }

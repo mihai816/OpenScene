@@ -13,6 +13,7 @@ type LlmContextValue = {
   readonly setThinkingLimitSeconds: (seconds: number) => void;
   readonly connectOllama: () => Promise<void>; readonly disconnectOllama: () => void;
 };
+const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 const LlmContext = createContext<LlmContextValue | null>(null);
 function getStoredProviderConfig(): LlmProviderApiConfig {
   try {
@@ -48,14 +49,15 @@ export function LlmProvider({ children }: { readonly children: ReactNode }): Rea
   }, []);
   const connectOllama = useCallback(async (): Promise<void> => {
     const request = ++generation.current;
-    const baseUrl = configRef.current.ollamaBaseUrl ?? '';
+    // Ollama's own address, unless another one was typed.
+    const baseUrl = configRef.current.ollamaBaseUrl?.trim() || DEFAULT_OLLAMA_URL;
     setOllama({ status: 'connecting', models: [] });
     try {
       const response = await window.videoTool.discoverOllama({ baseUrl });
       if (generation.current !== request) return;
       if (!response.ok) { setOllama({ status: 'error', models: [], error: response.error.message }); return; }
       setOllama({ status: 'connected', models: response.value.models });
-      const config = { ...configRef.current, ollamaEnabled: true };
+      const config = { ...configRef.current, ollamaBaseUrl: baseUrl, ollamaEnabled: true };
       configRef.current = config; setProviderConfigState(config); persistConfig(config);
     } catch { if (generation.current === request) setOllama({ status: 'error', models: [], error: 'Ollama 연결을 확인하지 못했습니다. 서버 주소를 확인하세요.' }); }
   }, []);

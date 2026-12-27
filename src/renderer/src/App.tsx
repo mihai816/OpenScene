@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
+import { OPEN_SETTINGS_EVENT } from './openSettings';
 import { ProjectSidebar } from './ProjectSidebar';
 import { ProductionStudio, type ProductionMode } from './ProductionStudio';
 import { SidebarIcon } from './SidebarIcon';
@@ -20,6 +21,7 @@ import type { AppPageId } from './appPages';
 import { APP_PAGE_BY_ID, getDefaultAppPageId, isProjectRequiredPageId, isWorkspacePageId } from './appPages';
 import type { AppWorkspaceId } from './appWorkspaces';
 import { APP_WORKSPACES, getDefaultAppWorkspaceId } from './appWorkspaces';
+import { AssetMetadataProbeHost } from './editor/AssetMetadataProbeHost';
 import { TimelineEditor, type EditorViewMode } from './editor/TimelineEditor';
 import { useTimelineEditor } from './editor/useTimelineEditor';
 import { readFirstRunOnboardingCompletion, resetFirstRunOnboardingCompletion, writeFirstRunOnboardingCompletion } from './firstRunOnboardingPreference';
@@ -162,6 +164,11 @@ export function App(): ReactElement {
     requestPageFocus(pageId);
     setActivePageId(pageId);
   }, [activePageId, focusPagePanel, requestPageFocus]);
+  useEffect(() => {
+    const open = (event: Event): void => { setSettingsSectionId((event as CustomEvent<SettingsSectionId>).detail); navigateToPage('settings'); };
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+  }, [navigateToPage]);
 
   const navigateBack = useCallback((): void => {
     const { target, rest } = popPageHistory(pageHistory);
@@ -363,11 +370,12 @@ export function App(): ReactElement {
     return removed;
   };
 
-  const openVideoWorkspace = (id: string, view: EditorViewMode): void => {
+  const openVideoWorkspace = (id: string, view: EditorViewMode | 'export'): void => {
     void withEditTabNavigation(async () => {
       if (await openEditTab(id)) {
         setProductionMode(null);
-        setEditorView(view);
+        setEditorView(view === 'export' ? 'timeline' : view);
+        if (view === 'export') setTreeExportId(id);
       }
     });
   };
@@ -404,6 +412,7 @@ export function App(): ReactElement {
           <nav className="desktop-editor-modes desktop-workspace-menu" aria-label={t('Production')}>
             {([
               { mode: null, label: 'Video editing', icon: 'timeline' },
+              { mode: 'reelTemplates', label: 'Make a reel', icon: 'reelTemplates' },
               { mode: 'shortStudio', label: 'Shorts editing', icon: 'shortStudio' },
               { mode: 'shotStudio', label: 'Generate video', icon: 'shotStudio' }
             ] as const).map(({ mode, label, icon }) => (
@@ -508,9 +517,12 @@ export function App(): ReactElement {
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
             {productionMode !== null && workspaceIsVisible && <ProductionStudio
-              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenGenerationSettings={() => {
+              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenReels={() => setProductionMode('reelTemplates')} onOpenGenerationSettings={() => {
                 setSettingsSectionId('video-generation'); navigateToPage('settings');
               }} />}
+            {/* The timeline editor reads the length of new files itself. On the other pages nothing else would. */}
+            {productionMode !== null && <AssetMetadataProbeHost failuresByAssetId={editor.metadataProbeFailuresByAssetId} onMetadata={editor.updateAssetMetadata} onProbeFailure={editor.reportMetadataProbeFailure}
+              project={editor.project} retryRevisionsByAssetId={editor.metadataProbeRetryRevisionsByAssetId} />}
             {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
               onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />}
           </section>

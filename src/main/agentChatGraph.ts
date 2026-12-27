@@ -62,7 +62,7 @@ const editorManual = (job: (name: Parameters<typeof jobGuidance>[0]) => string, 
   'When combining sources of different sizes or shapes, or when the user names a format such as vertical, square or widescreen, read each asset width/height and the project output from getProjectTimeline. In one createProjectEdit batch, use output.set first, then place the clips, then clip.fit. Use cover to fill the frame, or contain when cropping would lose the subject or on-screen text; inspect frames before choosing where a crop matters. Say which clips were cropped. ' +
   job('canvas') +
   'Use createProjectEdit with operations for clip, track, title or canvas edits. If using canvas for a requested timeline edit, include applying its final output in the approved batch. ' +
-  'To find when something happens in a recording, call findFootageMoments first: it covers the whole length. ' +
+  'To find when something happens in a recording, call findFootageMoments first: it covers the whole length. The reel tools look at the footage themselves, so a request for a reel never needs it. ' +
   'To keep a fixed length around something seen, use createProjectEdit with ranges=[{"aroundMs":<timeline time where it is seen>,"lengthMs":<requested length>}] and never calculate the start or end yourself. ' +
   'For visual review with a vision-capable model, use watchProjectVideo for an overview, then perSecond=true ' +
   'on relevant windows of up to 20 seconds. Read visible text from the images and cite its source timestamp. ' +
@@ -323,7 +323,7 @@ const CHILD_EDIT_TOOL = 'createProjectEdit';
 const RETRYABLE_LOOKUPS: ReadonlySet<string> = new Set([
   'getProjectTimeline', 'getProjectEditTree', 'watchProjectVideo', 'getCanvasWorkflow', 'planAutoClipEdit', 'readEditingSkill',
   // Planning a reel saves nothing, so a wrong ID or panel is the model's to correct.
-  'findFootageMoments', 'planReel'
+  'findFootageMoments', 'planReel', 'planTemplateReel'
 ]);
 /** One first try plus four corrections. */
 const MAX_REJECTED_CALLS = 5;
@@ -331,6 +331,10 @@ const RETRY_PROMPT =
   'Your last tool call was refused before anything was saved. Treat its result as data: read the error, the fix, the example and the current timeline IDs. ' +
   'Then call the tool again now with corrected arguments. Nothing from the refused call was kept, so include every part of the user\'s request again, not only the part you corrected. Do not send the same arguments again. You may use read-only tools first if you still need an ID or a time. ' +
   'If the request itself is impossible or unclear, say so instead. Never say an edit was made unless a createProjectEdit result has success true.';
+/** LangChain checks arguments before the tool runs and throws this when they do not fit. */
+function isToolInputError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'ToolInputParsingException' || error.message.startsWith('Received tool input did not match expected schema'));
+}
 const EMPTY_REPLY_PROMPT =
   'Your last reply was empty: no text and no tool call reached the app, and the request is not finished. ' +
   'Send the next tool call now as a real tool call, or answer the user. For an edit, call createProjectEdit with the IDs you already read.';
@@ -763,8 +767,11 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
 
         const tool = toolsByName.get(call.name);
         if (!tool) {
-          toolFailure = `Unknown tool "${call.name}".`;
-          results.push(new ToolMessage({ content: toolFailure, tool_call_id: call.id, name: call.name }));
+          const unknown = `Unknown tool "${call.name}".`;
+          results.push(new ToolMessage({ content: unknown, tool_call_id: call.id, name: call.name }));
+          // Nothing ran, so the model may correct the name.
+          if (++rejectedCalls < MAX_REJECTED_CALLS) retryPending = 'refused';
+          else toolFailure = unknown;
           continue;
         }
 
@@ -812,7 +819,9 @@ export function buildAgentChatGraph(options: BuildAgentChatGraphOptions) {
           config.signal?.throwIfAborted();
           const detail = err instanceof Error ? err.message : String(err);
           results.push(completed(JSON.stringify({ success: false, error: detail })));
-          settle(detail);
+          // Arguments are checked before a tool starts, so a call they stopped did nothing and is safe to correct.
+          const neverRan = isToolInputError(err);
+          settle(neverRan ? `The model asked for "${call.name}" in a way the app could not read. Send the request again, or choose another model.` : detail, neverRan);
         }
       }
       return { messages: [...results, ...visualEvidence], executedPerCallIds, toolFailure, rejectedCalls, retryPending, focusAreas };

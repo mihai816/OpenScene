@@ -10,6 +10,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath, sep } from 'node:path';
 import { z } from 'zod';
+import { MAX_EXCLUDED_AUDIO_TRACKS } from '../shared/exportSound';
 import { METADATA_PRIVACY_MODES, type MetadataPrivacyMode } from '../shared/metadataPrivacy';
 import { clipDurationMs, clipTimelineEndMs } from '../shared/timelineClipGeometry';
 import { updateClipEffects as applyClipEffects, deleteClip, placeClip, splitClip } from '../shared/timelineClipLogic';
@@ -61,7 +62,7 @@ import { levelsDb, readSoundEnergy } from './audioAnalysis';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { confinedAssetPaths, renderEditedFrames } from './editedFrameRenderer';
 import { discoverFfmpeg } from './ffmpegDiscovery';
-import type { AgentPublishing } from './publishAgentTools';
+import type { AgentInstagramSounds, AgentPublishing } from './publishAgentTools';
 import { CHROMA_KEYS, isChromaKey } from '../shared/chromaKey';
 import { movesAcrossPanel, PANEL_TRANSITION_REFUSAL } from '../shared/timelineTransitionLogic';
 import { captureFrame, type FrozenFrame } from './freezeFrame';
@@ -229,6 +230,8 @@ export const measureEditInput = z.object({
 /** A page a model can read in one go; about twenty minutes of talking. */
 const TRANSCRIPT_PAGE_CHARACTERS = 16_000;
 
+export const EXCLUDED_AUDIO_DESCRIPTION = 'Every audible track is exported unless the user asks to leave one out: excludedAudioTrackIds renders this file without those audio tracks, for a song that will be added in the posting app. The project keeps them.';
+export const excludedAudioInput = z.array(z.string().min(1).max(128)).max(MAX_EXCLUDED_AUDIO_TRACKS).optional().describe('Audio track ids from getProjectTimeline. Omit to keep all sound.');
 /** Four minutes is a whole song, and as many beats as a model can usefully read. */
 const BEAT_WINDOW_MS = 240_000;
 
@@ -339,6 +342,7 @@ export class OpenVideoMcpServer {
 
   /** Used by the in-app chat tools only; see `publishAgentTools`. */
   public publishing: AgentPublishing | undefined;
+  public instagramSounds: AgentInstagramSounds | undefined;
 
   public setTranscriptionService(service: TranscriptionService): void {
     this.transcriptionService = service;
@@ -781,7 +785,9 @@ export class OpenVideoMcpServer {
         definition: z.number().finite().min(CLIP_EFFECT_RANGES.definition.min).max(CLIP_EFFECT_RANGES.definition.max).optional()
           .describe('Deepens the shading around shapes such as muscles. 0 is neutral.'),
         sharpness: z.number().finite().min(CLIP_EFFECT_RANGES.sharpness.min).max(CLIP_EFFECT_RANGES.sharpness.max).optional()
-          .describe('Brings out fine detail such as veins. 0 is neutral.')
+          .describe('Brings out fine detail such as veins. 0 is neutral.'),
+        deflicker: z.number().finite().min(CLIP_EFFECT_RANGES.deflicker.min).max(CLIP_EFFECT_RANGES.deflicker.max).optional()
+          .describe('Evens out lamps that flicker or change colour. 0 is neutral, 0.5 suits most footage.')
       }).refine((effects) => Object.keys(effects).length > 0, 'At least one effect must be provided.')
     })
   })
@@ -807,6 +813,7 @@ export class OpenVideoMcpServer {
         continue;
       }
       if (property === 'mask') return { success: false, error: 'Use createProjectEdit with a clip.mask operation to cut a clip to a shape.' };
+      if (property === 'mirrored') return { success: false, error: 'Use createProjectEdit with a clip.mirror operation to swap left and right.' };
       if (property === 'panel') return { success: false, error: 'Use createProjectEdit with a clip.panel operation to change a panel row.' };
       const range = CLIP_EFFECT_RANGES[property];
       if (typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) {
@@ -1112,13 +1119,14 @@ export class OpenVideoMcpServer {
     // No quality parameter: the export pipeline has no preset concept
     // (StartExportJobInput carries size, frame rate and delivery policy), and the tool used
     // to accept one, drop it, and echo it back as if it had applied.
-    description: 'Start FFmpeg MP4 export for an OpenScene project timeline. Exports at the project settings; preserve_provenance is the safe metadata default and privacy_clean removes only an explicit personal-container-tag allowlist.',
+    description: 'Start FFmpeg MP4 export for an OpenScene project timeline. Exports at the project settings; preserve_provenance is the safe metadata default and privacy_clean removes only an explicit personal-container-tag allowlist. ' + EXCLUDED_AUDIO_DESCRIPTION,
     input: z.object({
       projectId: z.string().min(1),
-      metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional()
+      metadataPrivacyMode: z.enum(METADATA_PRIVACY_MODES).optional(),
+      excludedAudioTrackIds: excludedAudioInput
     })
   })
-  async exportProjectVideo(params: { projectId: string; metadataPrivacyMode?: MetadataPrivacyMode }) {
+  async exportProjectVideo(params: { projectId: string; metadataPrivacyMode?: MetadataPrivacyMode; excludedAudioTrackIds?: readonly string[] }) {
     if (!this.exportIpcService) {
       return { success: false, error: 'Export service is not available.' };
     }
@@ -1126,7 +1134,8 @@ export class OpenVideoMcpServer {
     try {
       const response = await this.exportIpcService.startExportJob({
         projectId: params.projectId,
-        ...(params.metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode: params.metadataPrivacyMode })
+        ...(params.metadataPrivacyMode === undefined ? {} : { metadataPrivacyMode: params.metadataPrivacyMode }),
+        ...(params.excludedAudioTrackIds === undefined ? {} : { excludedAudioTrackIds: params.excludedAudioTrackIds })
       });
 
       if (!response.ok) {

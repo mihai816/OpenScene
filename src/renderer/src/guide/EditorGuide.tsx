@@ -16,6 +16,8 @@ import './editorGuide.css';
 const VIEW_LABELS: Readonly<Record<GuideView, string>> = { chat: '채팅', timeline: '편집', canvas: '노드' };
 const RING_INSET = 4;
 /** Panels appear, move and close without telling the guide, so it looks again at this pace. */
+/** Long enough to see the tick. */
+const DONE_PAUSE_MS = 1_500;
 const MEASURE_INTERVAL_MS = 250;
 
 type Point = { readonly left: number; readonly top: number };
@@ -64,6 +66,8 @@ export function EditorGuide({ view, onOpenView, locked, editor }: EditorGuidePro
   const [stageId, setStageId] = useState<string>(GUIDE_STAGES[0].id);
   const [focusComposer, setFocusComposer] = useState(false);
   const lastExample = useRef('');
+  /** Someone who goes back to a finished step wants to read it. */
+  const walked = useRef(false);
   const inView = view === step.view;
 
   const measure = useCallback((): void => {
@@ -74,10 +78,10 @@ export function EditorGuide({ view, onOpenView, locked, editor }: EditorGuidePro
     const target = findTarget(step.target);
     const next: Layout = {
       ring: target?.ring ?? null,
-      card: dragged ? clampGuideCard(size, area, dragged.left, dragged.top) : placeGuideCard(target?.keepClear ?? null, size, area)
+      card: dragged ? clampGuideCard(size, area, dragged.left, dragged.top) : placeGuideCard(inView ? target?.keepClear ?? null : null, size, area, findTarget('composer')?.keepClear ?? null)
     };
     setLayout(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
-  }, [dragged, step.target]);
+  }, [dragged, inView, step.target]);
 
   // Runs after every render: the card's own height changes with its content.
   useLayoutEffect(measure);
@@ -99,6 +103,7 @@ export function EditorGuide({ view, onOpenView, locked, editor }: EditorGuidePro
   }, [focusComposer, view]);
 
   const goTo = (next: number): void => {
+    walked.current = true;
     const target = GUIDE_STEPS[next];
     if (!target) return;
     setDragged(null);
@@ -149,6 +154,13 @@ export function EditorGuide({ view, onOpenView, locked, editor }: EditorGuidePro
   };
   const stage = GUIDE_STAGES.find(item => item.id === stageId) ?? GUIDE_STAGES[0];
   const done = (step.id === 'import' && (editor?.project?.assets.length ?? 0) > 0) || (step.id === 'model' && modelReady);
+  // A step that is already done has nothing left to say, so the guide does not wait there.
+  useEffect(() => {
+    const next = GUIDE_STEPS[index + 1];
+    if (!done || walked.current || !next) return;
+    const timer = window.setTimeout(() => setEditorGuideStep(next.id), DONE_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [done, index]);
 
   const renderExample = (example: GuideExample): ReactElement => <div className="editor-guide__example">
     <p className="editor-guide__prompt">{example.prompt}</p>
