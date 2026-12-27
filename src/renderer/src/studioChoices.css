@@ -14,3 +14,6 @@
 /* Both together fill the panel: the song takes what it needs, the library the rest. */
 .editor-tool-panel:has(> .studio-choice) { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
 .editor-tool-panel > .studio-choice { block-size: auto; }
+.instagram-songs__folder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-2); padding: var(--os-space-2); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); font-size: var(--type-control); }
+.instagram-songs__folder > span { flex: 1 1 240px; }
+.instagram-songs__own { margin-inline-start: var(--os-space-2); padding: 1px 6px; border: 1px solid var(--os-ui-border-strong); border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 500; }

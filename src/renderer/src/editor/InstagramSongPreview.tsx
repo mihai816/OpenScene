@@ -7,21 +7,21 @@ import type { ChosenSong, ReelVolumes } from './instagramSongPreference';
 /** Seeking is heard as a click, so a song that is already close is left alone. */
 const TOLERANCE_SECONDS = 0.12;
 
-type Loaded = { readonly id: string; readonly url: string | null; readonly error: string | null };
+type Loaded = { readonly id: string; readonly url: string | null; readonly error: string | null; readonly own?: boolean };
 
-function useSongUrl(id: string): Loaded | null {
+function useSongUrl({ id, title, by }: { readonly id: string; readonly title: string; readonly by?: string | undefined }): Loaded | null {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
     let active = true, url: string | null = null;
     const settle = (next: Omit<Loaded, 'id'>): void => { if (active) setLoaded({ id, ...next }); };
-    void window.videoTool.previewInstagramSound({ id }).then(response => {
+    void window.videoTool.previewInstagramSound({ id, title, ...(by === undefined ? {} : { by }) }).then(response => {
       if (!active) return;
       if (!response.ok) { settle({ url: null, error: response.error.message }); return; }
       url = URL.createObjectURL(new Blob([new Uint8Array(response.value.bytes)], { type: response.value.mimeType }));
-      settle({ url, error: null });
+      settle({ url, error: null, own: response.value.courtesyOf === 'own' });
     }).catch(() => settle({ url: null, error: 'The preview could not be loaded. Check the connection and try again.' }));
     return () => { active = false; if (url !== null) URL.revokeObjectURL(url); };
-  }, [id]);
+  }, [id, title, by]);
   return loaded?.id === id ? loaded : null;
 }
 
@@ -40,7 +40,7 @@ export function InstagramSongPreview({ song, on, onToggle, onVolumes, playheadMs
   readonly muted: boolean;
 }): ReactElement {
   const { t } = useI18n();
-  const loaded = useSongUrl(song.id), url = loaded?.url ?? null;
+  const loaded = useSongUrl(song), url = loaded?.url ?? null;
   const ref = useRef<HTMLAudioElement>(null);
   const [length, setLength] = useState<{ readonly url: string; readonly ms: number } | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function InstagramSongPreview({ song, on, onToggle, onVolumes, playheadMs
       <input type="checkbox" checked={on} onChange={event => onToggle(event.target.checked)} />
       <span>{song.by === undefined ? song.title : `${song.title} · ${song.by}`}</span>
     </label>
-    {error !== null ? <span role="alert">{t(error)}</span> : url === null ? <span role="status">{t('Loading song…')}</span> : <>
+    {error !== null ? <span role="alert">{t(error)} {t('Put this song in your music folder to hear it here.')}</span> : url === null ? <span role="status">{t('Loading song…')}</span> : <>
       <label>{t('Song')}<input type="range" aria-label={t('Song volume: {value}%', { value: song.songVolume })} title={`${song.songVolume}%`} disabled={!on}
         min={REEL_VOLUME.min} max={REEL_VOLUME.max} value={song.songVolume} onChange={event => onVolumes({ songVolume: Number(event.target.value) })} /></label>
       <label>{t('Video')}<input type="range" aria-label={t('Video volume: {value}%', { value: song.videoVolume })} title={`${song.videoVolume}%`} disabled={!on}

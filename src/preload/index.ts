@@ -4,6 +4,7 @@ import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type Configu
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { MUSIC_FOLDER_CHANNELS, type MusicFolderStatus } from '../shared/musicFolder';
 import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
 import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
@@ -105,6 +106,10 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   saveExportFile(input: { readonly jobId: string; readonly name: string }): Promise<ApiResponse<{ saved: boolean }>>;
   listInstagramSounds(input: ListInstagramSounds): Promise<ApiResponse<InstagramSoundListing>>;
   previewInstagramSound(input: PreviewInstagramSound): Promise<ApiResponse<InstagramSoundPreview>>;
+  getMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
+  chooseMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
+  refreshMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
+  forgetMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
   openInstagramSound(input: OpenInstagramSound): Promise<ApiResponse<null>>;
   importShotReference(input: ImportShotReferenceInput): Promise<ApiResponse<MediaAsset>>;
   generateReferenceImage(input: GenerateReferenceImageInput): Promise<ApiResponse<MediaAsset>>;
@@ -285,6 +290,10 @@ const videoTool: VideoToolApi = {
   saveExportFile: input => ipcRenderer.invoke(PUBLISH_CHANNELS.saveFile, input),
   listInstagramSounds: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.list, input),
   previewInstagramSound: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.preview, input),
+  getMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.get),
+  chooseMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.choose),
+  refreshMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.refresh),
+  forgetMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.forget),
   openInstagramSound: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.open, input),
   importShotReference: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.importReference, input),
   generateReferenceImage: input => ipcRenderer.invoke(PRODUCTION_ASSET_CHANNELS.generateImage, input),

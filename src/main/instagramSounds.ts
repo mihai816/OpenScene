@@ -9,6 +9,7 @@ import {
 import type { ApiResponse } from '../shared/models';
 import { fail, ok } from './ipcResponses';
 import { INSTAGRAM_API, refusalReason } from './publishVideo';
+import type { MusicFolder } from './musicFolder';
 import { replaceFile } from './replaceFile';
 
 type Account = { readonly accountId: string; readonly accessToken: string };
@@ -57,7 +58,8 @@ async function fetchMedia(address: string, hosts: readonly string[], signal: Abo
 }
 
 /** Instagram's own song list for the connected account, and a daily note of what was trending. */
-export function createInstagramSoundService(deps: { readonly account: () => Promise<Account | null>; readonly historyFile: string; readonly now?: () => Date; readonly openPage?: (url: string) => Promise<unknown> }) {
+export function createInstagramSoundService(deps: { readonly account: () => Promise<Account | null>; readonly historyFile: string; readonly now?: () => Date; readonly openPage?: (url: string) => Promise<unknown>;
+  /** The user's own songs. */ readonly own?: Pick<MusicFolder, 'has' | 'play'> }) {
   const now = deps.now ?? (() => new Date());
   const lifecycle = new AbortController();
   const trending = new Map<InstagramSoundKind, Fetched>();
@@ -216,22 +218,29 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
       try {
         const account = await deps.account();
         if (!account) return fail('PERMISSION_DENIED', 'Connect Instagram in Publishing Accounts to see its songs.');
-        if (query) return ok({ kind, sounds: await request(account, kind, query), droppedOff: [] });
+        const owned = (sound: InstagramSound): InstagramSound => deps.own?.has(sound) ? { ...sound, own: true } : sound;
+        if (query) return ok({ kind, sounds: (await request(account, kind, query)).map(owned), droppedOff: [] });
         return await inTurn(async () => {
           const last = trending.get(kind);
           const reusable = !refresh && last !== undefined && last.accountId === account.accountId && now().getTime() - last.at < REUSE_MS && soundDate(new Date(last.at)) === soundDate(now());
           const { sounds } = reusable ? last : await check(account, kind);
           const { trendOf, droppedOff, trackedSince } = describeSoundDays(await history(), kind, soundDate(now()));
-          return ok({ kind, sounds: sounds.map(sound => ({ ...sound, trend: trendOf(sound.id) })), droppedOff, ...(trackedSince === undefined ? {} : { trackedSince }) });
+          return ok({ kind, sounds: sounds.map(sound => ({ ...owned(sound), trend: trendOf(sound.id) })), droppedOff, ...(trackedSince === undefined ? {} : { trackedSince }) });
         });
       } catch (error) {
         return fail('UNKNOWN_ERROR', error instanceof InstagramSoundError ? error.message : 'Instagram could not be reached. Check the connection and try again.');
       }
     },
     async preview(payload: unknown): Promise<ApiResponse<InstagramSoundPreview>> {
-      const parsed = z.strictObject({ id: soundId, listen: z.literal(true).optional(), notInstagram: z.literal(true).optional() }).safeParse(payload);
+      const parsed = z.strictObject({ id: soundId, listen: z.literal(true).optional(), notInstagram: z.literal(true).optional(), title: z.string().max(300).optional(), by: z.string().max(300).optional() }).safeParse(payload);
       if (!parsed.success || lifecycle.signal.aborted) return fail('INVALID_INPUT', 'Choose a song from the list.');
-      const { id, listen, notInstagram } = parsed.data;
+      const { id, listen, notInstagram, title, by } = parsed.data;
+      const fromFolder = async (): Promise<InstagramSoundPreview | null> => {
+        const song = known.get(id) ?? (title ? { id, title, ...(by ? { by } : {}) } : null);
+        return song && deps.own ? deps.own.play(song, signal()).catch(() => null) : null;
+      };
+      const named = known.has(id) || title !== undefined, file = await fromFolder();
+      if (file) return ok(file);
       let refused: string | null = null;
       if (!notInstagram) try {
         const own = await fromInstagram(id);
@@ -239,6 +248,9 @@ export function createInstagramSoundService(deps: { readonly account: () => Prom
       } catch (error) {
         refused = error instanceof InstagramSoundError ? error.message : 'The preview could not be loaded. Check the connection and try again.';
       }
+      // Instagram has only just said what this song is called.
+      const late = named ? null : await fromFolder();
+      if (late) return ok(late);
       if (listen) try {
         const sample = await appleSample(id), played = sample && await read(await fetchMedia(sample, APPLE_HOSTS, signal()), 'apple');
         if (played) return ok(played);

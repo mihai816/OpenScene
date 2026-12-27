@@ -69,6 +69,8 @@ import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
 import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
+import { MUSIC_FOLDER_CHANNELS } from '../shared/musicFolder';
+import { MusicFolder } from './musicFolder';
 import { instagramSongTempo } from './instagramSongTempo';
 import { createInstagramSoundService } from './instagramSounds';
 import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
@@ -246,7 +248,8 @@ const publishingService = createPublishingService(credentialStore, exportIpcServ
     ? await dialog.showSaveDialog(reaAnalysisWindow, options) : await dialog.showSaveDialog(options);
   return result.canceled ? undefined : result.filePath;
 });
-const instagramSounds = createInstagramSoundService({ account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json'), openPage: url => shell.openExternal(url) });
+const musicFolder = new MusicFolder({ directory: app.getPath('userData'), ffmpegPath: async () => { const ffmpeg = await discoverFfmpeg(); return ffmpeg.kind === 'unavailable' ? null : ffmpeg.executablePath; } });
+const instagramSounds = createInstagramSoundService({ own: musicFolder, account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json'), openPage: url => shell.openExternal(url) });
 
 function notifyProjectTimelineChanged(projectId: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -609,6 +612,19 @@ async function installIpcHandlers(): Promise<void> {
       ? instagramSounds[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
   }
   instagramSounds.startDailyChecks();
+  for (const action of ['get', 'choose', 'refresh', 'forget'] as const) {
+    ipcMain.handle(MUSIC_FOLDER_CHANNELS[action], async event => {
+      if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
+      try {
+        if (action === 'choose' && reaAnalysisWindow) {
+          const chosen = await dialog.showOpenDialog(reaAnalysisWindow, { title: 'Choose the folder with your songs', defaultPath: app.getPath('music'), properties: ['openDirectory'] });
+          if (!chosen.canceled && chosen.filePaths[0]) await musicFolder.choose(chosen.filePaths[0]);
+        } else if (action === 'refresh') void musicFolder.refresh();
+        else if (action === 'forget') await musicFolder.forget();
+        return ok(musicFolder.status());
+      } catch { return fail('UNKNOWN_ERROR', 'The music folder could not be used. Choose another one.'); }
+    });
+  }
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
@@ -886,6 +902,7 @@ app.setAboutPanelOptions({
 app.whenReady().then(async () => {
   await jevConfigStore.load();
   await footageSharing.load();
+  await musicFolder.load();
   await subjectTracking.load();
   await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));
   installApplicationMenu(() => {

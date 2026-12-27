@@ -20,6 +20,8 @@ export type InstagramSound = SoundName & {
   readonly kind: InstagramSoundKind;
   readonly durationMs?: number;
   readonly canPreview: boolean;
+  /** The user has this song in the music folder. */
+  readonly own?: true;
   /** Instagram has a page where this sound can be heard. */
   readonly onInstagram?: true;
   /** Only on the trending list, not on search results. */
@@ -36,16 +38,25 @@ export type InstagramSoundListing = {
 };
 
 export type ListInstagramSounds = { readonly kind: InstagramSoundKind; readonly query?: string; readonly refresh?: boolean };
-export type InstagramSoundPreview = { readonly bytes: Uint8Array; readonly mimeType: string; /** A sample from Apple Music, which has to be named and linked. */ readonly courtesyOf?: 'apple' };
+export type InstagramSoundPreview = { readonly bytes: Uint8Array; readonly mimeType: string; /** `apple`: a sample from Apple Music, which has to be named and linked. `own`: the user's own file. */ readonly courtesyOf?: 'apple' | 'own' };
 /** `listen` is for the list of songs: there a sample from Apple may stand in. Apple does not allow it beside a video. */
-export type PreviewInstagramSound = { readonly id: string; readonly listen?: true; /** Instagram's own preview did not play. */ readonly notInstagram?: true };
+export type PreviewInstagramSound = { readonly id: string; readonly listen?: true; /** Instagram's own preview did not play. */ readonly notInstagram?: true; /** For a song chosen earlier, to find it in the music folder. */ readonly title?: string; readonly by?: string };
 export type OpenInstagramSound = { readonly id: string; readonly where: 'instagram' | 'apple' };
 
 const plain = (text: string): string => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[([].*?[)\]]/gu, ' ').replace(/\b(?:feat|ft|featuring|with)\b.*$/u, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A slowed or live version is another recording, with another tempo. */
+const VERSIONS = /\b(?:slowed|sped up|speed up|reverb|nightcore|remix|live|acoustic|instrumental|karaoke|cover)\b/gu;
+const versions = (text: string): string => [...new Set(text.toLowerCase().match(VERSIONS) ?? [])].map(word => word === 'speed up' ? 'sped up' : word).sort().join();
+const artistsOf = (by: string | undefined): readonly string[] => (by ?? '').split(/,|&|\bx\b|\band\b/iu).map(plain).filter(name => name.length > 1);
+/** Files are usually called "Artist - Title", with a track number before it or a site behind it. */
+export function matchesFileName(wanted: SoundName, name: string): boolean {
+  const file = ` ${plain(name.replace(/_/gu, ' '))} `, title = plain(wanted.title);
+  return title !== '' && file.includes(` ${title} `) && artistsOf(wanted.by).some(artist => file.includes(` ${artist} `)) && versions(wanted.title) === versions(name.replace(/_/gu, ' '));
+}
 /** The same song in another list. A sample of a cover or of another song with that title would mislead. */
 export function sameSong(wanted: SoundName, found: { readonly title: string; readonly by: string }): boolean {
-  const title = plain(wanted.title), other = plain(found.title), artists = (wanted.by ?? '').split(/,|&|\bx\b|\band\b/iu).map(plain).filter(name => name.length > 1), by = plain(found.by);
-  return title !== '' && (title === other || title.startsWith(`${other} `) || other.startsWith(`${title} `)) && other !== '' && artists.some(name => ` ${by} `.includes(` ${name} `));
+  const title = plain(wanted.title), other = plain(found.title), artists = artistsOf(wanted.by), by = plain(found.by);
+  return versions(wanted.title) === versions(found.title) && title !== '' && (title === other || title.startsWith(`${other} `) || other.startsWith(`${title} `)) && other !== '' && artists.some(name => ` ${by} `.includes(` ${name} `));
 }
 
 export const SOUND_DAYS_KEPT = 60;

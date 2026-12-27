@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import type { ApiResponse } from '../../../shared/models';
+import type { MusicFolderStatus } from '../../../shared/musicFolder';
 import type { InstagramSoundKind, InstagramSoundListing, SoundName, SoundTrend } from '../../../shared/instagramSounds';
 import { Button, Dialog, DialogContent, DialogTitle, Input } from '../../components/ui';
 import { formatDuration } from '../format';
@@ -13,6 +15,35 @@ function trendText(trend: SoundTrend | undefined, t: Translate): string | null {
 const NOT_CONNECTED = 'Connect Instagram in Publishing Accounts to see its songs.';
 const soundLabel = ({ title, by }: SoundName): string => by === undefined ? title : `${title} · ${by}`;
 
+/** Where the user's own songs are, and how many were found. */
+function MusicFolderRow({ onChange }: { readonly onChange: () => void }): ReactElement {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<MusicFolderStatus | null>(null), [error, setError] = useState('');
+  const changed = useRef(onChange);
+  useEffect(() => { changed.current = onChange; }, [onChange]);
+  const run = useCallback(async (ask: () => Promise<ApiResponse<MusicFolderStatus>>): Promise<void> => {
+    setError('');
+    try { const response = await ask(); if (response.ok) setStatus(response.value); else setError(response.error.message); } catch { setError('The music folder could not be used. Choose another one.'); }
+  }, []);
+  // New files since last time are found when the list is opened.
+  useEffect(() => { void run(() => window.videoTool.refreshMusicFolder()); }, [run]);
+  const reading = status?.reading === true, songs = status?.songs ?? 0, name = status?.name ?? null;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(() => void run(() => window.videoTool.getMusicFolder()), 700);
+    return () => clearInterval(timer);
+  }, [reading, run]);
+  useEffect(() => { changed.current(); }, [reading, songs, name]);
+  return <div className="instagram-songs__folder" role="group" aria-label={t('My music folder')}>
+    <span>{name === null ? t('Have some of these songs as files? Choose their folder once. They then play in full with your video.')
+      : status?.missing ? t('The folder {name} cannot be found. Is its drive connected?', { name })
+      : reading && songs === 0 ? t('Reading {name}…', { name }) : t('My music folder: {name}, {count} songs', { name, count: songs })}</span>
+    <Button size="sm" onClick={() => void run(() => window.videoTool.chooseMusicFolder())}>{t(name === null ? 'Choose my music folder…' : 'Change…')}</Button>
+    {name !== null && <Button size="sm" variant="ghost" title={t('OpenScene forgets the folder. Your files stay where they are.')} onClick={() => void run(() => window.videoTool.forgetMusicFolder())}>{t('Forget')}</Button>}
+    {error && <span role="alert">{t(error)}</span>}
+  </div>;
+}
+
 function InstagramSongs({ chosen, onChoose }: { readonly chosen: SoundName | null; readonly onChoose?: ((song: SoundName | null) => void) | undefined }): ReactElement {
   const { t } = useI18n();
   const [kind, setKind] = useState<InstagramSoundKind>('music');
@@ -26,15 +57,15 @@ function InstagramSongs({ chosen, onChoose }: { readonly chosen: SoundName | nul
   const [silent, setSilent] = useState<{ readonly id: string; readonly why: string } | null>(null);
   const latest = useRef(0), latestPreview = useRef(0);
 
-  const load = useCallback(async (refresh: boolean): Promise<void> => {
+  const listed = useRef(false);
+  const load = useCallback(async (refresh: boolean, quiet = false): Promise<void> => {
     const turn = ++latest.current;
-    setLoading(true);
-    setError('');
-    if (!refresh) setListing(null);
+    if (!quiet) { setLoading(true); setError(''); }
+    if (!refresh && !quiet) setListing(null);
     try {
       const response = await window.videoTool.listInstagramSounds({ kind, ...(query ? { query } : {}), ...(refresh ? { refresh } : {}) });
       if (turn !== latest.current) return;
-      if (response.ok) setListing(response.value);
+      if (response.ok) { setListing(response.value); listed.current = true; }
       else setError(response.error.message);
     } catch {
       if (turn === latest.current) setError('Instagram could not be reached. Check the connection and try again.');
@@ -63,7 +94,9 @@ function InstagramSongs({ chosen, onChoose }: { readonly chosen: SoundName | nul
     }
   };
 
+  const folderChanged = useCallback((): void => { if (listed.current) void load(false, true); }, [load]);
   return <div className="instagram-songs">
+    <MusicFolderRow onChange={folderChanged} />
     <form className="instagram-songs__search" role="search" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}>
       <select className="os-ui-input" aria-label={t('Kind of sound')} value={kind} onChange={event => setKind(event.target.value as InstagramSoundKind)}>
         <option value="music">{t('Music')}</option>
@@ -87,7 +120,7 @@ function InstagramSongs({ chosen, onChoose }: { readonly chosen: SoundName | nul
         const trend = trendText(sound.trend, t), selected = chosen?.id === sound.id, active = playing?.id === sound.id;
         return <li key={sound.id} data-selected={selected || undefined}>
           <div className="instagram-songs__name">
-            <strong>{sound.title}</strong>
+            <strong>{sound.title}{sound.own && <em className="instagram-songs__own" title={t('Plays in full from your own file.')}>{t('In my folder')}</em>}</strong>
             <span>{[sound.by, sound.durationMs === undefined ? undefined : formatDuration(sound.durationMs), trend].filter(Boolean).join(' · ')}</span>
             {active && playing.apple && <span className="instagram-songs__source">{t('Sample provided courtesy of iTunes. Instagram may play another part.')} <Button size="sm" variant="ghost" onClick={() => void window.videoTool.openInstagramSound({ id: sound.id, where: 'apple' })}>{t('Listen on Apple Music')}</Button></span>}
             {silent?.id === sound.id && <span role="alert">{t(silent.why)}</span>}
