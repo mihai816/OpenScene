@@ -2,6 +2,7 @@ import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
+import { VISUAL_EVIDENCE_METADATA_KEY } from '../src/main/agentChatMessageMetadata';
 import { buildCliEditorRequest, parseCliEditorResponse } from '../src/main/localCliEditorProtocol';
 import { createAgentChatTools, toolsForAgentInteractionMode } from '../src/main/agentChatTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
@@ -72,6 +73,31 @@ describe('CLI project editor protocol', () => {
     expect(() => buildCliEditorRequest([new HumanMessage({ content: Array.from({ length: 65 }, () => ({
       type: 'image_url', image_url: { url: 'data:image/jpeg;base64,aGVsbG8=' }
     })) })], tools)).toThrow('Too much visual evidence');
+  });
+  const look = (name: string, frames: number, bytes = 5) => new HumanMessage({
+    additional_kwargs: { [VISUAL_EVIDENCE_METADATA_KEY]: true },
+    content: Array.from({ length: frames }, (_, index) => [
+      { type: 'text' as const, text: `${name} ${index} ms` },
+      { type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${Buffer.alloc(bytes, name).toString('base64')}` } }
+    ]).flat()
+  });
+  it('keeps a long chat going by sending the newest looks and saying which older ones are gone', () => {
+    const chat = [new HumanMessage('Fix my reel'), ...['a', 'b', 'c', 'd', 'e'].map(name => look(name, 16))];
+    const request = buildCliEditorRequest(chat, tools);
+    const sent = request.images.map(image => Buffer.from(image.data, 'base64').toString()[0]).join('');
+    expect(sent).toBe('b'.repeat(16) + 'c'.repeat(16) + 'd'.repeat(16) + 'e'.repeat(16));
+    expect(request.text.match(/Image not attached/gu)).toHaveLength(16);
+    expect(request.text).toMatch(/a 15 ms\\n\[Image not attached/u);
+    expect(request.text).toMatch(/b 0 ms\\n\[Attached image 1;/u);
+    expect(request.text).toContain('Fix my reel');
+    expect(buildCliEditorRequest(chat.slice(0, 5), tools).text).not.toContain('Image not attached');
+  });
+  it('makes room by size too, never skips a middle look, and still fails when the newest look alone is too much', () => {
+    const megabyte = 1024 * 1024;
+    const request = buildCliEditorRequest([look('a', 1), look('b', 10, 2 * megabyte), look('c', 10, megabyte)], tools);
+    expect(request.images).toHaveLength(10);
+    expect(request.text.match(/Image not attached/gu)).toHaveLength(11);
+    expect(() => buildCliEditorRequest([look('a', 1), look('b', 65)], tools)).toThrow('Too much visual evidence');
   });
   it('retains final-answer text and leaves plain JSON utility output unchanged when no tools are bound', () => {
     expect(parseCliEditorResponse('{"type":"message","text":"Checked 9 seconds."}', tools).content).toBe('Checked 9 seconds.');
