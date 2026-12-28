@@ -151,16 +151,77 @@ describe('notes about new videos', () => {
     expect(await service.status('p')).toMatchObject({ described: 0, missing: 1 });
   });
 
-  it('never looks at or points to what was left out', async () => {
+  it('never looks at what was left out', () => {
     expect(noteTimes(20_000, [{ startMs: 0, endMs: 10_000 }]).every(time => time >= 10_000 && time < 20_000)).toBe(true);
     expect(noteTimes(20_000, [{ startMs: 0, endMs: 20_000 }])).toEqual([]);
     expect([noteTimes(8_000, undefined).length, noteTimes(25_000, undefined).length, noteTimes(80_000, undefined).length]).toEqual([4, 6, 9]);
-    const asset = video('a'), shared = { ...project('p', [asset]) };
-    const { service } = setup([shared]);
+  });
+
+  const without = (asset: MediaAsset, startMs: number, endMs: number): MediaAsset => ({ ...asset, leftOut: [{ startMs, endMs }] });
+  const change = (target: LocalProjectSnapshot, assets: readonly MediaAsset[]): void => { (target as { assets: readonly MediaAsset[] }).assets = assets; };
+  it('does not pass on a note from before somebody was taken out, until the rest was looked at again', async () => {
+    const asset = video('a'), edited = project('p', [asset]);
+    const { service, sheet, invoke } = setup([edited]);
     service.add('p', [asset]);
     await settled(service, 'p');
-    (shared as { assets: readonly MediaAsset[] }).assets = [{ ...asset, leftOut: [{ startMs: 4_000, endMs: 20_000 }] }];
-    expect((await service.notesFor(shared)).get('a')).toMatchObject({ moments: [{ atMs: 1_666 }], bestAtMs: 1_666 });
+    change(edited, [without(asset, 4_000, 20_000)]);
+    expect((await service.notesFor(edited)).size).toBe(0);
+    expect(await service.status('p')).toMatchObject({ described: 0, missing: 1, notes: {} });
+    await service.act('p', 'describe');
+    await settled(service, 'p');
+    expect(sheet.mock.lastCall![0].timestampsMs.every(time => time < 4_000)).toBe(true);
+    expect((await service.notesFor(edited)).size).toBe(1);
+    // Everybody is back: the first note is right again and nobody is asked.
+    change(edited, [asset]);
+    expect(await service.status('p')).toMatchObject({ described: 1 });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps versions with different people apart', async () => {
+    const asset = video('a'), root = project('root', [asset]), edit = project('edit', [without(asset, 0, 5_000)], { editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 1 } } as Partial<LocalProjectSnapshot>);
+    const { service } = setup([root, edit]);
+    service.add('root', [asset]);
+    await settled(service, 'root');
+    expect(await service.status('edit')).toMatchObject({ described: 0, missing: 1 });
+  });
+
+  it('looks at the video as it is after waiting, not as it was before', async () => {
+    let busy = true;
+    const asset = video('a'), edited = project('p', [asset]);
+    const { service, sheet } = setup([edited], { busy: () => busy });
+    service.add('p', [asset]);
+    await settled(service, 'p', 'busy');
+    change(edited, [without(asset, 0, 15_000)]);
+    busy = false;
+    await vi.waitFor(async () => expect((await service.status('p')).described).toBe(1));
+    expect(sheet).toHaveBeenCalledTimes(1);
+    expect(sheet.mock.lastCall![0].timestampsMs.every(time => time >= 15_000)).toBe(true);
+  });
+
+  it('sends nothing when somebody was taken out while the pictures were made', async () => {
+    const asset = video('a'), edited = project('p', [asset]);
+    const { service, sheet, invoke } = setup([edited]);
+    sheet.mockImplementationOnce(async ({ timestampsMs }) => { change(edited, [without(asset, 0, 15_000)]); return { jpegBase64: 'OLD', timesMs: timestampsMs }; });
+    service.add('p', [asset]);
+    await vi.waitFor(async () => expect((await service.status('p')).described).toBe(1));
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(invoke.mock.calls)).not.toContain('OLD');
+  });
+
+  it('leaves nothing behind when a project is deleted during a look, and goes on with the others', async () => {
+    const projects = [project('gone', [video('a')]), project('kept', [video('b')])];
+    let answer: (value: unknown) => void = () => undefined;
+    const { service, invoke } = setup(projects, { reply: () => invoke.mock.calls.length === 1 ? new Promise(resolve => { answer = resolve; }) : Promise.resolve(ANSWER) });
+    service.add('gone', [video('a')]);
+    service.add('kept', [video('b')]);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+    projects.shift();
+    const forgotten = service.forget('gone');
+    answer(ANSWER);
+    await forgotten;
+    expect(existsSync(join(directory, 'index', 'gone', 'note-a.json'))).toBe(false);
+    expect(await settled(service, 'kept')).toMatchObject({ described: 1 });
+    expect(existsSync(join(directory, 'index', 'gone', 'note-a.json'))).toBe(false);
   });
 });
 

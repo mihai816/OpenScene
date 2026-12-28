@@ -44,7 +44,7 @@ export function ClipNotesSettings(): ReactElement {
     void save(modelId.split('/')[0] === CLAUDE ? { enabled: settings.enabled, modelId } : { enabled: settings.enabled, modelId, ollamaBaseUrl: providerConfig.ollamaBaseUrl?.trim() || DEFAULT_ENDPOINT });
   };
   return <div className="clip-notes-settings">
-    <p>{t('When you add videos, OpenScene looks at a few pictures of each one in the background and writes down what it shows, such as the exercise. The agent reads these notes, so it can find the right clips without watching everything again.')}</p>
+    <p>{t('When you add videos, OpenScene looks at a few pictures of each one in the background and writes down what happens, who is there and the best moments. The agent reads these notes, so it can find the right clips without watching everything again.')}</p>
     <label className="clip-notes-settings__switch"><input type="checkbox" checked={settings?.enabled === true} disabled={settings === null || saving}
       onChange={event => { if (settings) void save({ ...settings, enabled: event.target.checked }); }} />{t('Describe new videos in the background')}</label>
     <label className="clip-notes-settings__model"><span>{t('Model that looks at the videos')}</span>
