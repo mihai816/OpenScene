@@ -35,8 +35,8 @@ function readSmallFrames(input: { readonly ffmpegPath: string; readonly filePath
   });
 }
 
-/** Small grey frames of a whole clip, twelve a second, for finding repetitions. Reads about eight times faster than the clip plays. */
-export const readMotionFrames = (ffmpegPath: string, filePath: string, signal: AbortSignal): Promise<Uint8Array> => readSmallFrames({ ffmpegPath, filePath, signal, seconds: MOTION_LIMIT_MS / 1000,
+/** Small grey frames of a whole clip, or of `part` of it, twelve a second, for finding repetitions. Reads about eight times faster than the clip plays. */
+export const readMotionFrames = (ffmpegPath: string, filePath: string, signal: AbortSignal, part?: { readonly fromMs: number; readonly durationMs: number }): Promise<Uint8Array> => readSmallFrames({ ffmpegPath, filePath, signal, fromSeconds: (part?.fromMs ?? 0) / 1000, seconds: Math.min(MOTION_LIMIT_MS, part?.durationMs ?? MOTION_LIMIT_MS) / 1000,
   filter: `fps=${REP_PROFILE.rate},scale=${REP_PROFILE.width}:${REP_PROFILE.height}:flags=area,format=gray`, frameBytes: FRAME_BYTES, mostFrames: MOTION_LIMIT_MS / 1000 * REP_PROFILE.rate + 24 });
 
 // Small pictures hide soft focus.
@@ -61,11 +61,11 @@ export async function readSharpness(ffmpegPath: string, filePath: string, timeMs
 
 const FLICKER_LOOKS = 6, FLICKER_SECONDS = 0.6;
 /** The worst flicker in a few short looks at a clip. Lamps are often in only a part of it. */
-export async function readFlicker(ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal): Promise<number> {
+export async function readFlicker(ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs = 0): Promise<number> {
   const room = Math.max(0, durationMs / 1000 - FLICKER_SECONDS), looks = room < 2 ? 1 : FLICKER_LOOKS;
   let worst = 0;
   for (let look = 0; look < looks; look += 1) {
-    const frames = await readSmallFrames({ ffmpegPath, filePath, signal, fromSeconds: room * (look + 0.5) / looks, seconds: FLICKER_SECONDS,
+    const frames = await readSmallFrames({ ffmpegPath, filePath, signal, fromSeconds: fromMs / 1000 + room * (look + 0.5) / looks, seconds: FLICKER_SECONDS,
       filter: `scale=${FLICKER_SIDE}:${FLICKER_SIDE}:flags=area,format=rgb24`, frameBytes: FLICKER_SIDE ** 2 * 3, mostFrames: 400 });
     worst = Math.max(worst, flickerOf(frames));
   }

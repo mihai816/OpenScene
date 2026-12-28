@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audioProbeArgs } from '../shared/audibleAssets';
 import { EXPORT_DEFAULTS } from '../shared/exportTypes';
+import { timelineWithoutLeftOut } from '../shared/leftOut';
 import { reelPreviewUrl } from '../shared/mediaPlaybackUrls';
 import type { ApiResponse } from '../shared/models';
 import { outputFrameFor } from '../shared/outputFrame';
@@ -30,7 +31,9 @@ const PREVIEW_SHORT_SIDE = 360;
 export async function renderSmallVideo(project: LocalProjectSnapshot, projectDirectory: string, outputPath: string, signal: AbortSignal): Promise<string | null> {
   const ffmpeg = await discoverFfmpeg();
   if (ffmpeg.kind === 'unavailable') return 'Set up FFmpeg in Settings first.';
-  const { timeline, assets } = project, frame = outputFrameFor({ timeline, assets }), scale = Math.min(1, PREVIEW_SHORT_SIDE / Math.min(frame.width, frame.height));
+  const { assets } = project, timeline = timelineWithoutLeftOut(project.timeline, assets);
+  if (!timeline) return 'Everything in this version was left out under Remove people.';
+  const frame = outputFrameFor({ timeline, assets }), scale = Math.min(1, PREVIEW_SHORT_SIDE / Math.min(frame.width, frame.height));
   const directory = await mkdtemp(join(tmpdir(), 'openscene-reel-preview-'));
   try {
     const assetPaths = await confinedAssetPaths(project, projectDirectory, new Set(timeline.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))), audibleAssetIds = new Set<string>();

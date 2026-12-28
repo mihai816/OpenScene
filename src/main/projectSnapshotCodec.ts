@@ -16,6 +16,7 @@ import {
   isPlainRecord,
   isUnknownArray
 } from '../shared/timelineValidationPrimitives';
+import { parseLeftOut } from '../shared/leftOut';
 import { trackKindForAsset } from '../shared/timelineStills';
 import { hasDeterministicAssetPath } from './assetLibrarySupport';
 
@@ -62,6 +63,7 @@ function parseAsset(value: unknown): MediaAsset | null {
       'byteLength',
       'metadata',
       'resultOrigin',
+      'leftOut',
       'createdAt',
       'updatedAt'
     ])
@@ -79,9 +81,11 @@ function parseAsset(value: unknown): MediaAsset | null {
   const byteLength = getFiniteNonNegative(value, 'byteLength');
   const metadata = value.metadata === null ? null : parseMetadata(value.metadata);
   const resultOrigin = value.resultOrigin === undefined ? undefined : parseResultOrigin(value.resultOrigin);
+  const leftOut = value.leftOut === undefined ? undefined : parseLeftOut(value.leftOut);
   const createdAt = getIsoTimestamp(value, 'createdAt');
   const updatedAt = getIsoTimestamp(value, 'updatedAt');
   if (
+    leftOut === null ||
     id === null ||
     displayName === null ||
     projectRelativePath === null ||
@@ -98,7 +102,7 @@ function parseAsset(value: unknown): MediaAsset | null {
   }
   const asset = {
     id, displayName, projectRelativePath, kind, mimeType, byteLength, metadata,
-    ...(resultOrigin === undefined ? {} : { resultOrigin }), createdAt, updatedAt
+    ...(resultOrigin === undefined ? {} : { resultOrigin }), ...(leftOut === undefined ? {} : { leftOut }), createdAt, updatedAt
   };
   return hasDeterministicAssetPath(asset) ? asset : null;
 }
