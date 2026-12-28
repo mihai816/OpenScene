@@ -38,8 +38,12 @@ type QueuedMessage = { readonly id: string; readonly text: string; readonly mode
 type PlanTurn = { readonly step: AgentPlanStep; readonly projectId: string };
 type TurnScope = { readonly projectId: string | null; readonly conversationId: string; readonly mode: AgentChatInteractionMode };
 
+/** The one permission choice shown in the chat. `plan` proposes edits; the others run them with fewer and fewer questions. */
+export type AgentChatPermission = 'plan' | AgentChatApprovalMode;
+
 interface AgentChatController {
-  readonly approvalMode: AgentChatApprovalMode;
+  readonly permission: AgentChatPermission;
+  readonly setPermission: (permission: AgentChatPermission) => void;
   readonly editFocus: AgentFocusChoice;
   readonly setEditFocus: (focus: AgentFocusChoice) => void;
   /** Areas automatic focus chose for the latest request in this conversation. */
@@ -54,9 +58,6 @@ interface AgentChatController {
   readonly runPlan: (fromId?: string) => void;
   readonly dismissPlan: () => void;
   readonly activity: AgentChatToolActivity | null;
-  readonly setApprovalMode: (mode: AgentChatApprovalMode) => void;
-  readonly interactionMode: AgentChatInteractionMode;
-  readonly setInteractionMode: (mode: AgentChatInteractionMode) => void;
   readonly editDraft: AgentChatEditDraft | null;
   readonly hasUnsavedTimeline: boolean;
   readonly applyEditDraft: (label: string) => Promise<void>;
@@ -180,6 +181,12 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     setFullAccess(mode === 'full-access');
     setAutomaticConversation(mode === 'auto-edit' ? activeConversationId : null);
     try { window.localStorage.setItem(FULL_ACCESS_STORAGE_KEY, String(mode === 'full-access')); } catch { /* The choice still holds for this session. */ }
+  };
+  const permission: AgentChatPermission = interactionMode === 'proposal-only' ? 'plan' : approvalMode;
+  const setPermission = (next: AgentChatPermission): void => {
+    setInteractionMode(next === 'plan' ? 'proposal-only' : 'project-tools');
+    // Planning also ends full access, so it never comes back unasked in the next chat.
+    setApprovalMode(next === 'plan' ? 'ask' : next);
   };
   // Kept with its conversation, so a new one never starts quietly restricted.
   const [focusChoice, setFocusChoice] = useState<{ readonly conversationId: string; readonly focus: AgentFocusChoice; readonly stepByStep?: true } | null>(null);
@@ -595,7 +602,6 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     const entry = { id: createConversationId(), text, mode: resolveAgentChatInteractionMode(interactionMode, text) };
     updateQueue(conversationIdRef.current, queue => first ? [entry, ...queue] : [...queue, entry]);
     setInput('');
-    setInteractionMode('project-tools');
     return true;
   };
   const planSteps = async (text: string): Promise<boolean> => {
@@ -644,7 +650,6 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
       if (await planSteps(text)) setInput('');
       return;
     }
-    setInteractionMode('project-tools');
     await sendTurn(text, true, mode);
   };
 
@@ -773,9 +778,9 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
   };
 
   const controller: AgentChatController = {
-    approvalMode,
+    permission,
+    setPermission,
     activity,
-    setApprovalMode,
     editFocus,
     focusAreas,
     setEditFocus: focus => setFocusChoice({ conversationId: activeConversationId, focus }),
@@ -786,8 +791,6 @@ export function AgentChatProvider({ activeProject, prepareProject, hasUnsavedTim
     editPlanSteps: steps => { if (plan) setPlan(steps.length ? editAgentPlanSteps(plan, steps) : null); },
     runPlan,
     dismissPlan: () => { if (!plan?.running) setPlan(null); },
-    interactionMode,
-    setInteractionMode,
     editDraft,
     hasUnsavedTimeline,
     applyEditDraft,

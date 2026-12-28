@@ -81,9 +81,9 @@ it('keeps proposal-only mode on a queued CLI turn without saving dirty edits', a
   }, createElement(Probe))));
   await act(async () => controller.setLocalChatRuntime('codex'));
   await act(async () => { void controller.sendMessage('Inspect the footage'); });
-  await act(async () => controller.setInteractionMode('proposal-only'));
+  await act(async () => controller.setPermission('plan'));
   await act(async () => controller.sendMessage('Trim this to 15 seconds'));
-  expect(controller.interactionMode).toBe('project-tools');
+  expect(controller.permission).toBe('plan');
   await act(async () => release());
   expect(prepare).toHaveBeenCalledOnce();
   expect(send.mock.calls[1]?.[0]).toMatchObject({
@@ -115,14 +115,14 @@ it('preserves an explicit proposal-only selection while project chat history hyd
   await act(async () => root.render(createElement(AgentChatProvider, { activeProject, hasUnsavedTimeline: true, prepareProject: prepare }, createElement(Probe))));
   expect(historyGet).toHaveBeenCalledWith({ projectId: activeProject.projectId, conversationId });
   expect(controller.isBusy).toBe(true);
-  await act(async () => controller.setInteractionMode('proposal-only'));
+  await act(async () => controller.setPermission('plan'));
   await act(async () => release());
   expect(controller.messages).toEqual(messages);
-  expect(controller.interactionMode).toBe('proposal-only');
+  expect(controller.permission).toBe('plan');
   await act(async () => controller.sendMessage('Trim the picture to 15 seconds.'));
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ conversationId, interactionMode: 'proposal-only', hasUnsavedTimeline: true }));
   expect(prepare).not.toHaveBeenCalled();
-  expect(controller.interactionMode).toBe('project-tools');
+  expect(controller.permission).toBe('plan');
  } finally { await act(async () => root.unmount()); }
 });
 
@@ -172,19 +172,48 @@ it('keeps full access on across chats and restarts until another mode is chosen'
  };
  try {
   let close = await open('first');
-  expect(controller.approvalMode).toBe('ask');
-  await act(async () => controller.setApprovalMode('full-access'));
+  expect(controller.permission).toBe('ask');
+  await act(async () => controller.setPermission('full-access'));
   await close();
   close = await open('second');
-  expect(controller.approvalMode).toBe('full-access');
+  expect(controller.permission).toBe('full-access');
   await act(async () => controller.sendMessage('Trim it.'));
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ approvalMode: 'full-access' }));
-  await act(async () => controller.setApprovalMode('ask'));
+  await act(async () => controller.setPermission('ask'));
   await close();
   close = await open('third');
-  expect(controller.approvalMode).toBe('ask');
+  expect(controller.permission).toBe('ask');
   await close();
  } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps Plan only on until another permission is chosen, and never falls back to full access', async () => {
+ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+ const stored = new Map<string, string>();
+ vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } });
+ const ended = { ok: true, value: { messages: [], pendingApproval: null, status: 'idle' } };
+ const send = vi.fn(async (_input: unknown) => ended);
+ Object.assign(window, { videoTool: { agentChatHistoryList: async () => ({ ok: true, value: [] }), agentChatSend: send } });
+ let controller!: ReturnType<typeof useAgentChat>;
+ function Probe() { controller = useAgentChat(); return null; }
+ const root = createRoot(document.createElement('div'));
+ const open = (projectId: string) => act(async () => root.render(createElement(AgentChatProvider, { activeProject: { projectId, name: projectId, assetCount: 1, trackCount: 1 } }, createElement(Probe))));
+ try {
+  await open('plan-first');
+  await act(async () => controller.setPermission('full-access'));
+  await act(async () => controller.setPermission('plan'));
+  for (const text of ['Trim it.', 'Make it shorter.']) await act(async () => controller.sendMessage(text));
+  expect(send.mock.calls.map(call => call[0])).toEqual([
+   expect.objectContaining({ interactionMode: 'proposal-only', approvalMode: 'ask' }),
+   expect.objectContaining({ interactionMode: 'proposal-only', approvalMode: 'ask' })
+  ]);
+  await act(async () => controller.setPermission('auto-edit'));
+  await act(async () => controller.sendMessage('Go ahead.'));
+  expect(send.mock.calls[2]?.[0]).toMatchObject({ interactionMode: 'project-tools', approvalMode: 'auto-edit' });
+  await act(async () => controller.setPermission('plan'));
+  await open('plan-second');
+  expect(controller.permission).toBe('ask');
+ } finally { await act(async () => root.unmount()); vi.unstubAllGlobals(); }
 });
 
 it('shares conversation, draft and pending work across edit tabs of one root project', async () => {
