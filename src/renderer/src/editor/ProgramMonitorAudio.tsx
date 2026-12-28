@@ -3,9 +3,11 @@ import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import type { ProgramMonitorAudioLayer } from './programMonitorPreview';
 import { createTimelineMediaFollower, syncTimelineMediaPlayback, syncTimelineMediaVolume } from './programMonitorMediaSync';
 
-export function ProgramMonitorAudio({ projectId, layer, playing, muted, level }: {
+export function ProgramMonitorAudio({ projectId, layer, stretch, playing, muted, level }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorAudioLayer;
+  /** Counts the left-out parts already jumped over. */
+  readonly stretch: number;
   readonly playing: boolean;
   readonly muted: boolean;
   /** Turns every sound of the edit down together. */
@@ -26,8 +28,8 @@ export function ProgramMonitorAudio({ projectId, layer, playing, muted, level }:
   }, [assetId, projectId]);
 
   useEffect(() => {
-    follow(audioRef.current, { sourceTimeMs: layer.sourceTimeMs, speed, playing });
-  }, [follow, url, layer.sourceTimeMs, speed, playing]);
+    follow(audioRef.current, { sourceTimeMs: layer.sourceTimeMs, speed, playing, stretch });
+  }, [follow, url, layer.sourceTimeMs, speed, playing, stretch]);
 
   useEffect(() => {
     syncTimelineMediaVolume({ media: audioRef.current, volume: layer.mediaVolume * level });

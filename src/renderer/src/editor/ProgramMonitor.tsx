@@ -33,6 +33,7 @@ import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
 import { socialSafeArea } from '../../../shared/socialSafeArea';
+import { leftOutOnTimeline } from '../../../shared/leftOut';
 import { useSmoothPlayhead } from './useSmoothPlayhead';
 import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import { useExportFrame } from './exportFramePreference';
@@ -128,7 +129,9 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const timeline = project?.timeline, assets = project?.assets;
   const timelineView = useMemo(() => timeline === undefined || assets === undefined ? null : buildTimelineView(timeline, assets), [timeline, assets]);
   const durationMs = timelineView?.durationMs ?? 0;
-  const playheadMs = useSmoothPlayhead(editor.playheadMs, editor.isPlaying, durationMs);
+  const gone = useMemo(() => timeline === undefined || assets === undefined ? [] : leftOutOnTimeline(timeline, assets), [timeline, assets]);
+  const playheadMs = useSmoothPlayhead(editor.playheadMs, editor.isPlaying, durationMs, gone);
+  const stretch = gone.filter(range => range.endMs <= playheadMs).length;
   const previewInput = project === null ? null : {
     assets: project.assets,
     frameHeight: titleReferenceFrame?.height,
@@ -137,7 +140,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
     timeline: project.timeline
   };
   const previewState = previewInput === null ? null : buildProgramMonitorPreview(previewInput);
-  const upcoming = previewInput === null || !editor.isPlaying ? null : upcomingProgramMonitorPreview(previewInput);
+  const upcoming = previewInput === null || !editor.isPlaying ? null : upcomingProgramMonitorPreview(previewInput, gone);
   const primaryVisualLayer = previewState?.primaryVisualLayer ?? null;
   const primaryAudioLayer = previewState?.audioLayers[0];
   const asset = firstPreviewLayerAsset(primaryVisualLayer, primaryAudioLayer) ?? editor.selectedAsset;
@@ -310,8 +313,8 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   }, [editor.setIsPlaying]);
 
   useEffect(() => {
-    follow(mediaRef.current, { sourceTimeMs: mediaSourceTimeMs, speed: mediaSpeed, playing: editor.isPlaying });
-  }, [editor.isPlaying, follow, mediaSourceTimeMs, mediaSpeed, playerKey, readyAttemptId]);
+    follow(mediaRef.current, { sourceTimeMs: mediaSourceTimeMs, speed: mediaSpeed, playing: editor.isPlaying, stretch });
+  }, [editor.isPlaying, follow, mediaSourceTimeMs, mediaSpeed, playerKey, readyAttemptId, stretch]);
 
   useEffect(() => {
     syncTimelineMediaVolume({ media: mediaRef.current, volume: mediaVolume });
@@ -440,7 +443,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
       <h2 id="program-monitor-title" className="visually-hidden">{t('Program Monitor')}</h2>
       {projectId !== null && audioLayers.map(layer => (
         <ProgramMonitorAudio key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
-          projectId={projectId} layer={layer} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} />
+          projectId={projectId} layer={layer} stretch={stretch} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} />
       ))}
       {finishedSound.status === 'ready' && <FinishedSoundAudio key={finishedSound.url} url={finishedSound.url} playheadMs={editor.playheadMs} playing={editor.isPlaying} muted={previewMuted} level={soundLevel} />}
 
@@ -466,7 +469,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             )}
             {projectId !== null && titleReferenceFrame !== null && [...otherPictures, ...waitingPictures].map((layer, index) => (
               <ProgramMonitorPicture key={playerKeyOf(layer)} standby={index >= otherPictures.length}
-                projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} style={pictureStyle(layer.effects, layer.asset)} />
+                projectId={projectId} layer={layer} stretch={stretch} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} style={pictureStyle(layer.effects, layer.asset)} />
             ))}
             {preview}
             {players.map(player => (
@@ -480,7 +483,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
               </div>
             ))}
             {projectId !== null && dissolve !== null && (
-              <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} playing={editor.isPlaying}
+              <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} stretch={stretch} playing={editor.isPlaying}
                 covering={!readyPreviewIsActivePlaybackClip || !paintedPlayers.has(playerKey)} styleFor={layer => pictureStyle(layer.effects, layer.asset)} />
             )}
             {blackOverlayStyle === undefined ? null : <div aria-hidden="true" style={blackOverlayStyle} />}

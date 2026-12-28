@@ -5,9 +5,11 @@ import { createTimelineMediaFollower, syncTimelineMediaPlayback, syncTimelineMed
 import type { ProgramMonitorVisualLayer } from './programMonitorPreview';
 
 /** A picture shown together with the main one, such as another row of a stacked layout. */
-export function ProgramMonitorPicture({ projectId, layer, frame, playing, muted, level, standby = false, style: placed }: {
+export function ProgramMonitorPicture({ projectId, layer, stretch, frame, playing, muted, level, standby = false, style: placed }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorVisualLayer;
+  /** Counts the left-out parts already jumped over. */
+  readonly stretch: number;
   readonly frame: { readonly width: number; readonly height: number };
   readonly playing: boolean;
   readonly muted: boolean;
@@ -34,8 +36,8 @@ export function ProgramMonitorPicture({ projectId, layer, frame, playing, muted,
   }, [assetId, projectId]);
 
   useEffect(() => {
-    follow(videoRef.current, { sourceTimeMs: layer.sourceTimeMs, speed, playing: running });
-  }, [follow, url, layer.sourceTimeMs, speed, running]);
+    follow(videoRef.current, { sourceTimeMs: layer.sourceTimeMs, speed, playing: running, stretch });
+  }, [follow, url, layer.sourceTimeMs, speed, running, stretch]);
 
   useEffect(() => {
     syncTimelineMediaVolume({ media: videoRef.current, volume: Math.min(1, layer.effects.volume * level) });

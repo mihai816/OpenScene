@@ -57,6 +57,8 @@ const CLOSE_SECONDS = 0.04;
 const CATCH_UP_SECONDS = 0.5;
 /** A target that moved by more than playing explains: a scrub or a cut inside one file. */
 const JUMP_SECONDS = 0.2;
+/** After a skip only a picture that is already right may stay. */
+const SKIP_SECONDS = 0.02;
 /** A seek needs time to land. Seeking again before that only starts the wait over. */
 const SEEK_COOLDOWN_MS = 1_000;
 
@@ -64,6 +66,8 @@ export type TimelineMediaTarget = {
   readonly sourceTimeMs: number | null;
   readonly speed: number;
   readonly playing: boolean;
+  /** Changes when playing jumped over something, however short, so that part is never played through. */
+  readonly stretch?: number;
 };
 
 export type TimelineMediaFollower = (media: TimelineMediaElement | null, target: TimelineMediaTarget, nowMs?: number) => void;
@@ -77,10 +81,10 @@ export type TimelineMediaFollower = (media: TimelineMediaElement | null, target:
  */
 export function createTimelineMediaFollower(): TimelineMediaFollower {
   let followed: TimelineMediaElement | null = null;
-  let last: { readonly targetSeconds: number; readonly atMs: number } | null = null;
+  let last: { readonly targetSeconds: number; readonly atMs: number; readonly stretch: number } | null = null;
   let soughtAtMs = Number.NEGATIVE_INFINITY;
 
-  return (media, { sourceTimeMs, speed, playing }, nowMs = performance.now()) => {
+  return (media, { sourceTimeMs, speed, playing, stretch = 0 }, nowMs = performance.now()) => {
     if (media !== followed) {
       followed = media;
       last = null;
@@ -98,10 +102,11 @@ export function createTimelineMediaFollower(): TimelineMediaFollower {
       return;
     }
     const jumped = last === null || Math.abs(targetSeconds - last.targetSeconds - (nowMs - last.atMs) / 1_000 * speed) > JUMP_SECONDS;
-    last = { targetSeconds, atMs: nowMs };
+    const skipped = last !== null && last.stretch !== stretch;
+    last = { targetSeconds, atMs: nowMs, stretch };
     const drift = targetSeconds - media.currentTime;
     const distance = Math.abs(drift);
-    const seek = jumped
+    const seek = skipped ? distance > SKIP_SECONDS : jumped
       ? distance > TIMELINE_MEDIA_SYNC_TOLERANCE_SECONDS
       : distance > CATCH_UP_SECONDS && media.seeking !== true && nowMs - soughtAtMs > SEEK_COOLDOWN_MS;
     if (seek) {

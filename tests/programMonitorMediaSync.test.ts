@@ -167,6 +167,14 @@ describe('program monitor media synchronization', () => {
       expect([media.seeks, media.currentTime]).toEqual([2, 1.55]);
     });
 
+    it('seeks over a short left-out part instead of playing through it', () => {
+      const media = new CountingMedia(1), follow = createTimelineMediaFollower();
+      follow(media, { sourceTimeMs: 1_000, speed: 1, playing: true, stretch: 0 }, 0);
+      media.run(30);
+      follow(media, { sourceTimeMs: 1_090, speed: 1, playing: true, stretch: 1 }, 30);
+      expect([media.seeks, media.currentTime]).toEqual([1, 1.09]);
+    });
+
     it('gives a seek time to land before trying again', () => {
       const media = new CountingMedia(0), follow = createTimelineMediaFollower();
       follow(media, { sourceTimeMs: 0, speed: 1, playing: true }, 0);

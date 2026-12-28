@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { playedMsAt, timelineMsAfterPlaying } from '../../../shared/leftOut';
+import type { TimelineRange } from '../../../shared/retainTimelineRanges';
+
 /** About 30 pictures a second, enough for captions and zooms without redrawing on every refresh of a fast screen. */
 const FRAME_MS = 30;
 /** How far the picture may run past the last known playhead, for when that one is late. */
@@ -23,17 +26,19 @@ export function nextPlayheadEstimate(estimate: PlayheadEstimate, playheadMs: num
  * The playhead between the editor's ten updates a second.
  *
  * The whole editor redraws on each of those, so the preview fills in the steps
- * itself. Paused, it is exactly the editor's playhead.
+ * itself. Paused, it is exactly the editor's playhead. Parts that were left out
+ * are jumped over here too: all sums are in played time, which has no such parts.
  */
-export function useSmoothPlayhead(playheadMs: number, playing: boolean, durationMs: number): number {
+export function useSmoothPlayhead(playheadMs: number, playing: boolean, durationMs: number, gone: readonly TimelineRange[]): number {
+  const played = playedMsAt(gone, playheadMs);
   const estimate = useRef<PlayheadEstimate | null>(null);
-  const seen = useRef(playheadMs);
+  const seen = useRef(played);
   const [shownMs, setShownMs] = useState<number | null>(null);
 
   useEffect(() => {
-    seen.current = playheadMs;
-    if (estimate.current !== null) estimate.current = nextPlayheadEstimate(estimate.current, playheadMs, performance.now());
-  }, [playheadMs]);
+    seen.current = played;
+    if (estimate.current !== null) estimate.current = nextPlayheadEstimate(estimate.current, played, performance.now());
+  }, [played]);
 
   useEffect(() => {
     if (!playing) return;
@@ -54,8 +59,11 @@ export function useSmoothPlayhead(playheadMs: number, playing: boolean, duration
     };
   }, [playing]);
 
-  if (!playing || shownMs === null) return playheadMs;
-  // A scrub shows at once rather than on the next picture. Never the end itself: nothing is on screen there.
-  const current = Math.abs(shownMs - playheadMs) > MAX_AHEAD_MS ? playheadMs : shownMs;
-  return Math.min(current, Math.max(playheadMs, durationMs - 1));
+  if (!playing) return playheadMs;
+  // A scrub shows at once rather than on the next picture.
+  const current = timelineMsAfterPlaying(gone, shownMs === null || Math.abs(shownMs - played) > MAX_AHEAD_MS ? played : shownMs);
+  if (current < durationMs) return current;
+  // Never the end itself, where nothing is on screen, nor a left-out part that runs up to it.
+  const last = gone.at(-1);
+  return Math.max(0, (last !== undefined && last.endMs >= durationMs ? last.startMs : durationMs) - 1);
 }

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import type { ProgramMonitorDissolve, ProgramMonitorDissolveLayer } from './programMonitorPreview';
 import { createTimelineMediaFollower, syncTimelineMediaPlayback, syncTimelineMediaTime } from './programMonitorMediaSync';
 
-function DissolvePicture({ projectId, layer, playing, style, onReady }: {
+function DissolvePicture({ projectId, layer, stretch, playing, style, onReady }: {
   readonly projectId: string;
   readonly layer: ProgramMonitorDissolveLayer;
+  readonly stretch: number;
   readonly playing: boolean;
   readonly style: CSSProperties;
   readonly onReady: (clipId: string) => void;
@@ -25,8 +26,8 @@ function DissolvePicture({ projectId, layer, playing, style, onReady }: {
   const [follow] = useState(createTimelineMediaFollower);
   const shouldPlay = playing && !layer.held;
   useEffect(() => {
-    follow(videoRef.current, { sourceTimeMs: layer.sourceTimeMs, speed: layer.speed, playing: shouldPlay });
-  }, [follow, url, layer.sourceTimeMs, layer.speed, shouldPlay]);
+    follow(videoRef.current, { sourceTimeMs: layer.sourceTimeMs, speed: layer.speed, playing: shouldPlay, stretch });
+  }, [follow, url, layer.sourceTimeMs, layer.speed, shouldPlay, stretch]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -54,9 +55,10 @@ function DissolvePicture({ projectId, layer, playing, style, onReady }: {
  * black, and it outlives the crossfade only until the monitor has the next
  * picture on screen.
  */
-export function ProgramMonitorDissolvePreview({ projectId, dissolve, playing, covering, styleFor }: {
+export function ProgramMonitorDissolvePreview({ projectId, dissolve, stretch, playing, covering, styleFor }: {
   readonly projectId: string;
   readonly dissolve: ProgramMonitorDissolve;
+  readonly stretch: number;
   readonly playing: boolean;
   /** The monitor has nothing to show yet, so a finished crossfade keeps its last picture up. */
   readonly covering: boolean;
@@ -68,7 +70,7 @@ export function ProgramMonitorDissolvePreview({ projectId, dissolve, playing, co
   const visible = ready.has(to.clip.id) && (phase === 'during' ? ready.has(from.clip.id) : phase === 'after' && covering);
   return (
     <div className="program-monitor__dissolve" data-crossfade={visible ? 'visible' : 'hidden'} aria-hidden="true" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-      {[from, to].map(layer => <DissolvePicture key={layer.clip.id} projectId={projectId} layer={layer} playing={playing} style={styleFor(layer)} onReady={onReady} />)}
+      {[from, to].map(layer => <DissolvePicture key={layer.clip.id} projectId={projectId} layer={layer} stretch={stretch} playing={playing} style={styleFor(layer)} onReady={onReady} />)}
     </div>
   );
 }

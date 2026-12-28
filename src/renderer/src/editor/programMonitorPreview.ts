@@ -1,3 +1,5 @@
+import { afterLeftOut, playedMsAt } from '../../../shared/leftOut';
+import type { TimelineRange } from '../../../shared/retainTimelineRanges';
 import { heardTimeline } from '../../../shared/trackSound';
 import { clipFadeFactor } from '../../../shared/clipFades';
 import { keyframedValue } from '../../../shared/clipKeyframes';
@@ -303,11 +305,14 @@ export function programMonitorPlayerKey(timeline: TimelineDocument, layer: Pick<
 }
 
 /** The pictures the next clip start brings, soon enough to load them, or null when none is near. */
-export function upcomingProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview | null {
+export function upcomingProgramMonitorPreview(input: ProgramMonitorPreviewInput, gone: readonly TimelineRange[] = []): ProgramMonitorPreview | null {
   let nextMs = Number.POSITIVE_INFINITY;
   for (const track of input.timeline.tracks) {
     if (track.kind !== 'video') continue;
     for (const clip of track.clips) if (clip.timelineStartMs > input.playheadMs) nextMs = Math.min(nextMs, clip.timelineStartMs);
   }
-  return nextMs - input.playheadMs > NEXT_CLIP_LEAD_MS ? null : buildProgramMonitorPreview({ ...input, playheadMs: nextMs });
+  if (nextMs === Number.POSITIVE_INFINITY) return null;
+  // Where playing lands when the start of that clip was left out.
+  nextMs = afterLeftOut(gone, nextMs);
+  return playedMsAt(gone, nextMs) - playedMsAt(gone, input.playheadMs) > NEXT_CLIP_LEAD_MS ? null : buildProgramMonitorPreview({ ...input, playheadMs: nextMs });
 }
