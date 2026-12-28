@@ -136,6 +136,8 @@ export class ShortsService {
     if (input.referenceAssetId && !project.assets.some(item => item.id === input.referenceAssetId && item.kind === 'video')) {
       return fail('ASSET_NOT_FOUND', 'Choose a reference video from this project.');
     }
+    const song = input.musicAssetId === undefined ? undefined : project.assets.find(item => item.id === input.musicAssetId && item.kind === 'audio');
+    if (input.musicAssetId !== undefined && !song?.metadata) return fail('ASSET_NOT_FOUND', 'The song could not be read. Choose another one.');
     const referenceDraft = project.ai?.transcriptionDraft;
     const referenceTranscript = input.referenceAssetId && referenceDraft?.sourceAssetId === input.referenceAssetId
       ? referenceDraft.cues.slice(0, 40).map(cue => cue.text).join(' ').slice(0, 4000) : undefined;
@@ -183,7 +185,7 @@ export class ShortsService {
           return;
         }
         await this.prepareMaterialization(job.id, candidateIds);
-        await this.createProjects(selected, candidateIds, signal, input.sourceMode === 'timeline' ? sourceInput : undefined);
+        await this.createProjects(selected, candidateIds, signal, input.sourceMode === 'timeline' ? sourceInput : undefined, song);
       } finally {
         await Promise.all([
           temporaryProjectId ? this.deps.projects.delete(temporaryProjectId) : undefined,
@@ -410,7 +412,7 @@ export class ShortsService {
     await this.patch(id, { stage: 'creating', cleanupComplete: false, items: candidateIds.map(candidateId => ({ candidateId, status: 'creating' })) });
   }
 
-  private async createProjects(job: ShortsJob, candidateIds: readonly string[], signal: AbortSignal, timelineSource?: ShortsStartInput): Promise<void> {
+  private async createProjects(job: ShortsJob, candidateIds: readonly string[], signal: AbortSignal, timelineSource?: ShortsStartInput, song?: MediaAsset): Promise<void> {
     let sourceSha256: string | undefined;
     for (const [index, candidateId] of candidateIds.entries()) {
       if (signal.aborted) break;
@@ -446,7 +448,8 @@ export class ShortsService {
           signal.throwIfAborted();
           const placed = section ? withinSection(recipe, await this.deps.measureSource(project.id, imported.id)) : recipe;
           const asset = await this.deps.assets.updateMetadata({ projectId: project.id, assetId: imported.id, ...placed.sourceDimensions, durationMs: placed.sourceDurationMs });
-          const timeline = buildShortsTimeline(asset, placed);
+          const timeline = buildShortsTimeline(asset, placed, song && await this.copySong(job.sourceProjectId, song, project.id));
+          signal.throwIfAborted();
           let exportJobId: string | undefined;
           if (timelineSource) {
             await this.deps.projects.saveTimeline(project.id, timeline);
@@ -469,6 +472,16 @@ export class ShortsService {
     if (signal.aborted) {
       for (const item of this.jobs.get(job.id)!.items) if (item.status === 'creating') await this.item(job.id, item.candidateId, { status: 'cancelled' });
     } else await this.finish(job.id);
+  }
+
+  /** Every short keeps its own copy, like it does of the video. */
+  private async copySong(sourceProjectId: string, song: MediaAsset, projectId: string): Promise<MediaAsset> {
+    const source = await this.deps.assets.openPlaybackSource(sourceProjectId, song.id);
+    if (!source) throw new Error('The song is no longer available. Choose it again.');
+    try {
+      const copy = await this.deps.assets.import({ projectId, sourcePath: source.filePath, displayName: song.displayName, kind: 'audio', mimeType: song.mimeType });
+      return await this.deps.assets.updateMetadata({ projectId, assetId: copy.id, durationMs: song.metadata!.durationMs });
+    } finally { await source.file.close(); }
   }
 
   private async item(id: string, candidateId: string, patch: Partial<ShortsItem>): Promise<void> {

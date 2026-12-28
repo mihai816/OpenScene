@@ -8,6 +8,9 @@
 .studio-way p { margin: 0; font-size: var(--type-control); }
 .studio-way small { color: var(--os-ui-fg-muted); font-size: var(--type-control); }
 .studio-way__actions { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
+/* Two ways to choose leave no room for the note beside them. */
+.studio-choice--stacked { grid-template-columns: 64px minmax(0, 1fr); }
+.studio-choice--stacked > span { grid-column: 2; }
 .studio-choice--narrow { grid-template-columns: 1fr; align-content: start; padding: var(--os-space-3); background: var(--card); border-block-end: 1px solid var(--os-ui-border); }
 /* In the chat it is one of many small controls. Here it is a choice of its own and has to look like one. */
 .studio-choice__picker .agent-model-picker__trigger, .studio-choice__picker .agent-model-picker > button { border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-sm); background: var(--os-ui-surface, transparent); padding-inline: var(--os-space-2); }
