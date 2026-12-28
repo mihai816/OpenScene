@@ -6,6 +6,7 @@ import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFil
 import { rangesLength, usableRanges } from '../../../shared/leftOut';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { useI18n, type Translate } from '../i18n';
+import { ClipNotesBar, useClipNotes } from '../clipNotes';
 import { ClipPicture } from './clipPicture';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
@@ -35,6 +36,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
   const project = editor.project;
   const usage = project === null ? new Map<string, number>() : countTimelineAssetUsage(project.timeline);
   const kind = filter ?? 'video';
+  const clipNotes = useClipNotes(filter === undefined ? project?.id ?? null : null);
   const availableAssets = project?.assets.filter((asset) => asset.kind === kind) ?? [];
   const visibleAssets = mediaLibraryView(availableAssets, { ...filters, usage, durationMs: (asset) => asset.metadata?.durationMs ?? null });
   const assets: MediaLibraryAsset[] = visibleAssets.map((asset) => ({
@@ -45,12 +47,14 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     durationLabel: durationLabel(asset, editor.metadataProbeFailuresByAssetId[asset.id], t),
     usageCount: usage.get(asset.id) ?? 0,
     ready: mediaAssetReady(asset),
+    ...(clipNotes.status?.notes[asset.id] ? { note: { label: clipNotes.status.notes[asset.id]!.what, detail: [clipNotes.status.notes[asset.id]!.summary, clipNotes.status.notes[asset.id]!.people].filter(Boolean).join(' · ') } } : {}),
     ...(project !== null && asset.kind === 'video' ? { picture: <ClipPicture projectId={project.id} assetId={asset.id} durationMs={asset.metadata?.durationMs ?? null} /> } : {}),
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
   return <>
   <EditorMediaLibrary
+    status={filter === undefined ? <ClipNotesBar {...clipNotes} /> : null}
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}

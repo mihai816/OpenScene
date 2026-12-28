@@ -22,6 +22,7 @@ import { CUE_CLIP_LIMITS } from '../shared/visualCue';
 import { isCustomTitleFont, UNKNOWN_TITLE_FONT } from '../shared/titleTypography';
 import { customTitleFonts } from './customTitleFonts';
 import { FOLLOW_ZOOM } from '../shared/clipFraming';
+import type { ClipNote } from '../shared/clipNotes';
 import { STILL_REASONS, type SubjectTrackingMode } from '../shared/subjectTrackingMode';
 import { SUBJECT_SIZE } from '../shared/subjectTracking';
 import { followSubjectInProject, frameFollowedClip, SubjectTrackingError } from './subjectTracking';
@@ -91,6 +92,11 @@ const FALLBACK_CLIP_DURATION_MS = 5_000;
 
 function projectEditRevision(source: LocalProjectSnapshot): string {
   return createHash('sha256').update(JSON.stringify([source.id, source.updatedAt, source.timeline, source.assets])).digest('hex');
+}
+
+/** Without the bookkeeping the agent has no use for. */
+function agentNote({ what, kind, summary, people, moments, bestAtMs }: ClipNote) {
+  return { what, kind, summary, ...(people ? { people } : {}), moments, bestAtMs };
 }
 
 function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevision: string): void {
@@ -343,6 +349,8 @@ export class OpenVideoMcpServer {
   /** Used by the in-app chat tools only; see `publishAgentTools`. */
   public publishing: AgentPublishing | undefined;
   public instagramSounds: AgentInstagramSounds | undefined;
+  /** What the background look at each video found, by asset. */
+  public clipNotes: ((project: LocalProjectSnapshot) => Promise<ReadonlyMap<string, ClipNote>>) | undefined;
 
   public setTranscriptionService(service: TranscriptionService): void {
     this.transcriptionService = service;
@@ -380,6 +388,7 @@ export class OpenVideoMcpServer {
 
       const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets });
       const safeArea = socialSafeArea(frame);
+      const notes = await this.clipNotes?.(project).catch(() => undefined);
       return {
         success: true,
         project: {
@@ -395,7 +404,8 @@ export class OpenVideoMcpServer {
             width: asset.metadata?.width,
             height: asset.metadata?.height,
             // Parts of the file the user chose to leave out. The timeline still holds them, playing and exporting skip them.
-            ...(asset.leftOut ? { leftOut: asset.leftOut } : {})
+            ...(asset.leftOut ? { leftOut: asset.leftOut } : {}),
+            ...(notes?.has(asset.id) ? { note: agentNote(notes.get(asset.id)!) } : {})
           })),
           // The frame an export renders into, and whether output.set chose it.
           output: { ...frame, setBy: project.timeline.output === undefined ? 'leading-clip' : 'project' },

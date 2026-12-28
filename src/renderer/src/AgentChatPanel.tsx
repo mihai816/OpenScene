@@ -8,6 +8,7 @@ import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatM
 import { AgentChatQuestionCard } from './AgentChatQuestionCard';
 import { AgentTaskPlanCard } from './AgentTaskPlanCard';
 import { AgentWaiting } from './AgentWaiting';
+import { ClipNotesBar, useClipNotes } from './clipNotes';
 import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
@@ -229,6 +230,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   };
   const [denialFeedback, setDenialFeedback] = useState('');
   const pressure = contextPressure(contextUsage);
+  const clipNotes = useClipNotes(activeProject?.projectId ?? null);
 
   // Not on every edit of a step: that would move the text being typed.
   const planView = plan && `${plan.running}:${plan.steps.length}:${plan.running ? plan.steps.map(step => step.status).join() : ''}`;
@@ -417,6 +419,8 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
             <div ref={listEndRef} />
           </div>
         </div>
+
+        <ClipNotesBar {...clipNotes} />
 
         {pressure !== 'ok' && (
           <div className={`agent-chat-context-notice agent-chat-context-notice--${pressure}`} role="status">
