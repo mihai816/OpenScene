@@ -19,6 +19,10 @@
 
 A song that is there is marked **In my folder**. It plays in full in the list and with the video, also when Instagram has no preview, and reels are cut to its tempo. New files are found when the list is opened. The files are only read, are never sent anywhere, and the song still stays out of the project and the MP4: owning a recording does not allow publishing it, and Instagram adds its own licensed copy. Files with copy protection (M4P) cannot be used.
 
+### Using your own song in shorts
+
+**Choose a song from this computer**, under Music on Shorts editing, lists the songs in that folder and the sound files of the project, each with **Play** and **Use**. **Choose a file…** takes a song from anywhere else. Unlike a song from Instagram, it becomes part of the video: it is copied into the project and into every short, on a track named Music that starts at the first frame, and it is in the MP4. Kinds that projects do not keep, such as FLAC, are copied as M4A. The song steps back while somebody speaks, and the short is brought to the usual loudness. A project has one song at a time, so choosing one here replaces the one from Instagram and the other way round. Only post music you may use.
+
 ### Hearing it with the video
 
 A chosen song plays with the video in the preview, from the first frame, with a line under the player to switch it off and set the song and video volume. The same volumes are used when publishing. This is an estimate of the reel: Instagram may start the song at another point and may balance the sound differently. The preview Instagram supplies can be shorter than the video; the line then says where it ends. Music already on an audio track is heard as well, as it would be in the reel unless it is left out of the export.

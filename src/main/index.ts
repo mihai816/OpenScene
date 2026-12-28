@@ -70,7 +70,7 @@ import { ExportJobStore } from './exportJobStore';
 import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
 import { MUSIC_FOLDER_CHANNELS } from '../shared/musicFolder';
-import { MusicFolder } from './musicFolder';
+import { MusicFolder, useMusicFolderSong } from './musicFolder';
 import { instagramSongTempo } from './instagramSongTempo';
 import { createInstagramSoundService } from './instagramSounds';
 import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
@@ -628,6 +628,14 @@ async function installIpcHandlers(): Promise<void> {
       } catch { return fail('UNKNOWN_ERROR', 'The music folder could not be used. Choose another one.'); }
     });
   }
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.songs, event => isWorkspaceSender(event) ? ok(musicFolder.list()) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.play, async (event, songId: unknown) => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
+    const sound = typeof songId === 'string' ? await musicFolder.playById(songId, AbortSignal.timeout(60_000)).catch(() => null) : null;
+    return sound ? ok(sound) : fail('ASSET_NOT_FOUND', 'This song could not be read. Choose another one.');
+  });
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.use, (event, payload: unknown) => isWorkspaceSender(event)
+    ? useMusicFolderSong({ folder: musicFolder, projects: projectStore, assets: assetLibraryStore }, payload) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));

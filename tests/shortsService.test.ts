@@ -212,6 +212,30 @@ describe('local multi-shorts service', () => {
     expect(s.transcription.start).toHaveBeenCalledTimes(hasSoundTrack ? 1 : 0);
   });
 
+  it('lays a song from this computer under every short, in a copy of its own, quieter while somebody speaks', async () => {
+    const s = await setup();
+    const songPath = join(s.root, 'song.mp3'); await writeFile(songPath, 'song bytes');
+    const imported = await s.assets.import({ projectId: s.project.id, sourcePath: songPath, displayName: 'Trage de fiare.mp3', kind: 'audio', mimeType: 'audio/mpeg' });
+    const request = { ...s.request, outputMode: 'edit-tabs' as const, musicAssetId: imported.id };
+    // Its length is needed to place it.
+    expect(await s.service.start(request)).toMatchObject({ ok: false, error: { code: 'ASSET_NOT_FOUND' } });
+    await s.assets.updateMetadata({ projectId: s.project.id, assetId: imported.id, durationMs: 3_000 });
+    expect(await s.service.start({ ...request, musicAssetId: s.asset.id })).toMatchObject({ ok: false, error: { code: 'ASSET_NOT_FOUND' } });
+    expect(parseShortsStart({ ...request, outputMode: undefined })).toBeNull();
+
+    const job = await settled(s.service, value(await s.service.start(request)).id);
+    expect(job, JSON.stringify(job)).toMatchObject({ stage: 'completed' });
+    expect(job.items).toHaveLength(2);
+    for (const item of job.items) {
+      const child = (await s.projects.open(item.resultProjectId!))!, song = child.assets.find(asset => asset.kind === 'audio')!, track = child.timeline.tracks.find(entry => entry.kind === 'audio')!;
+      expect(song).toMatchObject({ displayName: 'Trage de fiare.mp3', metadata: { durationMs: 3_000 } });
+      // A song that is shorter than the short ends before it.
+      expect(track).toMatchObject({ name: 'Music', mix: { duckDb: 14 }, clips: [{ assetId: song.id, timelineStartMs: 0, sourceStartMs: 0, sourceEndMs: 3_000 }] });
+      expect(child.timeline.loudnessLufs).toBe(-14);
+      expect(await s.assets.getPlaybackSource(child.id, song.id)).not.toBeNull();
+    }
+  });
+
   const cueClips = (candidates = [{ id: 'shorts:cue:1', startMs: 30_000, endMs: 45_000, reason: 'Deadlifting', evidenceIds: ['visual-cue:30000:45000'], context: { completeThought: true, notes: '' }, focus: { x: 0.5, y: 0.5 } }]) =>
     vi.fn<NonNullable<ConstructorParameters<typeof ShortsService>[0]['findCueClips']>>(async () => ({ status: 'completed', candidates, warnings: ['1 more part fits the description, near 6:20.'] }));
 
