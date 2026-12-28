@@ -10,6 +10,11 @@ export function finishedSoundUrl(id: string): string {
   return `${MEDIA_PLAYBACK_SCHEME}://finished-sound/${encodeURIComponent(id)}`;
 }
 
+/** A path-free URL for the small video of a finished reel. */
+export function reelPreviewUrl(id: string): string {
+  return `${MEDIA_PLAYBACK_SCHEME}://reel-preview/${encodeURIComponent(id)}`;
+}
+
 /** A path-free URL for reviewing a generated video before project import. */
 export function videoPreviewUrl(jobId: string): string {
   return `${MEDIA_PLAYBACK_SCHEME}://video-preview/${encodeURIComponent(jobId)}`;

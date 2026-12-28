@@ -3,8 +3,9 @@ import type { ShortsStartInput } from './shortsTypes';
 import { CUE_CLIP_LIMITS } from './visualCue';
 export const isShortsId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);
 export function parseShortsStart(value: unknown): ShortsStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode', 'referenceNotes', 'referenceAssetId', 'visualCue', 'wholePicture']) ||
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode', 'referenceNotes', 'referenceAssetId', 'musicAssetId', 'visualCue', 'wholePicture']) ||
     (value.referenceAssetId !== undefined && !isShortsId(value.referenceAssetId)) ||
+    (value.musicAssetId !== undefined && (!isShortsId(value.musicAssetId) || value.outputMode !== 'edit-tabs')) ||
     (value.referenceNotes !== undefined && (typeof value.referenceNotes !== 'string' || value.referenceNotes.length > 4000)) ||
     (value.visualCue !== undefined && (typeof value.visualCue !== 'string' || !value.visualCue.trim() || value.visualCue.length > CUE_CLIP_LIMITS.maxCueLength)) ||
     (value.wholePicture !== undefined && value.wholePicture !== true) ||

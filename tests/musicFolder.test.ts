@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readSoundEnergy } from '../src/main/audioAnalysis';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
 import { createInstagramSoundService } from '../src/main/instagramSounds';
-import { MusicFolder } from '../src/main/musicFolder';
+import { AssetLibraryStore } from '../src/main/assetLibraryStore';
+import { MusicFolder, useMusicFolderSong } from '../src/main/musicFolder';
+import { ProjectStore } from '../src/main/projectStore';
 import { matchesFileName, sameSong } from '../src/shared/instagramSounds';
 
 let root: string, music: string;
@@ -52,6 +54,27 @@ describe('the music folder', () => {
     await songs.choose(music); await songs.refresh();
     expect(songs.status().songs).toBe(0);
   });
+  it('lists every song, plays it by its id and puts it into a project once', async () => {
+    await writeFile(join(music, 'Dani - Trage De Fiare.mp3'), 'one');
+    await writeFile(join(music, 'Phonk', 'track07.mp3'), 'two');
+    const songs = folder({ 'track07.mp3': { title: 'Back In Black', by: 'AC/DC' } });
+    await songs.choose(music); await songs.refresh();
+    const listed = songs.list();
+    expect(listed.map(({ title, by, file }) => [title, by, file])).toEqual([['Back In Black', 'AC/DC', 'track07.mp3'], ['Dani - Trage De Fiare', undefined, 'Dani - Trage De Fiare.mp3']]);
+    // The window never learns where the files are.
+    expect(JSON.stringify(listed)).not.toContain('Phonk');
+    expect(Buffer.from((await songs.playById(listed[0]!.id, live()))!.bytes).toString()).toBe('two');
+    expect(await songs.playById('0'.repeat(32), live())).toBeNull();
+
+    const projects = new ProjectStore(join(root, 'projects')), assets = new AssetLibraryStore(join(root, 'projects'), projects), deps = { folder: songs, projects, assets };
+    const project = await projects.create({ name: 'Gym' }), payload = { projectId: project.id, songId: listed[1]!.id };
+    const first = await useMusicFolderSong(deps, payload), again = await useMusicFolderSong(deps, payload);
+    expect(first).toMatchObject({ ok: true, value: { kind: 'audio', displayName: 'Dani - Trage De Fiare.mp3', mimeType: 'audio/mpeg' } });
+    expect(again).toEqual(first);
+    expect((await projects.open(project.id))!.assets).toHaveLength(1);
+    for (const bad of [{ ...payload, songId: '../secret.mp3' }, { ...payload, path: 'C:/x.mp3' }, null]) expect(await useMusicFolderSong(deps, bad)).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(await useMusicFolderSong(deps, { ...payload, songId: '0'.repeat(32) })).toMatchObject({ ok: false, error: { code: 'ASSET_NOT_FOUND' } });
+  });
   it('comes before what Instagram offers, and marks the songs in the list', async () => {
     await writeFile(join(music, 'Artist - Song 1.mp3'), 'mine');
     const songs = folder(); await songs.choose(music); await songs.refresh();
@@ -77,6 +100,12 @@ describe('the music folder', () => {
     expect(converted.mimeType).toBe('audio/mp4');
     expect(Buffer.from(converted.bytes).includes('mp4a')).toBe(true);
     expect(await songs.play({ id: '2', title: 'Test Tune', by: 'Band flac' }, live())).toMatchObject({ mimeType: 'audio/flac' });
+    // A project does not keep FLAC, so it gets the song as M4A.
+    const flac = songs.list().find(song => song.by === 'Band flac')!, file = (await songs.fileFor(flac.id, live()))!;
+    expect([flac.file, file.name]).toEqual(['b.m4a', 'b.m4a']);
+    expect((await readFile(file.path)).includes('mp4a')).toBe(true);
+    await file.discard();
+    await expect(readFile(file.path)).rejects.toThrow();
     // Playlists that call themselves songs, pointing at another file.
     await writeFile(join(music, 'Band - Fake One.mp3'), `#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:2,\nfile:${join(music, 'b.flac').replaceAll('\\', '/')}\n#EXT-X-ENDLIST\n`);
     await writeFile(join(music, 'Band - Fake Two.wma'), `ffconcat version 1.0\nfile b.flac\n`);

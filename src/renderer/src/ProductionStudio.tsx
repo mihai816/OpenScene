@@ -11,7 +11,8 @@ import { ReelTemplateStudio } from './ReelTemplateStudio';
 import { PeopleStudio } from './PeopleStudio';
 import { ShotStudio } from './ShotStudio';
 import { useI18n } from './i18n';
-import { takeSongOver } from './editor/instagramSongPreference';
+import { takeSongOver, useInstagramSong } from './editor/instagramSongPreference';
+import { useOwnSong } from './editor/ownSongPreference';
 import { StudioModel, StudioMusic } from './StudioChoices';
 import { Button, Textarea } from '../components/ui';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
@@ -54,6 +55,9 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
   const [cue, setCue] = useState('');
   const [wholePicture, setWholePicture] = useState(false);
   const [count, setCount] = useState(3);
+  // A song chosen on Instagram is added when the video is published, so only one from this computer goes into the shorts.
+  const { song: instagramSong } = useInstagramSong(projectId), { ownSong } = useOwnSong(editor.project), music = instagramSong ? null : ownSong;
+  const musicProblem = !music || music.metadata ? '' : editor.metadataProbeFailuresByAssetId[music.id] === undefined ? 'Reading your song…' : 'The song cannot be read. Choose another one.';
   const [jobs, setJobs] = useState<readonly ShortsJob[]>([]);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
@@ -107,7 +111,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
 
   const start = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    if (starting || running || !selectedId || !modelReady) return;
+    if (starting || running || !selectedId || !modelReady || musicProblem) return;
     setStarting(true);
     setError('');
     try {
@@ -120,7 +124,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
         ...(reasoningEffort ? { reasoningEffort } : {}),
         requestedCount: cue.trim() ? count : Math.min(count, 5), referenceNotes: reference.trim(),
         ...(cue.trim() ? { visualCue: cue.trim(), ...(wholePicture ? { wholePicture: true as const } : {}) } : {}),
-        ...(referenceAssetId ? { referenceAssetId } : {})
+        ...(referenceAssetId ? { referenceAssetId } : {}),
+        ...(music ? { musicAssetId: music.id } : {})
       });
       if (response.ok) setJobs(current => [response.value, ...current.filter(job => job.id !== response.value.id)]);
       else setError(response.error.message);
@@ -159,7 +164,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
           });
         }}>{t('Import video')}</Button>
         <StudioModel note="Finds the parts worth keeping. The chat uses the same one." />
-        <StudioMusic projectId={projectId} without="Until you choose one, the shorts keep only their own sound." />
+        <StudioMusic editor={editor} projectId={projectId} without="Until you choose one, the shorts keep only their own sound." />
         <label>{t('What to look for (optional)')}
           <Textarea value={cue} maxLength={CUE_CLIP_LIMITS.maxCueLength} rows={2} onChange={event => setCue(event.target.value)}
             placeholder={t('For example: every working set, skip the rest periods.')} />
@@ -192,7 +197,8 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
           {(cue.trim() ? [1, 2, 3, 4, 5, 6, 8, 10, 12] : [1, 2, 3, 4, 5]).map(value => <option key={value}>{value}</option>)}
         </select></label>
         {(!modelReady) && <p>{t('Choose a model above first.')}</p>}
-        <Button type="submit" variant="primary" disabled={editor.isBusy || starting || !!running || !selectedId || !modelReady}>{t('Create Shorts')}</Button>
+        {musicProblem && <p role="status">{t(musicProblem)}</p>}
+        <Button type="submit" variant="primary" disabled={editor.isBusy || starting || !!running || !selectedId || !modelReady || !!musicProblem}>{t('Create Shorts')}</Button>
       </form>
     </div>
     {error && <p role="alert">{error}</p>}

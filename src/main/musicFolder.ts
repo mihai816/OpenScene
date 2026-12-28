@@ -1,15 +1,22 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { matchesFileName, sameSong, type InstagramSoundPreview, type SoundName } from '../shared/instagramSounds';
-import type { MusicFolderStatus } from '../shared/musicFolder';
+import type { ApiResponse } from '../shared/models';
+import type { MusicFolderSong, MusicFolderStatus } from '../shared/musicFolder';
+import { isShortsId } from '../shared/shortsValidators';
+import type { MediaAsset } from '../shared/timelineTypes';
+import type { AssetLibraryStore } from './assetLibraryStore';
+import { supportedAssetFormatForExtension } from './assetLibrarySupport';
 import { SONG_FILES_ONLY } from './audioAnalysis';
 import { ffprobePathFor } from './exportMeasurement';
 import { runFfprobe } from './ffprobeRunner';
+import { fail, ok } from './ipcResponses';
 import { localProcesses } from './localProcesses';
+import type { ProjectStore } from './projectStore';
 import { replaceFile } from './replaceFile';
 
 const MIME: Readonly<Record<string, string>> = { '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff', '.wma': 'audio/x-ms-wma' };
@@ -20,6 +27,13 @@ const MAX_SONGS = 20_000, MAX_DEPTH = 12, MAX_DIRECT_BYTES = 60_000_000, READERS
 const songSchema = z.object({ path: z.string(), size: z.number(), changed: z.number(), title: z.string().optional(), by: z.string().optional(), codec: z.string().optional(), read: z.boolean().optional() });
 type Song = z.infer<typeof songSchema>;
 const fileSchema = z.object({ folder: z.string(), songs: z.array(songSchema) });
+const songId = (song: Song): string => createHash('sha256').update(song.path).digest('hex').slice(0, 32);
+const fileTitle = (song: Song): string => basename(song.path, extname(song.path));
+/** Projects do not keep every kind of file. The others become M4A on their way in. */
+const kept = (song: Song): boolean => supportedAssetFormatForExtension(extname(song.path).toLowerCase(), 'audio') !== null;
+const projectName = (song: Song): string => kept(song) ? basename(song.path) : `${fileTitle(song)}.m4a`;
+/** A song file that was checked: it is inside the folder and has sound. */
+type OpenSong = { readonly path: string; readonly extension: string; readonly codec: string; readonly ffmpeg: string | null };
 type Tags = { readonly title?: string; readonly by?: string; readonly codec?: string };
 
 /** Songs the user owns, so a song chosen on Instagram can be heard with the video. Files are only read, and never leave this computer. */
@@ -103,22 +117,65 @@ export class MusicFolder {
   }
   has(wanted: SoundName): boolean { return this.find(wanted) !== null; }
 
+  /** Every song in the folder, by name. */
+  list(): readonly MusicFolderSong[] {
+    return this.songs.map(song => ({ id: songId(song), file: projectName(song), title: song.title ?? fileTitle(song), ...(song.title && song.by ? { by: song.by } : {}) }))
+      .sort((left, right) => left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' }));
+  }
+  private byId(id: string): Song | null { return this.songs.find(song => songId(song) === id) ?? null; }
+
   /** The whole song, in a form the window can play. */
-  async play(wanted: SoundName, signal: AbortSignal): Promise<InstagramSoundPreview | null> {
-    const song = this.find(wanted), folder = this.folder;
-    if (!song || !folder) return null;
+  async play(wanted: SoundName, signal: AbortSignal): Promise<InstagramSoundPreview | null> { return this.read(this.find(wanted), signal); }
+  async playById(id: string, signal: AbortSignal): Promise<InstagramSoundPreview | null> { return this.read(this.byId(id), signal); }
+
+  /** A file a project can take in. One of a kind that projects do not keep is converted first. */
+  async fileFor(id: string, signal: AbortSignal): Promise<{ readonly path: string; readonly name: string; readonly discard: () => Promise<void> } | null> {
+    const song = this.byId(id), opened = song && await this.open(song);
+    if (!opened) return null;
+    if (kept(song)) return { path: opened.path, name: projectName(song), discard: async () => undefined };
+    if (!opened.ffmpeg) return null;
+    const directory = await mkdtemp(join(tmpdir(), 'openscene-own-song-')), path = join(directory, 'song.m4a'), discard = (): Promise<void> => rm(directory, { recursive: true, force: true });
+    try { await writeFile(path, await convert(opened.path, opened.ffmpeg, signal)); return { path, name: projectName(song), discard }; } catch (error) { await discard(); throw error; }
+  }
+
+  private async open(song: Song): Promise<OpenSong | null> {
+    const folder = this.folder;
+    if (!folder) return null;
+    const [root, path] = await Promise.all([realpath(folder), realpath(join(folder, song.path))]), inside = relative(root, path);
+    if (inside.startsWith('..') || isAbsolute(inside)) return null;
+    const ffmpeg = await this.deps.ffmpegPath();
+    // A file without readable sound is no song, whatever it is called.
+    const codec = song.codec ?? (ffmpeg ? (await (this.deps.readTags ?? readTags)(path, ffmpeg)).codec : undefined);
+    return codec ? { path, extension: extname(path).toLowerCase(), codec, ffmpeg } : null;
+  }
+  private async read(song: Song | null, signal: AbortSignal): Promise<InstagramSoundPreview | null> {
+    if (!song) return null;
     try {
-      const [root, path] = await Promise.all([realpath(folder), realpath(join(folder, song.path))]), inside = relative(root, path), extension = extname(path).toLowerCase();
-      if (inside.startsWith('..') || isAbsolute(inside)) return null;
-      const ffmpeg = await this.deps.ffmpegPath();
-      // A file without readable sound is no song, whatever it is called.
-      const codec = song.codec ?? (ffmpeg ? (await (this.deps.readTags ?? readTags)(path, ffmpeg)).codec : undefined);
-      if (!codec) return null;
+      const opened = await this.open(song);
+      if (!opened) return null;
+      const { path, extension, codec, ffmpeg } = opened;
       const direct = !CONVERT.has(extension) && PLAYABLE.test(codec) && (await stat(path)).size <= MAX_DIRECT_BYTES;
       if (direct) return { bytes: new Uint8Array(await readFile(path, { signal })), mimeType: MIME[extension]!, courtesyOf: 'own' };
       return ffmpeg ? { bytes: await convert(path, ffmpeg, signal), mimeType: 'audio/mp4', courtesyOf: 'own' } : null;
     } catch { signal.throwIfAborted(); return null; }
   }
+}
+
+/** Copies a song from the folder into a project. A song that is already there is used again. */
+export async function useMusicFolderSong(deps: { readonly folder: MusicFolder; readonly projects: Pick<ProjectStore, 'open'>; readonly assets: Pick<AssetLibraryStore, 'import'> }, payload: unknown): Promise<ApiResponse<MediaAsset>> {
+  const input = z.strictObject({ projectId: z.string().refine(isShortsId), songId: z.string().regex(/^[a-f0-9]{32}$/u) }).safeParse(payload);
+  if (!input.success) return fail('INVALID_INPUT', 'Choose a song from your music folder.');
+  const { projectId } = input.data;
+  try {
+    const project = await deps.projects.open(projectId);
+    if (!project) return fail('PROJECT_NOT_FOUND', 'The project is no longer available.');
+    const file = await deps.folder.fileFor(input.data.songId, AbortSignal.timeout(120_000));
+    if (!file) return fail('ASSET_NOT_FOUND', 'This song could not be read. Choose another one.');
+    try {
+      const { size } = await stat(file.path), there = project.assets.find(asset => asset.kind === 'audio' && asset.displayName === file.name && asset.byteLength === size);
+      return ok(there ?? await deps.assets.import({ projectId, sourcePath: file.path, displayName: file.name, kind: 'audio', mimeType: supportedAssetFormatForExtension(extname(file.path).toLowerCase(), 'audio')!.mimeType }));
+    } finally { await file.discard(); }
+  } catch { return fail('FILE_WRITE_FAILED', 'This song could not be added. Choose another one.'); }
 }
 
 async function readTags(filePath: string, ffmpegPath: string): Promise<Tags> {

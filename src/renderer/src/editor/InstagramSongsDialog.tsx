@@ -16,7 +16,7 @@ const NOT_CONNECTED = 'Connect Instagram in Publishing Accounts to see its songs
 const soundLabel = ({ title, by }: SoundName): string => by === undefined ? title : `${title} · ${by}`;
 
 /** Where the user's own songs are, and how many were found. */
-function MusicFolderRow({ onChange }: { readonly onChange: () => void }): ReactElement {
+export function MusicFolderRow({ onChange, empty = 'Have some of these songs as files? Choose their folder once. They then play in full with your video.' }: { readonly onChange: () => void; /** What is said before a folder is chosen. */ readonly empty?: string }): ReactElement {
   const { t } = useI18n();
   const [status, setStatus] = useState<MusicFolderStatus | null>(null), [error, setError] = useState('');
   const changed = useRef(onChange);
@@ -35,7 +35,7 @@ function MusicFolderRow({ onChange }: { readonly onChange: () => void }): ReactE
   }, [reading, run]);
   useEffect(() => { changed.current(); }, [reading, songs, name]);
   return <div className="instagram-songs__folder" role="group" aria-label={t('My music folder')}>
-    <span>{name === null ? t('Have some of these songs as files? Choose their folder once. They then play in full with your video.')
+    <span>{name === null ? t(empty)
       : status?.missing ? t('The folder {name} cannot be found. Is its drive connected?', { name })
       : reading && songs === 0 ? t('Reading {name}…', { name }) : t(songs === 1 ? 'My music folder: {name}, 1 song' : 'My music folder: {name}, {count} songs', { name, count: songs })}</span>
     <Button size="sm" onClick={() => void run(() => window.videoTool.chooseMusicFolder())}>{t(name === null ? 'Choose my music folder…' : 'Change…')}</Button>

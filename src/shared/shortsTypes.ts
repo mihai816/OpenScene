@@ -12,6 +12,8 @@ export type ShortsStartInput = {
   /** Keep the whole picture in the upright frame instead of filling it around the subject. */
   readonly wholePicture?: true;
   readonly referenceAssetId?: string;
+  /** A sound file of the source project that is laid under every short, from its first frame. */
+  readonly musicAssetId?: string;
   readonly projectId: string;
   readonly assetId: string;
   readonly modelId: string;

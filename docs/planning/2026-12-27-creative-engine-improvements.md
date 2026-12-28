@@ -74,7 +74,7 @@ More cuts, effects and louder beats hardly mattered. Neither did names written a
 
 ## Next, most useful first
 
-1. **Three versions from one press.** Different opening words and a different first shot, side by side, so the user picks. The clips are already understood by then, so each extra version costs only an export.
+1. **Three versions from one press.** Different opening words and a different first shot, side by side, so the user picks. The clips are already understood by then, so each extra version costs only an export. *Done on 28 December 2026: **How many versions** on Make a reel.*
 2. **Let a review fix the reel.** The review names problems with a time and a fix. One press could apply the ones the app can do itself, such as other opening words, a shorter shot or a wider picture.
 3. **Ask for what only the user knows.** The weight is a field now. Names, "who won?" and one true fact about a place would lift the count, the vote and the day reels, because reviewers keep asking for them and no model can see them. A winner chosen by the model was tried: it scored no better (57 against 58) and once named the wrong person, so it was taken out.
 4. **Sound effects.** A plate, a whoosh or a record scratch on the joke. Reviewers call the music clean but generic. A real laugh in a clip is already kept.

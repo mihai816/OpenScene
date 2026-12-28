@@ -2,7 +2,15 @@
 
 A template turns imported clips into a finished upright reel: it picks the moments, cuts them to a beat, writes the opening words and adds sound. The result is an ordinary edit. Open it in the timeline and change anything.
 
-Open **Reel templates** in the sidebar, or ask for one in the chat ("Make a rep relay from my pull-up clips"). The original project is never changed; every reel is saved as its own edit, named after its template.
+Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep relay from my pull-up clips"). The original project is never changed; every reel is saved as its own edit, named after its template.
+
+## Your own words
+
+**Your own words** is the first card in the list of formats. Say what the video should be about and OpenScene picks the format, the clips and their order to match. Leave the text empty and it decides on its own. It needs a model that can see.
+
+Everything else on the page works with it as with any template: which clips it may use, the opening and closing words, the weight, the sound and the look. What you fill in is used as it is, and the rest is decided for you. A weight shows only when the video counts repetitions.
+
+What you write also works with a template. The template then sets the format, and the words on screen follow your text. That needs a model too.
 
 ## Choosing a template
 
@@ -30,14 +38,26 @@ Editing cannot add people, faces or a story. Under the templates, **What to film
 ## Making a reel
 
 1. Import clips, or drop them on the page.
-2. Choose a template. Untick clips that do not belong.
+2. Say what you want, and keep **Your own words** or choose a template. Untick clips that do not belong.
 3. Write your own opening words, or leave them empty.
 4. Choose a sound: a built-in beat, a song from the project, or none. A song sets the tempo of the cuts, and its drop lands on the big moment of the reel.
-5. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
+5. Choose [how many versions](#several-versions-to-choose-from) to make.
+6. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
 
 Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
+
+## Several versions to choose from
+
+Set **How many versions** to 2, 3 or 4 to get several reels from the same settings. What you filled in is the same in each. What you left open differs:
+
+- **Your own words:** the second version uses the model's second idea for the format. Later ones go back to the first two with other words, another beat and, in most formats, another clip first.
+- **A template:** other opening words, another built-in beat, and in most templates another person, thing or moment first.
+
+The versions appear beside each other as small videos, each as soon as it is ready. Press **Choose this one** to export it, open it or have it reviewed. **Keep only this version** deletes the others after asking. Until then each version is an edit of the project.
+
+The small videos are drawn the way the export draws them. An Instagram song is not in them, because Instagram adds it when you publish. If your settings leave too little open, you get fewer versions and the page says so.
 
 ## Reviewing a reel before you post it
 

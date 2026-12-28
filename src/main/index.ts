@@ -70,7 +70,7 @@ import { ExportJobStore } from './exportJobStore';
 import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
 import { MUSIC_FOLDER_CHANNELS } from '../shared/musicFolder';
-import { MusicFolder } from './musicFolder';
+import { MusicFolder, useMusicFolderSong } from './musicFolder';
 import { instagramSongTempo } from './instagramSongTempo';
 import { createInstagramSoundService } from './instagramSounds';
 import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from './publishingService';
@@ -127,6 +127,7 @@ import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
 import { renderEditedFrames } from './editedFrameRenderer';
+import { ReelPreviewService, renderSmallVideo } from './reelPreview';
 import { ReelReviewError, ReelReviewService } from './reelReviewService';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
@@ -195,6 +196,8 @@ const jevConfigStore = new JevConfigStore(app.getPath('userData'));
 const subjectTracking = new SubjectTrackingSetting(app.getPath('userData'));
 const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
   new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
+const reelPreviews = new ReelPreviewService(join(app.getPath('userData'), 'reel-previews'), projectId => projectStore.open(projectId),
+  async (project, outputPath, signal) => renderSmallVideo(project, await projectStore.resolveDirectory(project.id), outputPath, signal));
 const footageSharing = new FootageSharingStore(app.getPath('userData'));
 let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
@@ -646,6 +649,14 @@ async function installIpcHandlers(): Promise<void> {
       } catch { return fail('UNKNOWN_ERROR', 'The music folder could not be used. Choose another one.'); }
     });
   }
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.songs, event => isWorkspaceSender(event) ? ok(musicFolder.list()) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.play, async (event, songId: unknown) => {
+    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
+    const sound = typeof songId === 'string' ? await musicFolder.playById(songId, AbortSignal.timeout(60_000)).catch(() => null) : null;
+    return sound ? ok(sound) : fail('ASSET_NOT_FOUND', 'This song could not be read. Choose another one.');
+  });
+  ipcMain.handle(MUSIC_FOLDER_CHANNELS.use, (event, payload: unknown) => isWorkspaceSender(event)
+    ? useMusicFolderSong({ folder: musicFolder, projects: projectStore, assets: assetLibraryStore }, payload) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
   registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
@@ -736,6 +747,7 @@ async function installIpcHandlers(): Promise<void> {
     return job ? ok(job) : fail('JOB_NOT_FOUND', 'That search is no longer running.');
   });
   ipcMain.handle(IPC_CHANNELS.peopleCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && peopleRemoval.cancel(jobId) }));
+  ipcMain.handle(IPC_CHANNELS.reelPreview, (_event, projectId: unknown) => reelPreviews.prepare(projectId));
   ipcMain.handle(IPC_CHANNELS.reelReview, async (_event, payload: unknown) => {
     const input = parseReelReviewInput(payload);
     if (!input) return fail('INVALID_INPUT', 'Choose an edit and a model first.');
@@ -952,7 +964,8 @@ app.whenReady().then(async () => {
   registerTimelineAssetProtocol({
     openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
     openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId),
-    openFinishedSoundSource: id => finishedSound.open(id)
+    openFinishedSoundSource: id => finishedSound.open(id),
+    openReelPreviewSource: id => reelPreviews.open(id)
   });
   await installIpcHandlers();
   createWindow();
@@ -999,6 +1012,7 @@ app.on('before-quit', event => {
     activeAgentChatSessions?.shutdown(),
     speechGeneration.shutdown(),
     finishedSound.dispose(),
+    reelPreviews.dispose(),
     comfyShots.shutdown(),
     Promise.resolve(templateReels.shutdown()),
     peopleRemoval.shutdown(),

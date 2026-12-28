@@ -7,8 +7,8 @@ import { findBeats, songStart, soundRangeDb } from '../shared/audioRhythm';
 import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
-import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type Storyboard } from '../shared/reelTemplates';
-import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
+import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
+import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import type { LocalProjectSnapshot, MediaAsset } from '../shared/timelineTypes';
 import { isPlainRecord } from '../shared/timelineValidationPrimitives';
@@ -131,6 +131,7 @@ export class TemplateReelService {
 
   /** Everything is imported and nothing chosen: look at all of it, decide what to make, and make that. */
   private async makeDraft(input: TemplateReelInput, model: FootageModel | null, signal: AbortSignal, onProgress?: Progress, whyNoModel?: string): ReturnType<TemplateReelService['makePlan']> {
+    const made = input.made ?? [], before = (templateId: string): number => made.filter(id => id === templateId).length;
     let best: { readonly templateId: string; readonly assetIds: readonly string[]; readonly notes: readonly string[]; readonly sound?: ReelSoundId | undefined }[];
     try {
       signal.throwIfAborted();
@@ -148,8 +149,10 @@ export class TemplateReelService {
       const said = [...(choice.why ? [`Why this one: ${choice.why}`] : []), ...(choice.unmet ? [`Not in this draft: ${choice.unmet}`] : []), ...(clips.length > looked.length ? [`Only the first ${REEL_DRAFT_CLIPS} videos were looked at.`] : [])];
       // What was chosen can still turn out not to fit, such as too few repetitions. Then the next idea has its turn.
       const watchable = notes.filter(note => note.interest > 0).sort((left, right) => right.interest - left.interest).slice(0, 14).map(note => note.assetId), rest = looked.map(clip => clip.assetId).filter(id => watchable.includes(id)), backup = rest.length ? rest : choice.assetIds;
-      best = [...choice.templates.map(templateId => ({ templateId: templateId as string, assetIds: choice.assetIds, notes: said, sound: choice.sound })),
-        ...['day-in-seconds', 'pick-one', 'wait-for-it'].map(templateId => ({ templateId, assetIds: templateId === 'day-in-seconds' && choice.assetIds.length < 3 ? backup : choice.assetIds, notes: said.filter(line => !line.startsWith('Why')) }))]
+      // Another version starts with the idea that was used least. Why the first was chosen says nothing about the second.
+      const ideas = [...choice.templates].sort((left, right) => before(left) - before(right)), others = said.filter(line => !line.startsWith('Why'));
+      best = [...ideas.map(templateId => ({ templateId: templateId as string, assetIds: choice.assetIds, notes: made.length && templateId !== choice.templates[0] ? others : said, sound: choice.sound })),
+        ...['day-in-seconds', 'pick-one', 'wait-for-it'].map(templateId => ({ templateId, assetIds: templateId === 'day-in-seconds' && choice.assetIds.length < 3 ? backup : choice.assetIds, notes: others }))]
         .filter((item, index, list) => list.findIndex(other => other.templateId === item.templateId) === index);
     } catch (error) {
       signal.throwIfAborted();
@@ -157,7 +160,7 @@ export class TemplateReelService {
     }
     let first: Awaited<ReturnType<TemplateReelService['makePlan']>> | undefined;
     for (const { templateId, assetIds, notes, sound } of best) {
-      const plan = await this.makePlan({ ...input, templateId, assetIds: assetIds.slice(0, REEL_TEMPLATE_CLIPS), sound: input.sound ?? sound }, model, signal, onProgress && ((stage, percent) => onProgress(stage, percent === undefined ? undefined : 35 + Math.round(percent * 0.65))), undefined, notes);
+      const plan = await this.makePlan({ ...input, templateId, assetIds: assetIds.slice(0, REEL_TEMPLATE_CLIPS), sound: input.sound ?? (sound && turnedSound(sound, before(templateId))) }, model, signal, onProgress && ((stage, percent) => onProgress(stage, percent === undefined ? undefined : 35 + Math.round(percent * 0.65))), undefined, notes);
       if (plan.success) return plan;
       first ??= plan;
     }
@@ -243,7 +246,8 @@ export class TemplateReelService {
         clips = clips.map(clip => { const seen = glance.looks.get(clip.assetId); return seen?.length ? { ...clip, looks: seen } : clip; });
       }
       onProgress?.('planning');
-      const planned = planReelTemplate(template.id, clips, { hook: input.hook?.trim() || undefined, suggested: words?.hooks[0], about: words?.about, ending: input.ending === undefined ? undefined : input.ending.trim(), weight: input.weight, look: input.look, picked: input.assetIds !== undefined, sound: input.sound === 'none' ? undefined : input.sound, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
+      const turn = input.made?.filter(id => id === template.id).length ?? 0, beat = input.sound ?? (turn && music.kind === 'beat' ? turnedSound(template.sound, turn) : undefined);
+      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn ? undefined : words?.about, ending: input.ending === undefined ? undefined : input.ending.trim(), weight: input.weight, look: input.look, picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
       if (!planned.success) throw new TemplateReelError(planned.error);
       if (words) words = { ...words, caption: numbered(words.caption, planned.story) };
       const song = music.kind === 'asset' ? music.start(planned.story) : null;
@@ -654,19 +658,33 @@ export class TemplateReelService {
     } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
   }
 
-  /** The button in the app: plan and save in one go, watched by its job id. */
-  start(input: ReelTemplateStartInput, model: FootageModel | string | null): ReelTemplateJob {
-    const id = randomUUID(), abort = new AbortController(), entry: { job: ReelTemplateJob; readonly abort: AbortController } = { job: { id, projectId: input.projectId, state: 'running', stage: 'analyzing-footage' }, abort };
+  /** The button in the app: plan and save in one go, watched by its job id. Several versions follow each other, and the looking is done once for all of them. */
+  start({ versions = 1, ...input }: ReelTemplateStartInput, model: FootageModel | string | null): ReelTemplateJob {
+    const id = randomUUID(), abort = new AbortController(), entry: { job: ReelTemplateJob; readonly abort: AbortController } = { job: { id, projectId: input.projectId, state: 'running', stage: 'analyzing-footage', results: [], ...(versions > 1 ? { making: { version: 1, of: versions } } : {}) }, abort };
     for (const [old, item] of this.jobs) if (item.job.state !== 'running' && this.jobs.size > 20) this.jobs.delete(old);
     this.jobs.set(id, entry);
     const update = (change: Partial<ReelTemplateJob>): void => { entry.job = { ...entry.job, ...change }; };
     const progress: Progress = (stage, percent) => { const { percent: _old, ...job } = entry.job; entry.job = { ...job, stage, ...(percent === undefined ? {} : { percent: Math.round(percent) }) }; };
     void (async () => {
-      const plan = await this.plan(input, model, abort.signal, progress);
-      if (!plan.success) { update({ state: 'failed', error: plan.error }); return; }
-      const saved = await this.create(plan, abort.signal, progress);
-      if (!saved.success) { update({ state: 'failed', error: saved.error }); return; }
-      update({ state: 'done', percent: 100, result: { projectId: saved.projectId, name: saved.name, durationMs: saved.durationMs, summary: saved.summary, words: saved.words } });
+      const made: ReelTemplateId[] = [], seen = new Set<string>(), results: ReelResult[] = [];
+      let error: string | undefined;
+      // Settings that leave little open can lead to the same reel again. A few more tries are cheap.
+      while (results.length < versions && made.length < versions + 3 && error === undefined) {
+        if (versions > 1) update({ making: { version: results.length + 1, of: versions } });
+        const plan = await this.plan({ ...input, made: [...made] }, model, abort.signal, progress);
+        const story = plan.success ? (await this.load(plan.projectId, plan.planId))?.story : undefined;
+        if (!plan.success || !story) { error = plan.success ? FAILED : plan.error; break; }
+        made.push(story.template);
+        const { shots, texts, sound, bpm } = story, same = JSON.stringify([shots.map(({ reason: _reason, ...shot }) => shot), texts, sound, bpm]);
+        if (seen.has(same)) continue;
+        seen.add(same);
+        const saved = await this.create(plan, abort.signal, progress);
+        if (!saved.success) { error = saved.error; break; }
+        results.push({ projectId: saved.projectId, name: saved.name, durationMs: saved.durationMs, summary: saved.summary, words: saved.words, opening: story.texts.find(text => text.role === 'hook')?.text.replaceAll('\n', ' ') ?? '' });
+        update({ results: [...results] });
+      }
+      if (results.length === 0) { update({ state: 'failed', error: error ?? FAILED }); return; }
+      update({ state: 'done', percent: 100, ...(results.length < versions ? { note: error ?? 'These settings leave too little open for more versions that differ. Leave the opening words or the sound open for more.' } : {}) });
     })().catch((error: unknown) => update(abort.signal.aborted ? { state: 'cancelled' } : { state: 'failed', error: say(error, FAILED) }));
     return entry.job;
   }
