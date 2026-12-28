@@ -2,6 +2,7 @@ import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { parseReelReview, REVIEW_LIMIT_MS, reviewTimes, type ReelReview } from '../shared/reelReview';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
+import { shownTimeline, trackIsHidden } from '../shared/trackVisibility';
 import type { renderEditedFrames } from './editedFrameRenderer';
 import type { FootageModel } from './footageIndex';
 import type { tileFrames } from './videoFrameAnalysis';
@@ -17,7 +18,7 @@ function underButtons(title: { readonly text: string; readonly sizePx: number; r
 }
 /** What pictures alone do not tell: when words come and go, where the cuts are and whether there is sound. */
 export function reviewFacts(project: LocalProjectSnapshot, timesMs: readonly number[], heightPx = 1_920): string {
-  const { tracks, titles = [] } = project.timeline, video = tracks.filter(track => track.kind === 'video').flatMap(track => track.clips), cuts = [...new Set(video.map(clip => clip.timelineStartMs))].filter(ms => ms > 0).sort((left, right) => left - right);
+  const { tracks } = project.timeline, { titles = [] } = shownTimeline(project.timeline), video = tracks.filter(track => track.kind === 'video' && !trackIsHidden(track)).flatMap(track => track.clips), cuts = [...new Set(video.map(clip => clip.timelineStartMs))].filter(ms => ms > 0).sort((left, right) => left - right);
   const sources = new Set(video.map(clip => clip.assetId)).size;
   return [`Length: ${seconds(timelineDurationMs(project.timeline))}.`, ...(sources > 1 ? [`Made from ${sources} different clips. Different people, clothes and places are intended.`] : []), `Pictures: ${timesMs.map((ms, index) => `${index + 1} at ${seconds(ms)}`).join(', ')}.`,
     `Cuts: ${cuts.slice(0, 40).map(seconds).join(', ') || 'none'}.`, `Music or other sound track: ${tracks.some(track => track.kind === 'audio' && track.clips.length > 0) ? 'yes' : 'no'}.`,

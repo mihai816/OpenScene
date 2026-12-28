@@ -16,9 +16,13 @@ export type MediaLibraryAsset = {
   readonly failureMessage?: string;
   /** A still of the clip, behind its badges. */
   readonly picture?: ReactNode;
+  /** What the background look at it found. */
+  readonly note?: { readonly label: string; readonly detail: string };
 };
 
 export type EditorMediaLibraryProps = {
+  /** A line above the files. */
+  readonly status?: ReactNode;
   readonly mode: 'media' | 'audio';
   readonly hasProject: boolean;
   readonly busy: boolean;
@@ -61,6 +65,7 @@ const KIND_LABELS: Readonly<Record<MediaKind, string>> = {
 
 /** OpenScene-owned media/audio asset bin presentation component. */
 export function EditorMediaLibrary({
+  status,
   mode,
   hasProject,
   busy,
@@ -184,6 +189,7 @@ export function EditorMediaLibrary({
         )}
       </div>
 
+      {status}
       {!hasProject ? (
         <div className="empty-slate">Create or open a project to manage local media.</div>
       ) : availableCount === 0 ? (
@@ -239,12 +245,14 @@ export function EditorMediaLibrary({
                         <span className="asset-tile__duration">{asset.durationLabel}</span>
                       </span>
                       <span className="asset-tile__name" title={asset.displayName}>{asset.displayName}</span>
+                      {asset.note && <span className="asset-tile__note" title={asset.note.detail}>{asset.note.label}</span>}
                       <span className="asset-tile__meta">{asset.byteLabel} · {usageText}</span>
                     </>
                   ) : (
                     <>
                       <span className="badge">{KIND_LABELS[asset.kind]}</span>
                       <span className="asset-tile__name" title={asset.displayName}>{asset.displayName}</span>
+                      {asset.note && <span className="asset-tile__note" title={asset.note.detail}>{asset.note.label}</span>}
                       <span className="asset-tile__meta">{asset.durationLabel}</span>
                     </>
                   )}

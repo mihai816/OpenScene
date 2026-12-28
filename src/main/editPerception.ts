@@ -23,6 +23,7 @@ import { ExportAssetStagingError } from './exportAssetStaging';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { moveLongFilterToScript } from './ffmpegFilterScript';
 import { heardTimeline } from '../shared/trackSound';
+import { shownTimeline } from '../shared/trackVisibility';
 import { compileFfmpegTimeline } from './ffmpegTimelineCompiler';
 import { localProcesses } from './localProcesses';
 import { prepareTimelineTitleFonts } from './timelineTitleFonts';
@@ -197,9 +198,9 @@ export class EditPerception {
   }
 
   async measureEdit(project: LocalProjectSnapshot, options: { readonly musicTrackIds?: readonly string[] | undefined; readonly sound: boolean }, signal?: AbortSignal) {
-    const { timeline } = project;
+    const timeline = shownTimeline(project.timeline);
     if (timelineDurationMs(timeline) <= 0) throw new PerceptionError('This timeline has no clips yet.');
-    const frame = outputFrameFor({ timeline, assets: project.assets }), ffmpegPath = await requireFfmpeg();
+    const frame = outputFrameFor({ timeline: project.timeline, assets: project.assets }), ffmpegPath = await requireFfmpeg();
     const fonts = await prepareTimelineTitleFonts(ffmpegPath, timeline.titles ?? []);
     const text = reviewText(timeline, frame, socialSafeArea(frame), (title) => {
       const style = resolvedTitleStyle(title), key: TitleFontKey = `${style.fontFamily ?? 'sans'}:${style.fontWeight}`;

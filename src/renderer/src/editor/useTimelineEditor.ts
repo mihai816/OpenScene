@@ -1,6 +1,7 @@
 import { restyleCaptions, type RestyleCaptionsInput } from '../../../shared/captionWords';
 import { isStacked, stackVideos, unstackVideos } from '../../../shared/stackLayout';
 import { setTrackSound } from '../../../shared/trackSound';
+import { setTitlesHidden, setTrackHidden } from '../../../shared/trackVisibility';
 import { updateAudioTrackMix } from '../../../shared/timelineMetadataLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -675,6 +676,14 @@ export function useTimelineEditor() {
     replaceTimeline((timeline) => setTrackSound(timeline, trackId, change), 'Updated which tracks are heard.');
   }, [replaceTimeline]);
 
+  const setTimelineTrackHidden = useCallback((trackId: string, hidden: boolean) => {
+    replaceTimeline((timeline) => setTrackHidden(timeline, trackId, hidden), hidden ? 'Hid the track. Its sound still plays.' : 'The track is shown again.');
+  }, [replaceTimeline]);
+
+  const setTimelineTitlesHidden = useCallback((hidden: boolean) => {
+    replaceTimeline((timeline) => setTitlesHidden(timeline, hidden), hidden ? 'Hid the text.' : 'The text is shown again.');
+  }, [replaceTimeline]);
+
   const videosStacked = useMemo(() => project !== null && isStacked(project.timeline), [project]);
   /** Shows overlapping videos as rows, or gives them the whole frame back. */
   const toggleStackedVideos = useCallback(() => {
@@ -1174,7 +1183,7 @@ export function useTimelineEditor() {
       (timeline) => connectVideoClips(timeline, fromId, toId),
       'Connected clips. The video track now plays continuously in the new order.'
     ),
-    dropFilesOnTimeline, setTimelineTrackSound, toggleStackedVideos, videosStacked,
+    dropFilesOnTimeline, setTimelineTrackSound, setTimelineTrackHidden, setTimelineTitlesHidden, toggleStackedVideos, videosStacked,
     mirrorSelectedClip, addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
     importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,

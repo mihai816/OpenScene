@@ -2,9 +2,22 @@
 
 How the chat agent is steered: what it is shown for a request, what it may change, working step by step, and instructions for how to change it.
 
+## Permissions
+
+One menu under the message box sets how much the agent does on its own. It is shown for every model, including local CLIs, and stays as chosen until you change it.
+
+| Permission | What happens | Lasts for |
+| --- | --- | --- |
+| Plan only | The agent shows an edit with **Apply proposal**. Nothing changes until you press it | This chat |
+| Ask for approval | Each change, export or transcription waits for you. The default | Every new chat |
+| Auto-approve edits | Edits to the open project run without asking. Other work still asks | This chat |
+| Full access | Edits, transcription and exports run without asking. Paid and external tools still ask | Every chat, until another permission is chosen |
+
+Choosing Plan only also ends full access. A change made while the agent is working applies from the next message you write. Queued messages and running steps never gain access from it, but a stricter choice holds for them too: under Plan only, the step in progress ends and no other starts.
+
 ## Focus
 
-The **Focus** menu sits next to the approval setting under the message box. It starts at **Auto** in each conversation and cannot change while a request is running.
+The **Focus** menu sits next to the permission menu under the message box. It starts at **Auto** in each conversation and cannot change while a request is running.
 
 ### Auto
 
@@ -49,7 +62,7 @@ A proposal keeps the focus it was made under, even if the focus is changed befor
 
 A step that saves nothing pauses the plan, as does **Stop request**. The steps already saved stay. Change the wording and choose **Run the remaining steps**, remove the step, or use **Run again from here** on any step. Later steps then run again too, because they build on it. To take over by hand, open the version and pick a focus.
 
-Running the steps counts as approval for their timeline edits, as with Auto-edit. Paid, external and other tools that normally ask still ask, and the plan waits. The suggested order is clips, speed, framing, colour, transitions, titles, sound. Change it when sound should lead, for example to cut to a beat. Stacked reels, shorts, Canvas workflows and external tools need **Everything**. An unfinished plan is not kept when the app closes; its saved versions are.
+Running the steps counts as approval for their timeline edits, as with **Auto-approve edits**. Paid, external and other tools that normally ask still ask, and the plan waits. The suggested order is clips, speed, framing, colour, transitions, titles, sound. Change it when sound should lead, for example to cut to a beat. Stacked reels, shorts, Canvas workflows and external tools need **Everything**. An unfinished plan is not kept when the app closes; its saved versions are.
 
 ## Changing the order of clips
 

@@ -8,6 +8,7 @@ const { readChatDraft } = await import(draftModule);
 
 const fixture = vi.hoisted(() => ({
   send: vi.fn(), respond: vi.fn(), setInput: vi.fn(), input: undefined as string | undefined,
+  setPermission: vi.fn(), permission: 'ask', cli: null as string | null,
   busy: false, activity: null as AgentChatToolActivity | null,
   messages: [] as AgentChatDisplayMessage[], ready: true,
   pending: null as AgentToolCallProposal | null, queue: [] as { id: string; text: string }[]
@@ -17,9 +18,9 @@ vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({
   input: fixture.input ?? '조합 중인 한국어', setInput: fixture.setInput, messages: fixture.messages, pendingApproval: fixture.pending,
   status: fixture.busy ? 'thinking' : 'idle', isBusy: fixture.busy,
   activity: fixture.activity,
-  interactionMode: 'project-tools', activeProject: null, sendMessage: fixture.send,
+  permission: fixture.permission, setPermission: fixture.setPermission, localChatRuntime: fixture.cli, activeProject: null, sendMessage: fixture.send,
   queuedMessages: fixture.queue,
-  changeInteractionMode: vi.fn(), respondToApproval: fixture.respond, resetConversation: vi.fn(), compactConversation: vi.fn()
+  respondToApproval: fixture.respond, resetConversation: vi.fn(), compactConversation: vi.fn()
 }) }));
 vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => null }));
 vi.mock('../src/renderer/src/AgentChatSessionPicker', () => ({ AgentChatSessionPicker: () => null }));
@@ -36,11 +37,30 @@ afterEach(() => {
   fixture.send.mockClear();
   fixture.respond.mockClear();
   fixture.setInput.mockClear();
+  fixture.setPermission.mockClear(); fixture.permission = 'ask'; fixture.cli = null;
   fixture.input = undefined;
   fixture.busy = false;
   fixture.activity = null;
   fixture.messages = []; fixture.ready = true; fixture.pending = null; fixture.queue = [];
   vi.unstubAllGlobals();
+});
+
+it.each([null, 'claude-code'])('offers every permission in one menu, also while a CLI agent works (%s)', async cli => {
+  const path = '../src/renderer/src/AgentChatPanel.tsx';
+  const { AgentChatPanel } = await import(path) as { AgentChatPanel: ComponentType<Record<string, unknown>> };
+  fixture.cli = cli; fixture.permission = 'plan'; fixture.busy = cli !== null;
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host); cleanup = () => { root.unmount(); host.remove(); };
+  await act(async () => root.render(createElement(AgentChatPanel)));
+  const triggers = host.querySelectorAll<HTMLButtonElement>('[data-guide="approval"]');
+  expect(triggers).toHaveLength(1);
+  expect(triggers[0]!.dataset.permission).toBe('plan');
+  await act(async () => triggers[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  const options = [...document.querySelectorAll<HTMLElement>('.agent-chat-permission-menu [role="menuitemradio"]')];
+  expect(options.map(option => option.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false']);
+  expect(document.querySelector('.agent-chat-permission-note') !== null).toBe(fixture.busy);
+  await act(async () => options[3]!.click());
+  expect(fixture.setPermission).toHaveBeenCalledExactlyOnceWith('full-access');
 });
 
 it('sends only current question choices through ordinary chat and guards drafts, work, approvals, queues and unavailable models', async () => {

@@ -92,6 +92,17 @@ describe('CLI project editor protocol', () => {
     expect(request.text).toContain('Fix my reel');
     expect(buildCliEditorRequest(chat.slice(0, 5), tools).text).not.toContain('Image not attached');
   });
+  it('checks 25 clips in two rounds, as one real chat did, and asks for notes on each clip before its images go', () => {
+    const round = (name: string, clips: number) => Array.from({ length: clips }, () => look(name, 4));
+    const first = buildCliEditorRequest([new HumanMessage('Include every exercise'), ...round('a', 13)], tools);
+    expect(first.images).toHaveLength(52);
+    expect(first.text).toContain('Only the newest 64 images fit');
+    expect(first.text).toContain('what each clip you just saw shows');
+    const second = buildCliEditorRequest([new HumanMessage('Include every exercise'), ...round('a', 13), new AIMessage('002-seg01: bench press, 0:04 to 0:20'), ...round('b', 12)], tools);
+    expect(second.images).toHaveLength(64);
+    expect(second.images.filter(image => Buffer.from(image.data, 'base64').toString().startsWith('b'))).toHaveLength(48);
+    expect(second.text).toContain('002-seg01: bench press, 0:04 to 0:20');
+  });
   it('makes room by size too, never skips a middle look, and still fails when the newest look alone is too much', () => {
     const megabyte = 1024 * 1024;
     const request = buildCliEditorRequest([look('a', 1), look('b', 10, 2 * megabyte), look('c', 10, megabyte)], tools);

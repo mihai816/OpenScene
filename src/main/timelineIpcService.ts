@@ -50,6 +50,8 @@ type TimelineIpcServiceDependencies = {
   readonly selectMediaFiles?: (input: ImportProjectAssetsDialogInput) => Promise<NativeFileDialogResult>;
   readonly selectProjectDirectory?: () => Promise<NativeFileDialogResult>;
   /** What is kept outside the project about it has to go as well. */
+  /** Files the user just added to a project. */
+  readonly onAssetsImported?: (projectId: string, assets: readonly MediaAsset[]) => void;
   readonly onProjectsDeleted?: (projectIds: readonly string[]) => Promise<void>;
 };
 
@@ -241,7 +243,9 @@ export class TimelineIpcService {
     try {
       assertAssetSelectionCount(filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
       const imports = filePaths.map((sourcePath) => this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath));
-      return ok({ assets: await this.dependencies.assets.importMany(imports) });
+      const assets = await this.dependencies.assets.importMany(imports);
+      this.dependencies.onAssetsImported?.(input.projectId, assets);
+      return ok({ assets });
     } catch (error: unknown) {
       if (error instanceof AssetImportValidationError) {
         return fail('INVALID_INPUT', error.message);

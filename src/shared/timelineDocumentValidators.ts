@@ -62,9 +62,9 @@ function parseCurrentTrack(value: unknown): TimelineTrack | null {
   if (value.solo !== undefined && typeof value.solo !== 'boolean') return null;
   const solo = value.solo === true ? { solo: true } : {};
   if (kind === 'video') {
-    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'muted', 'solo']) || (value.muted !== undefined && typeof value.muted !== 'boolean')) return null;
+    if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'muted', 'hidden', 'solo']) || [value.muted, value.hidden].some((flag) => flag !== undefined && typeof flag !== 'boolean')) return null;
     const track = parseTrackBase(value, parseTimelineClip);
-    return track === null ? null : { ...track, kind: 'video', ...(value.muted === true ? { muted: true } : {}), ...solo };
+    return track === null ? null : { ...track, kind: 'video', ...(value.muted === true ? { muted: true } : {}), ...(value.hidden === true ? { hidden: true } : {}), ...solo };
   }
   if (kind === 'audio') {
     if (!hasAllowedKeys(value, ['id', 'name', 'kind', 'clips', 'mix', 'solo'])) return null;
@@ -95,7 +95,7 @@ function parseDocument(
 ): TimelineDocument | null {
   const allowedKeys =
     schemaVersion === TIMELINE_SCHEMA_VERSION
-      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'canvas', 'output', 'loudnessLufs', 'progressBar']
+      ? ['schemaVersion', 'tracks', 'transitions', 'titles', 'titlesHidden', 'canvas', 'output', 'loudnessLufs', 'progressBar']
       : ['schemaVersion', 'tracks'];
   if (!isPlainRecord(value) || !hasAllowedKeys(value, allowedKeys) || value.schemaVersion !== schemaVersion) return null;
   const rawTracks = value.tracks;
@@ -122,6 +122,7 @@ function parseDocument(
   // no such key, and must still open rather than be reported as corrupt.
   const titles = schemaVersion === TIMELINE_SCHEMA_VERSION ? parseTitles(value.titles) : [];
   if (titles === null) return null;
+  if (value.titlesHidden !== undefined && typeof value.titlesHidden !== 'boolean') return null;
   const canvas = value.canvas === undefined ? undefined : parseVideoCanvasGraph(value.canvas);
   if (canvas === null) return null;
   if (canvas?.blocks.some(block => clipIds.has(block.id))) return null;
@@ -137,7 +138,7 @@ function parseDocument(
   // did not change.
   return {
     schemaVersion: TIMELINE_SCHEMA_VERSION, tracks, transitions,
-    ...(titles.length === 0 ? {} : { titles }),
+    ...(titles.length === 0 ? {} : { titles, ...(value.titlesHidden === true ? { titlesHidden: true } : {}) }),
     ...(canvas === undefined ? {} : { canvas }),
     ...(output === undefined ? {} : { output }),
     ...(loudnessLufs === undefined ? {} : { loudnessLufs }),

@@ -66,7 +66,7 @@ export const GUIDE_STEPS = [
     id: 'approve', chapter: 'Ask for an edit', view: 'chat', target: 'approval',
     title: 'Check before you approve',
     body: 'The agent asks before it changes anything. Open the request details to see which clips it will touch. If it is not what you meant, deny it and say why.',
-    tip: 'Turn on Proposal only to see a plan before any edit is made.'
+    tip: 'This menu sets how much the agent does on its own. Choose Plan only to see each edit before it is made.'
   },
   {
     id: 'versions', chapter: 'Ask for an edit', view: 'chat', target: 'versions',

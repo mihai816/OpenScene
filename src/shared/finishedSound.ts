@@ -1,5 +1,6 @@
 import { clipSpeed } from './timelineClipGeometry';
 import { heardTimeline } from './trackSound';
+import { shownTimeline } from './trackVisibility';
 import { DEFAULT_CLIP_EFFECTS, type ClipEffects, type PersistedTimelineClip, type TimelineDocument } from './timelineTypes';
 
 /**
@@ -21,7 +22,7 @@ const SOUND_EFFECTS = ['volume', 'speed', 'denoise', 'fadeInMs', 'fadeOutMs', 'e
 
 /** The edit with everything that cannot be heard left out, so a change to the picture alone keeps the same sound. */
 export function finishedSoundTimeline(timeline: TimelineDocument): TimelineDocument {
-  const { schemaVersion, tracks, loudnessLufs } = heardTimeline(timeline);
+  const { schemaVersion, tracks, loudnessLufs } = heardTimeline(shownTimeline(timeline));
   const heard = <Clip extends PersistedTimelineClip>(clip: Clip): Clip => ({
     ...clip,
     effects: { ...DEFAULT_CLIP_EFFECTS, ...Object.fromEntries(SOUND_EFFECTS.flatMap((name) => clip.effects[name] === undefined ? [] : [[name, clip.effects[name]]])) },

@@ -102,6 +102,8 @@ import { ChatGptOAuthService } from './chatGptOAuthService';
 import { CredentialStore } from './credentialStore';
 import { createJevService, registerJevCredentialIpc } from './jevCredentialService';
 import { claudeFootageModel, isClaudeCodeModel } from './claudeFootageModel';
+import { ClipNotesService, registerClipNotesIpc } from './clipNotes';
+import { computerIsBusy } from './computerLoad';
 import { FootageSharingStore, registerFootageSharingIpc } from './footageSharing';
 import { invokeLocalChat } from './localCliChat';
 import { JevConfigStore } from './jevConfigStore';
@@ -213,7 +215,8 @@ const llmPromptRouter = new LlmPromptRouter({
 });
 const timelineIpcService = new TimelineIpcService({
   projects: projectStore,
-  onProjectsDeleted: async ids => { for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
+  onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
+  onProjectsDeleted: async ids => { for (const id of ids) await clipNotes.forget(id).catch(error => console.warn('[OpenScene] The notes about a deleted project could not be deleted:', error)); for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
   assets: assetLibraryStore,
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
@@ -365,6 +368,24 @@ function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId
   return { identity: `${discovered.name}@${discovered.digest ?? 'unknown'}`,
     handle: createAgentChatModel([], credentialStore, null)({ modelId, ollamaBaseUrl, openAiAuthMode: undefined, reasoningEffort: undefined }) };
 }
+
+const clipNotes = new ClipNotesService({
+  directory: join(app.getPath('userData'), 'footage-index'), settingsPath: join(app.getPath('userData'), 'clip-notes.json'),
+  openProject: projectId => projectStore.open(projectId), openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
+  measure: measureVideoSource, sheet: extractContactSheet, isBusy: computerIsBusy,
+  ffmpegPath: async () => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
+    return ffmpeg.executablePath;
+  },
+  resolveModel: async ({ modelId, ollamaBaseUrl }) => {
+    if ((await discoverFfmpeg()).kind === 'unavailable') return 'Set up FFmpeg in Settings to look at the footage.';
+    if (isClaudeCodeModel(modelId)) return claudeFootageModel(modelId, () => footageSharing.claudeAllowed, invokeLocalChat);
+    // Nobody may have connected Ollama since the app started.
+    const found = await discoverOllama({ baseUrl: ollamaBaseUrl });
+    return found.ok ? localFootageModel({ modelId, ollamaBaseUrl }) : 'Ollama did not answer. Start it, then try again, or choose another model for clip notes in Settings.';
+  }
+});
 
 const shortsService = new ShortsService({
   projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
@@ -798,7 +819,11 @@ async function installIpcHandlers(): Promise<void> {
 
   registerJevCredentialIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: jevService });
   registerJevConfigIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: jevConfigStore });
-  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: footageSharing });
+  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: {
+    get claudeAllowed() { return footageSharing.claudeAllowed; },
+    set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; }
+  } });
+  registerClipNotesIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: clipNotes });
 
   ipcMain.handle(IPC_CHANNELS.getProviderCredentials, async () => {
     try {
@@ -881,6 +906,7 @@ async function installIpcHandlers(): Promise<void> {
   mcpServerInstance.setTranscriptionService(transcriptionService);
   mcpServerInstance.publishing = publishingService;
   mcpServerInstance.instagramSounds = instagramSounds;
+  mcpServerInstance.clipNotes = project => clipNotes.notesFor(project);
   mcpServerInstance.subjectTracking = () => subjectTracking.mode;
   mcpServerInstance.setShortsService(shortsService);
   // Agent tools write the project straight to disk; tell open editors to reload
@@ -978,6 +1004,7 @@ app.whenReady().then(async () => {
   });
   await installIpcHandlers();
   createWindow();
+  void clipNotes.load();
 
   // Checked after the window exists so the first result has somewhere to land,
   // and left unawaited so a slow or unreachable GitHub never delays startup.
@@ -1025,6 +1052,7 @@ app.on('before-quit', event => {
     comfyShots.shutdown(),
     Promise.resolve(templateReels.shutdown()),
     peopleRemoval.shutdown(),
+    clipNotes.shutdown(),
     shortsService.shutdown(),
     exportIpcService.shutdown(),
     transcriptionService.shutdown(),

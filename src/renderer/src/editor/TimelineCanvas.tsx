@@ -17,6 +17,7 @@ import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { nextVisualBoundaryMs, previousVisualBoundaryMs } from '../../../shared/timelinePlayback';
 import { snapTimelinePosition } from '../../../shared/timelineSnapping';
 import { trackIsHeard, trackIsMuted } from '../../../shared/trackSound';
+import { trackIsHidden } from '../../../shared/trackVisibility';
 import {
   computeClipDropPositionMs,
   computeTrimPositionMs,
@@ -86,6 +87,8 @@ const ICONS = {
   volumeOn: toolIcon(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11" /></>, 12),
   volumeOff: toolIcon(<><path d="M4 9v6h4l5 4V5L8 9H4z" /><path d="M16 9l5 6M21 9l-5 6" /></>, 12),
   headphones: toolIcon(<><path d="M4 14v-2a8 8 0 0116 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></>, 12),
+  shown: toolIcon(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>, 12),
+  hidden: toolIcon(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><path d="M4 20L20 4" /></>, 12),
   lock: toolIcon(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>, 12),
   unlock: toolIcon(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 017.8-1.3" /></>, 12),
   undo: toolIcon(<><path d="M9 14L4 9l5-5" /><path d="M20 20v-7a4 4 0 00-4-4H4" /></>),
@@ -221,11 +224,24 @@ function ClipWaveform({
   );
 }
 
+/** Takes one row out of the picture and brings it back. Named after what pressing it does. */
+function HideButton({ hidden, disabled, name, hint, onToggle }: { readonly hidden: boolean; readonly disabled: boolean; readonly name: string; readonly hint: string; readonly onToggle: () => void }): ReactElement {
+  const { t } = useI18n();
+  return (
+    <Button variant="navigation" size="icon" className="timeline-track-button" type="button" disabled={disabled} title={hint}
+      aria-label={t(hidden ? 'Show {name}' : 'Hide {name}', { name })} data-labelled data-tone="warning" data-on={hidden}
+      onClick={(event) => { event.stopPropagation(); onToggle(); }}>
+      {hidden ? ICONS.hidden : ICONS.shown}{t(hidden ? 'Show' : 'Hide')}
+    </Button>
+  );
+}
+
 export function TimelineCanvas({ editor, id, showHistoryControls = true }: TimelineCanvasProps): ReactElement {
   const { t } = useI18n();
   const project = editor.project;
   const view = project === null ? null : buildTimelineView(project.timeline, project.assets);
   const titles = project?.timeline.titles ?? [];
+  const textHidden = project?.timeline.titlesHidden === true;
   const scrubberDurationMs = project === null ? 0 : timelineDurationMs(project.timeline);
   const playheadPercent = view === null ? 0 : (editor.playheadMs / view.durationMs) * 100;
 
@@ -1052,8 +1068,12 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
 
             {titles.length > 0 && (
               <div className="timeline-track timeline-subtitle-track" style={{ gridTemplateColumns: TRACK_GRID_TEMPLATE }}>
-                <div className="timeline-track__label">{t('Text')}</div>
-                <div className="timeline-track__lane timeline-subtitle-track__lane" onClick={addTitleFromClick}>
+                <div className="timeline-track__label">
+                  <span className="timeline-track__name">{t('Text')}</span>
+                  <HideButton hidden={textHidden} disabled={editor.isBusy} name={t('Text')} onToggle={() => editor.setTimelineTitlesHidden(!textHidden)}
+                    hint={t(textHidden ? 'Show the text again, in the preview and in exports' : 'Hide all text to see the video without it. Nothing is deleted.')} />
+                </div>
+                <div className="timeline-track__lane timeline-subtitle-track__lane" data-hidden={textHidden || undefined} onClick={addTitleFromClick}>
                   {titles.filter(title => title.timelineStartMs < view.durationMs).map(title => {
                     const widthPercent = (Math.min(title.timelineEndMs, view.durationMs) - title.timelineStartMs) / view.durationMs * 100;
                     if (editingTitle?.id === title.id) return (
@@ -1113,17 +1133,22 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                   className="timeline-track__label"
                   style={{
                     display: 'grid',
+                    gridTemplateColumns: 'minmax(0, 1fr)',
                     gridTemplateRows: 'auto auto',
                     gap: '3px',
                     alignContent: 'center',
                     padding: 'var(--space-2)'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
                     <span aria-hidden="true" style={{ fontSize: '10px' }}>{track.kind === 'video' ? '🎬' : '🎵'}</span>
-                    <strong style={{ fontSize: 'var(--text-micro)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '118px' }}>
+                    <strong style={{ fontSize: 'var(--text-micro)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1 1 0', minWidth: 0 }}>
                       {track.name}
                     </strong>
+                    {track.kind === 'video' && (
+                      <HideButton hidden={trackIsHidden(track)} disabled={editor.isBusy} name={track.name} onToggle={() => editor.setTimelineTrackHidden(track.id, !trackIsHidden(track))}
+                        hint={t(trackIsHidden(track) ? 'Show this track again, in the preview and in exports' : 'Hide this track to see the video without it. Its sound still plays.')} />
+                    )}
                   </div>
 
                   {/* One row: the state toggles, then the lifecycle actions.
@@ -1240,7 +1265,8 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                   aria-label={`${track.name} lane. Drop assets or clips here.`}
                   style={{
                     minHeight: trackMinHeight(track.kind),
-                    opacity: lockedTracks[track.id] ? 0.6 : 1,
+                    // Only the lane, so the button that brings the track back stays clear.
+                    opacity: trackIsHidden(track) ? 0.55 : lockedTracks[track.id] ? 0.6 : 1,
                     outline: dragOverTrackId === track.id ? '1.5px dashed var(--ring)' : undefined,
                     outlineOffset: dragOverTrackId === track.id ? '-1.5px' : undefined,
                     background: dragOverTrackId === track.id ? 'color-mix(in srgb, var(--primary) 7%, var(--surface-inset))' : undefined,

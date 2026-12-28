@@ -1,6 +1,7 @@
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
 import { ClaudeFootageConsent } from './ClaudeFootageConsent';
+import { ClipNotesSettings } from './ClipNotesSettings';
 import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
@@ -41,6 +42,7 @@ const SETTINGS_SECTIONS = [
   { id: 'edit-agent', group: 'AI', title: 'Edit Agent', description: 'Model choice shared by every editing view.' },
   { id: 'shortcuts', group: 'Workspace', title: 'Shortcuts', description: 'Timeline editor keyboard shortcut remapping.' },
   { id: 'updates', group: 'System', title: 'Updates', description: 'Installed version and how new releases reach this build.' },
+  { id: 'clip-notes', group: 'AI', title: 'Clip notes', description: 'Which model describes new videos in the background: Claude or a local Ollama model.' },
   { id: 'data-privacy', group: 'System', title: 'Data & Privacy', description: 'Local storage, provider authorization, and deletion expectations.' }
 ] as const;
 
@@ -478,6 +480,8 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
         );
       case 'updates':
         return <UpdatesSettings />;
+      case 'clip-notes':
+        return <ClipNotesSettings />;
       case 'data-privacy':
         return (
           <>

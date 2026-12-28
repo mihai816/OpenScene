@@ -6318,6 +6318,10 @@ button {
 .agent-chat-prompt-card__toolbar .agent-chat-permission-trigger:has(+ .agent-chat-focus-trigger) { margin-inline-end: 0; }
 .agent-chat-prompt-card__toolbar .agent-chat-focus-trigger[data-scoped] { color: var(--os-ui-fg); }
 
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="plan"] { color: var(--os-ui-fg); }
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="full-access"] { color: var(--os-ui-warn); }
+.agent-chat-permission-note { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
+
 .agent-chat-permission-trigger > svg {
   inline-size: var(--os-ui-icon-size);
   block-size: var(--os-ui-icon-size);
@@ -6908,3 +6912,15 @@ button {
 .agent-chat-starters > div { display: flex; flex-wrap: wrap; gap: var(--os-space-2); }
 .agent-model-picker__local { display: grid; justify-items: start; gap: var(--os-space-1); padding: var(--os-space-2) var(--os-space-3); }
 .agent-model-picker__local small { color: var(--os-ui-fg-muted); }
+
+.clip-notes-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--os-space-1) var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--text-caption); }
+.clip-notes-bar > span:first-child { flex: 1 1 12rem; min-width: 0; }
+.clip-notes-bar[data-problem] > span:first-child { color: var(--color-text); }
+.clip-notes-bar__actions { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
+.agent-chat-panel .clip-notes-bar { inline-size: min(calc(100% - 2 * var(--os-space-4)), var(--os-shell-conversation-width)); margin-inline: auto; }
+.asset-tile__note { overflow: hidden; color: var(--text-weak); font-size: var(--text-micro); text-overflow: ellipsis; white-space: nowrap; }
+.clip-notes-settings { display: grid; gap: var(--os-space-3); }
+.clip-notes-settings p { margin: 0; }
+.clip-notes-settings__switch, .clip-notes-settings__local { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--os-space-2); }
+.clip-notes-settings__model { display: grid; justify-items: start; gap: var(--os-space-1); }
+.clip-notes-settings__model select { max-inline-size: 100%; }

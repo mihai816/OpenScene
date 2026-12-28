@@ -13,6 +13,7 @@ import type { SubtitleCue } from '../../../../shared/narrationPlan';
 import type { ShortsCandidate } from '../../../../shared/shortsCandidateSelection';
 import type { ShortsRecipe } from '../../../../shared/shortsTypes';
 import { titlePreviewLayout, titlesAt } from '../../../../shared/titlePreviewLayout';
+import { shownTimeline } from '../../../../shared/trackVisibility';
 import { titleFontCssFamily, titleShadowColor } from '../../../../shared/titleTypography';
 import {
   DEFAULT_CLIP_EFFECTS,
@@ -142,7 +143,7 @@ export function ShortsCandidatePreview({
 
   const currentSourceMs = rangeStartMs + relativeTimeMs;
   const activeTitles = useMemo(
-    () => (resultProject === null ? [] : titlesAt(resultProject.timeline.titles, relativeTimeMs)),
+    () => (resultProject === null ? [] : titlesAt(shownTimeline(resultProject.timeline).titles, relativeTimeMs)),
     [relativeTimeMs, resultProject]
   );
   const activePreviewCues = useMemo(
