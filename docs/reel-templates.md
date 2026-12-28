@@ -44,6 +44,8 @@ Editing cannot add people, faces or a story. Under the templates, **What to film
 5. Choose [how many versions](#several-versions-to-choose-from) to make.
 6. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
 
+You can go to another page while the reel is made. It keeps being made, and its progress and your settings are there when you come back. Each project keeps its own settings until you close OpenScene. Closing OpenScene stops a reel that is not finished.
+
 Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
