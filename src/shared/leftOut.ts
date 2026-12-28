@@ -63,6 +63,13 @@ export function leftOutOnTimeline(timeline: TimelineDocument, assets: readonly M
   return joinRanges(timeline.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips.flatMap(clip => { const asset = marked.get(clip.assetId); return asset ? leftOutInClip(clip, asset) : []; })), SHORTEST_MS);
 }
 
+/** Where playing really is when it reaches `ms`: past a left-out part instead of in it. */
+export const afterLeftOut = (gone: readonly TimelineRange[], ms: number): number => gone.find(range => ms >= range.startMs && ms < range.endMs)?.endMs ?? ms;
+/** How much is played before `ms`, not counting what is jumped over. */
+export const playedMsAt = (gone: readonly TimelineRange[], ms: number): number => gone.reduce((played, range) => played - Math.max(0, Math.min(ms, range.endMs) - range.startMs), ms);
+/** The other way round: where the playhead is after playing that much. */
+export const timelineMsAfterPlaying = (gone: readonly TimelineRange[], playedMs: number): number => gone.reduce((ms, range) => ms >= range.startMs ? ms + range.endMs - range.startMs : ms, playedMs);
+
 /**
  * The timeline as it is exported: without the parts that were left out, everything after them moved up. The same timeline when
  * there are none, null when nothing would remain. Music that ducks under speech plays on.

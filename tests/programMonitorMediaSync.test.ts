@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  createTimelineMediaFollower,
   syncTimelineMediaPlayback,
   syncTimelineMediaTime,
   syncTimelineMediaVolume,
@@ -112,6 +113,74 @@ describe('program monitor media synchronization', () => {
 
     expect(() => syncTimelineMediaPlayback({ media, shouldPlay: true, onPlayRejected })).not.toThrow();
     expect(onPlayRejected).toHaveBeenCalledTimes(1);
+  });
+
+  describe('following the playhead while playing', () => {
+    class CountingMedia extends FakeTimelineMediaElement {
+      seeks = 0;
+      playbackRate = 1;
+      seeking = false;
+      private seconds: number;
+      constructor(seconds: number) {
+        super();
+        this.seconds = seconds;
+        Object.defineProperty(this, 'currentTime', {
+          get: () => this.seconds,
+          set: (value: number) => { this.seeks += 1; this.seconds = value; }
+        });
+      }
+      run(ms: number): void { this.seconds += ms / 1_000 * this.playbackRate; }
+    }
+
+    it('catches up a late start with speed and never seeks', () => {
+      const media = new CountingMedia(9.7), follow = createTimelineMediaFollower();
+      media.run(0);
+      follow(media, { sourceTimeMs: 9_700, speed: 1, playing: true }, 0);
+      for (let ms = 100; ms <= 5_000; ms += 100) {
+        // The first 300 ms pass before the picture moves.
+        if (ms > 300) media.run(100);
+        follow(media, { sourceTimeMs: 9_700 + ms, speed: 1, playing: true }, ms);
+      }
+      expect(media.seeks).toBe(0);
+      expect(Math.abs(media.currentTime - 14.7)).toBeLessThanOrEqual(0.06);
+      expect(media.playbackRate).toBeLessThanOrEqual(1.05);
+    });
+
+    it('plays slow motion at the speed of the clip instead of pulling it back', () => {
+      const media = new CountingMedia(49.167), follow = createTimelineMediaFollower();
+      follow(media, { sourceTimeMs: 49_167, speed: 0.5, playing: true }, 0);
+      expect(media.playbackRate).toBe(0.5);
+      for (let ms = 100; ms <= 1_400; ms += 100) {
+        media.run(100);
+        follow(media, { sourceTimeMs: 49_167 + ms / 2, speed: 0.5, playing: true }, ms);
+      }
+      expect(media.seeks).toBe(0);
+    });
+
+    it('seeks at once for a short cut inside one file, and exactly while paused', () => {
+      const media = new CountingMedia(1), follow = createTimelineMediaFollower();
+      follow(media, { sourceTimeMs: 1_000, speed: 1, playing: true }, 0);
+      media.run(100);
+      follow(media, { sourceTimeMs: 1_400, speed: 1, playing: true }, 100);
+      expect([media.seeks, media.currentTime]).toEqual([1, 1.4]);
+      follow(media, { sourceTimeMs: 1_550, speed: 1, playing: false }, 200);
+      expect([media.seeks, media.currentTime]).toEqual([2, 1.55]);
+    });
+
+    it('seeks over a short left-out part instead of playing through it', () => {
+      const media = new CountingMedia(1), follow = createTimelineMediaFollower();
+      follow(media, { sourceTimeMs: 1_000, speed: 1, playing: true, stretch: 0 }, 0);
+      media.run(30);
+      follow(media, { sourceTimeMs: 1_090, speed: 1, playing: true, stretch: 1 }, 30);
+      expect([media.seeks, media.currentTime]).toEqual([1, 1.09]);
+    });
+
+    it('gives a seek time to land before trying again', () => {
+      const media = new CountingMedia(0), follow = createTimelineMediaFollower();
+      follow(media, { sourceTimeMs: 0, speed: 1, playing: true }, 0);
+      for (let ms = 100; ms <= 1_500; ms += 100) follow(media, { sourceTimeMs: ms, speed: 1, playing: true }, ms);
+      expect(media.seeks).toBe(1);
+    });
   });
 
   it('syncs clip volume to media elements and ignores null inputs', () => {
