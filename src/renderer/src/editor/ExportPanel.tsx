@@ -8,6 +8,7 @@ import { DEFAULT_METADATA_PRIVACY_MODE, METADATA_PRIVACY_MODES, metadataPrivacyP
 import { automaticCaptionTitles, DEFAULT_SUBTITLE_DELIVERY, SUBTITLE_SIDECAR_FORMATS, type SubtitleDelivery, type SubtitleSidecarFormat } from '../../../shared/subtitleDelivery';
 import { exportableAudioTracks } from '../../../shared/exportSound';
 import { leftOutOnTimeline, rangesLength } from '../../../shared/leftOut';
+import { trackIsHidden } from '../../../shared/trackVisibility';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { formatDuration } from '../format';
 import { outputFrameFor, type FramePreference } from '../../../shared/outputFrame';
@@ -72,6 +73,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
   /** Left out of the next export only. Everything is kept unless somebody says otherwise. */
   const [excludedAudioTrackIds, setExcludedAudioTrackIds] = useState<readonly string[]>([]);
   const skippedMs = useMemo(() => project === null ? 0 : rangesLength(leftOutOnTimeline(project.timeline, project.assets)), [project]);
+  const hiddenNames = project === null ? [] : [...(project.timeline.titlesHidden && project.timeline.titles?.length ? [t('Text')] : []), ...project.timeline.tracks.filter(track => trackIsHidden(track) && track.clips.length > 0).map(track => track.name)];
   const audioTracks = useMemo(() => project === null ? [] : exportableAudioTracks(project.timeline), [project]);
   const [audioTracksByJob, setAudioTracksByJob] = useState<ReadonlyMap<string, number>>(() => new Map());
 
@@ -216,6 +218,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
 
   const settings = <>
     {project !== null && skippedMs > 0 && <p className="export-panel__skipped" role="note">{t('This export skips {time} that you left out under Remove people. The video becomes {length} long.', { time: formatDuration(skippedMs), length: formatDuration(Math.max(0, timelineDurationMs(project.timeline) - skippedMs)) })}</p>}
+    {hiddenNames.length > 0 && <p className="export-panel__skipped" role="note">{t('Hidden on the timeline, so not in this video: {names}. Press Show on the timeline to include it.', { names: hiddenNames.join(', ') })}</p>}
     <label className="export-panel__frame" htmlFor="export-frame"> {t("Frame")} <select
         id="export-frame"
         value={framePreference}

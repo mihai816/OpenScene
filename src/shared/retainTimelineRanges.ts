@@ -73,6 +73,7 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
     }];
   }));
   const child = parseTimelineDocument(pruneInvalidTransitions({ schemaVersion: timeline.schemaVersion, tracks, transitions, titles,
+    ...(timeline.titlesHidden === undefined ? {} : { titlesHidden: timeline.titlesHidden }),
     ...(timeline.output === undefined ? {} : { output: timeline.output }),
     ...(timeline.loudnessLufs === undefined ? {} : { loudnessLufs: timeline.loudnessLufs }),
     ...(timeline.progressBar === undefined ? {} : { progressBar: timeline.progressBar }) }));

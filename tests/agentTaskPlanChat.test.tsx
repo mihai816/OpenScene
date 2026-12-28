@@ -29,7 +29,7 @@ beforeEach(async () => {
   Object.assign(window, { videoTool: api });
   const Probe = () => {
     chat = useAgentChat();
-    return chat.plan ? createElement(AgentTaskPlanCard, { plan: chat.plan, disabled: chat.isBusy, onEdit: chat.editPlanSteps, onRun: chat.runPlan, onDismiss: chat.dismissPlan }) : null;
+    return chat.plan ? createElement(AgentTaskPlanCard, { plan: chat.plan, disabled: chat.isBusy, planOnly: chat.permission === 'plan', onEdit: chat.editPlanSteps, onRun: chat.runPlan, onDismiss: chat.dismissPlan }) : null;
   };
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
   cleanup = async () => { await act(async () => root.unmount()); host.remove(); };
@@ -115,4 +115,60 @@ it('keeps the request when planning fails or is stopped, and never cancels the c
   await act(async () => finish({ ok: false, error: { code: 'UNKNOWN_ERROR', message: 'Aborted' } }));
   expect(chat.isBusy).toBe(false);
   expect(chat.error).toBeUndefined();
+});
+
+/** Runs the steps with the first one held open, so the permission can change meanwhile. */
+const holdFirstStep = async (): Promise<() => void> => {
+  let finish!: () => void;
+  api.agentChatSend.mockImplementationOnce(async input => { sent.push(input); await new Promise<void>(resolve => { finish = resolve; }); return turn(input.conversationId, { savedProjectId: 'v1' }); });
+  await act(async () => chat.runPlan());
+  return () => finish();
+};
+
+it('starts no further step or edit once Plan only is chosen', async () => {
+  await makePlan();
+  const finish = await holdFirstStep();
+  await act(async () => chat.sendMessage('And then this'));
+  await act(async () => chat.setPermission('plan'));
+  await act(async () => finish());
+  expect(statuses()).toEqual(['done', 'waiting', 'waiting']);
+  expect(chat.plan!.running).toBe(false);
+  expect(sent).toHaveLength(1);
+  expect(chat.queuedMessages).toHaveLength(1);
+  const run = [...document.querySelectorAll('button')].find(button => button.textContent === 'Run the remaining steps')!;
+  expect(run.disabled).toBe(true);
+  await act(async () => chat.runPlan());
+  expect(sent).toHaveLength(1);
+
+  await act(async () => chat.setPermission('ask'));
+  replies = [{ savedProjectId: 'v2' }, { savedProjectId: 'v3' }];
+  await act(async () => chat.runPlan());
+  expect(sent.slice(1, 3).map(input => input.activeProject!.projectId)).toEqual(['v1', 'v2']);
+  // Only now does the follow-up go on.
+  expect(chat.queuedMessages).toHaveLength(0);
+});
+
+it.each([['ask', 'full-access', 'auto-edit'], ['full-access', 'ask', 'auto-edit'], ['full-access', 'full-access', 'full-access']] as const)(
+  'runs steps started under %s and changed to %s as %s', async (before, after, expected) => {
+    await act(async () => chat.setPermission(before));
+    await makePlan();
+    const finish = await holdFirstStep();
+    await act(async () => chat.setPermission(after));
+    replies = [{ savedProjectId: 'v2' }, { savedProjectId: 'v3' }];
+    await act(async () => finish());
+    expect(sent.slice(1).map(input => input.approvalMode)).toEqual([expected, expected]);
+  });
+
+it.each([
+  ['ask', 'full-access', 'project-tools', 'ask'], ['full-access', 'ask', 'project-tools', 'ask'],
+  ['plan', 'full-access', 'proposal-only', 'ask'], ['full-access', 'plan', 'proposal-only', 'ask'], ['full-access', 'full-access', 'project-tools', 'full-access']
+] as const)('sends a message queued under %s and changed to %s as %s, %s', async (before, after, interactionMode, approvalMode) => {
+  let finish!: () => void;
+  api.agentChatSend.mockImplementationOnce(async input => { sent.push(input); await new Promise<void>(resolve => { finish = resolve; }); return turn(input.conversationId, {}); });
+  await act(async () => { void chat.sendMessage('First'); });
+  await act(async () => chat.setPermission(before));
+  await act(async () => chat.sendMessage('Second'));
+  await act(async () => chat.setPermission(after));
+  await act(async () => finish());
+  expect(sent[1]).toMatchObject({ text: 'Second', interactionMode, approvalMode });
 });

@@ -3,6 +3,7 @@ import { cuts, transitionForCut } from './timelineTransitionLogic';
 import { clipColour } from './clipColour';
 import { clipSpeed } from './timelineClipGeometry';
 import { heardTimeline } from './trackSound';
+import { shownTimeline } from './trackVisibility';
 import type { TimelineDocument, TimelineTitle } from './timelineTypes';
 
 /**
@@ -164,6 +165,7 @@ export function buildCompositionPlan(input: {
     throw new CompositionPlanError('Timeline has no media to export.');
   }
 
+  const timeline = heardTimeline(shownTimeline(input.timeline));
   const sources: string[] = [];
   const sourceIndexFor = (assetId: string): number => {
     const existing = sources.indexOf(assetId);
@@ -175,7 +177,7 @@ export function buildCompositionPlan(input: {
   const videoLayers: CompositionSegment[][] = [];
   const audioSegments: AudioSegment[] = [];
 
-  for (const track of heardTimeline(input.timeline).tracks) {
+  for (const track of timeline.tracks) {
     if (track.kind === 'video') {
       const layer: CompositionSegment[] = [];
       for (const clip of track.clips) {
@@ -259,7 +261,7 @@ export function buildCompositionPlan(input: {
       .reverse()
       .flatMap((layer, index) => layer.map((segment) => ({ ...segment, layer: index }))),
     audioSegments,
-    dips: dipsFor(input.timeline),
-    titles: input.timeline.titles ?? []
+    dips: dipsFor(timeline),
+    titles: timeline.titles ?? []
   };
 }
