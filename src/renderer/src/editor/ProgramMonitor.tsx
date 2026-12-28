@@ -32,6 +32,7 @@ import { titlePreviewLayout, titlesAt } from '../../../shared/titlePreviewLayout
 import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
+import { shownTimeline } from '../../../shared/trackVisibility';
 import { socialSafeArea } from '../../../shared/socialSafeArea';
 import { leftOutOnTimeline } from '../../../shared/leftOut';
 import { useSmoothPlayhead } from './useSmoothPlayhead';
@@ -370,7 +371,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
     };
   }, []);
 
-  const visibleTitles = titlesAt(editor.project?.timeline.titles, playheadMs);
+  const visibleTitles = titlesAt(timeline === undefined ? undefined : shownTimeline(timeline).titles, playheadMs);
   const titleFonts = useTitleFontFaces(visibleTitles);
 
   let preview: ReactElement | null;

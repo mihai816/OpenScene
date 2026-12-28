@@ -5,6 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import { EXPORT_DEFAULTS } from '../shared/exportTypes';
 import { outputFrameFor, type OutputFrame } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
+import { shownTimeline } from '../shared/trackVisibility';
 import { ExportAssetStagingError } from './exportAssetStaging';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { moveLongFilterToScript } from './ffmpegFilterScript';
@@ -63,7 +64,7 @@ export async function renderEditedFrames(input: {
   try {
     const pictured = new Set(project.timeline.tracks.filter((track) => track.kind === 'video').flatMap((track) => track.clips.map((clip) => clip.assetId)));
     const assetPaths = await confinedAssetPaths(project, input.projectDirectory, pictured);
-    const visibleTitles = (project.timeline.titles ?? []).filter((title) =>
+    const visibleTitles = (shownTimeline(project.timeline).titles ?? []).filter((title) =>
       input.timestampsMs.some((atMs) => atMs >= title.timelineStartMs - 100 && atMs <= title.timelineEndMs + 100));
     const fonts = await prepareTimelineTitleFonts(ffmpeg.executablePath, visibleTitles);
     const stillAssetIds = new Set(project.assets.filter((asset) => asset.kind === 'image').map((asset) => asset.id));

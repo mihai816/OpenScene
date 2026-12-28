@@ -88,9 +88,9 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
     example: [{ action: 'clip.effects', clipId: 'existing-clip-id', effects: { volume: 0.3 } }]
   },
   titles: {
-    operations: ['title.add', 'title.update', 'title.remove', 'title.preset', 'title.applyCaptions', 'captions.restyle'],
+    operations: ['title.add', 'title.update', 'title.remove', 'title.preset', 'title.applyCaptions', 'title.visibility', 'captions.restyle'],
     tools: ['transcribeProjectVideoRange', 'exportSpeechSubtitles', 'captionProjectEdit', 'measureProjectEdit'],
-    guidance: `changes accepts text, timelineStartMs, timelineEndMs, sizePx, color, positionX, positionY and style; style.fontFamily is sans, heavy (big and condensed, for hooks and numbers), serif, mono or korean. title.preset is one of ${names(CAPTION_STYLE_PRESETS)}. title.applyCaptions copies one title's look to the automatic captions. To add speech captions, call captionProjectEdit; to change existing ones together, use captions.restyle.`,
+    guidance: `changes accepts text, timelineStartMs, timelineEndMs, sizePx, color, positionX, positionY and style; style.fontFamily is sans, heavy (big and condensed, for hooks and numbers), serif, mono or korean. title.preset is one of ${names(CAPTION_STYLE_PRESETS)}. title.applyCaptions copies one title's look to the automatic captions. title.visibility with hidden true takes all text out of the picture without deleting it, and hidden false brings it back. To add speech captions, call captionProjectEdit; to change existing ones together, use captions.restyle.`,
     example: [{ action: 'title.add', id: 'new-title-id', atMs: 0, text: 'Opening title' }]
   },
   colour: {

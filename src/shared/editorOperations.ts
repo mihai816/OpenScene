@@ -6,6 +6,7 @@ import { addTrack, removeTrack, renameTrack } from './timelineLogic';
 import { deleteClip, moveClip, placeClip, reorderClips, splitClip, trimClipLeft, trimClipRight, updateClipEffects } from './timelineClipLogic';
 import { clipDurationMs, clipTimelineEndMs } from './timelineClipGeometry';
 import { setTrackSound } from './trackSound';
+import { setTitlesHidden, setTrackHidden } from './trackVisibility';
 import { updateAudioTrackMix, addClipKeyframe, removeClipKeyframe, updateClipKeyframe } from './timelineMetadataLogic';
 import { addTitle, removeTitle, updateTitle } from './timelineTitleLogic';
 import { CAPTION_ANIMATIONS, applyCaptionPreset, applyTitleAppearanceToAutomaticCaptions, parseTimelineTitleStyle, resolvedTitleStyle, CAPTION_STYLE_PRESETS, type CaptionPresetId } from './captionStyle';
@@ -39,8 +40,8 @@ export const EDITOR_OPERATION_FIELDS = {
   'clip.reorder': ['clipIds'], 'clip.move': ['clipId', 'trackId', 'startMs'], 'clip.duplicate': ['clipId', 'id', 'trackId', 'startMs'], 'clip.delete': ['clipId'],
   'clip.split': ['clipId', 'id', 'atMs'], 'clip.trim': ['clipId', 'edge', 'atMs'], 'clip.effects': ['clipId', 'effects'], 'clip.panel': ['clipId', 'row', 'rows', 'half', 'focusX', 'focusY', 'zoom', 'remove'], 'panel.reframe': ['row', 'moveX', 'moveY', 'zoom'], 'clip.mask': ['clipId', 'shape', 'focusX', 'focusY', 'size', 'corner', 'width'], 'clip.mirror': ['clipId', 'mirrored'], 'clip.look': ['clipId', 'preset', 'amount'],
   'clip.keyframe.add': ['clipId', 'keyframe'], 'clip.keyframe.update': ['clipId', 'property', 'atMs', 'keyframe'], 'clip.keyframe.remove': ['clipId', 'property', 'atMs'],
-  'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.sound': ['trackId', 'muted', 'solo'], 'track.reorder': ['trackIds'],
-  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
+  'track.add': ['id', 'kind', 'name'], 'track.remove': ['trackId'], 'track.rename': ['trackId', 'name'], 'track.mix': ['trackId', 'mix'], 'track.sound': ['trackId', 'muted', 'solo'], 'track.visibility': ['trackId', 'hidden'], 'track.reorder': ['trackIds'],
+  'title.add': ['id', 'atMs', 'text', 'changes'], 'title.update': ['titleId', 'changes'], 'title.remove': ['titleId'], 'title.visibility': ['hidden'], 'title.preset': ['titleId', 'preset'], 'title.applyCaptions': ['titleId'], 'captions.restyle': RESTYLE_CAPTION_FIELDS,
   'audio.loudness': ['lufs'],
   'transition.set': ['atMs', 'type', 'durationMs'], 'transition.remove': ['atMs']
 } as const;
@@ -432,6 +433,16 @@ export function applyEditorOperations(timeline: TimelineDocument, operations: re
             if ((op.muted === undefined && op.solo === undefined) || [op.muted, op.solo].some(value => value !== undefined && typeof value !== 'boolean')) throw new Error('Send muted or solo as true or false.');
             changed = setTrackSound(next, id(op.trackId), { ...(op.muted === undefined ? {} : { muted: op.muted as boolean }), ...(op.solo === undefined ? {} : { solo: op.solo as boolean }) }); break;
           }
+          case 'track.visibility': {
+            if (typeof op.hidden !== 'boolean') throw new Error('Send hidden as true or false.');
+            changed = setTrackHidden(next, id(op.trackId), op.hidden);
+            if (!changed) throw new Error('Choose a video track. Silence an audio track with track.sound.'); break;
+          }
+          case 'title.visibility': {
+            if (typeof op.hidden !== 'boolean') throw new Error('Send hidden as true or false.');
+            changed = setTitlesHidden(next, op.hidden);
+            if (!changed) throw new Error('This edit has no titles or captions.'); break;
+          }
           case 'track.reorder': {
             if (!Array.isArray(op.trackIds) || op.trackIds.length !== next.tracks.length || new Set(op.trackIds).size !== next.tracks.length || op.trackIds.some(value => !next.tracks.some(track => track.id === value))) throw new Error('List every track id exactly once.');
             changed = { ...next, tracks: op.trackIds.map(value => next.tracks.find(track => track.id === value)!) }; break;
@@ -493,6 +504,7 @@ export function editingCapabilities() {
       insertion: 'timeline.insertGap pauses every video/audio lane and timed text together. Insert latest chapter times first, then earlier times and intro, using the original edit clock. clip.add fills each gap. Original source ranges/speed remain; canvas snapshots refresh only with explicit canvas.refreshSources.',
       speed: 'clip.ramp with only clipId and speed retimes a whole clip in one piece and moves later clips on its track to stay against it; clip.effects speed does so without moving them. clip.ramp can also change part of a clip: from atMs to endMs it plays at speed times its present rate, easing over rampMs (default 200, 0 for a hard change) at each side. 0.4-0.6 dwells on a moment, 2-3 skips dull footage. The clip becomes several clips named from id, and later clips on its track move to stay in place; other tracks and titles keep their times, so ramp before adding captions or cues. Its own sound is retimed too, so avoid speech or set volume 0. freezeProjectFrame holds one frame.',
       overlays: 'A clip on a higher video track lies over the ones below it; the first video track is on top. Pictures with transparency (PNG, WebP) work as stickers: size and place them with clip.effects scale, positionX, positionY. clip.effects chromaKey (green, blue or none) makes a studio screen transparent, with chromaKeyStrength 0-1 (default 0.5): raise it if the screen still shows, lower it if the subject thins out. Bright yellow or cyan clothing suffers. timeline.progressBar draws a line that fills as the video plays: color #rrggbb, heightPx 2-80, edge top or bottom; color null removes it.',
+      visibility: 'track.visibility with hidden true takes a video track out of the picture and keeps its sound; title.visibility does so for all titles and captions together. Preview and export both leave hidden things out, and hidden false brings them back. Use it to compare with and without; to get rid of something for good, remove it. Adding a title or captions shows the text again.',
       fades: 'clip.effects fadeInMs/fadeOutMs are 0..30000 timeline milliseconds. Video fades affect picture and embedded sound; audio fades affect gain. Zero disables. Windows scale proportionally to fit after trim/speed; timings stay unchanged.',
       motion: 'clip.effects easing (linear, easeIn, easeOut, easeInOut) shapes fades and motion. motionIn/motionOut (none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut, pop) with motionInMs/motionOutMs (0..30000ms) animate entrance/exit; motionPreset (none, kenBurnsIn, kenBurnsOut, panLeft, panRight) adds continuous camera motion.',
       colour: 'clip.effects brightness (added, 0 neutral), contrast and saturation (multiplied, 1 neutral), hue (degrees) and blur (pixels) adjust one clip precisely; clip.look applies a named preset instead. definition (0-1) deepens the shading around shapes, so muscles stand out, and sharpness (0-1) brings out fine detail such as veins; the looks muscle-pop, shredded, stage-light and iron use them. deflicker (0-1, 0.5 is usual) evens out lamps that change brightness or colour from frame to frame; it shows in the exported video only.',

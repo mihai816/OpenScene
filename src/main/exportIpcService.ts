@@ -19,6 +19,7 @@ import { timelineWithoutLeftOut } from '../shared/leftOut';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import { outputFrameFor } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
+import { shownTimeline } from '../shared/trackVisibility';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { ExportAssetStagingError, removeExportStaging, stageExportAssets, type StagedExportAssets } from './exportAssetStaging';
 import { preflightExport, preflightSummary } from '../shared/exportPreflight';
@@ -342,7 +343,7 @@ export class ExportIpcService {
       assertPreparing();
       const delivery = input.request.subtitleDelivery ?? DEFAULT_SUBTITLE_DELIVERY;
       const metadataPrivacyMode = input.request.metadataPrivacyMode ?? DEFAULT_METADATA_PRIVACY_MODE;
-      const exportTimeline = timelineForSubtitleDelivery(input.project.timeline, delivery);
+      const exportTimeline = shownTimeline(timelineForSubtitleDelivery(input.project.timeline, delivery));
       const sidecar = delivery.sidecarFormat === 'none'
         ? undefined
         : createSubtitleSidecar(input.project.timeline, delivery.sidecarFormat, dimensions);
