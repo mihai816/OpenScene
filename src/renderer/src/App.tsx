@@ -412,6 +412,7 @@ export function App(): ReactElement {
           <nav className="desktop-editor-modes desktop-workspace-menu" aria-label={t('Production')}>
             {([
               { mode: null, label: 'Video editing', icon: 'timeline' },
+              { mode: 'people', label: 'Remove people', icon: 'people' },
               { mode: 'reelTemplates', label: 'Make a reel', icon: 'reelTemplates' },
               { mode: 'shortStudio', label: 'Shorts editing', icon: 'shortStudio' },
               { mode: 'shotStudio', label: 'Generate video', icon: 'shotStudio' }
@@ -517,7 +518,7 @@ export function App(): ReactElement {
           <section className={productionMode === null ? "app-stack local-edit-bay" : "production-page"} hidden={!workspaceIsVisible}
             id={EDIT_WORKSPACE.panelId} ref={setPagePanelRef('edit')} role="region" aria-label="Editing workspace" tabIndex={-1}>
             {productionMode !== null && workspaceIsVisible && <ProductionStudio
-              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenReels={() => setProductionMode('reelTemplates')} onOpenGenerationSettings={() => {
+              editor={editor} mode={productionMode} onOpenResult={openVideoWorkspace} onOpenReels={() => setProductionMode('reelTemplates')} onMakeReel={id => { void withEditTabNavigation(async () => { if (await openEditTab(id)) setProductionMode('reelTemplates'); }); }} onOpenGenerationSettings={() => {
                 setSettingsSectionId('video-generation'); navigateToPage('settings');
               }} />}
             {/* The timeline editor reads the length of new files itself. On the other pages nothing else would. */}

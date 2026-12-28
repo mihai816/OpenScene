@@ -80,6 +80,7 @@ import type {
 } from '../shared/timelineTypes';
 import type { StartTranscriptionInput, TranscriptionJob, WhisperCppRuntimeStatus } from '../shared/transcription';
 import type { ReelReview, ReelReviewInput } from '../shared/reelReview';
+import type { PeopleJob, PeopleRemoveInput, PeopleScanInput } from '../shared/peopleRemoval';
 import type { ReelTemplateJob, ReelTemplateStartInput } from '../shared/reelTemplateTypes';
 import type { ShortsStartInput, ShortsJobInput, ShortsListInput, ShortsMaterializeInput, ShortsExportInput, ShortsJob } from '../shared/shortsTypes';
 import type { UpdaterState } from '../shared/updater';
@@ -136,6 +137,10 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   reelTemplateGet(jobId: string): Promise<ApiResponse<ReelTemplateJob>>;
   reelTemplateCancel(jobId: string): Promise<ApiResponse<{ accepted: boolean }>>;
   reelReview(input: ReelReviewInput): Promise<ApiResponse<ReelReview>>;
+  peopleScan(input: PeopleScanInput): Promise<ApiResponse<PeopleJob>>;
+  peopleRemove(input: PeopleRemoveInput): Promise<ApiResponse<PeopleJob>>;
+  peopleGet(jobId: string): Promise<ApiResponse<PeopleJob>>;
+  peopleCancel(jobId: string): Promise<ApiResponse<{ accepted: boolean }>>;
   shortsStart(input: ShortsStartInput): Promise<ApiResponse<ShortsJob>>;
   shortsGet(input: ShortsJobInput): Promise<ApiResponse<ShortsJob>>;
   shortsList(input: ShortsListInput): Promise<ApiResponse<readonly ShortsJob[]>>;
@@ -324,6 +329,10 @@ const videoTool: VideoToolApi = {
   reelTemplateGet: jobId => ipcRenderer.invoke(IPC_CHANNELS.reelTemplateGet, jobId) as Promise<ApiResponse<ReelTemplateJob>>,
   reelTemplateCancel: jobId => ipcRenderer.invoke(IPC_CHANNELS.reelTemplateCancel, jobId) as Promise<ApiResponse<{ accepted: boolean }>>,
   reelReview: input => ipcRenderer.invoke(IPC_CHANNELS.reelReview, input) as Promise<ApiResponse<ReelReview>>,
+  peopleScan: input => ipcRenderer.invoke(IPC_CHANNELS.peopleScan, input) as Promise<ApiResponse<PeopleJob>>,
+  peopleRemove: input => ipcRenderer.invoke(IPC_CHANNELS.peopleRemove, input) as Promise<ApiResponse<PeopleJob>>,
+  peopleGet: jobId => ipcRenderer.invoke(IPC_CHANNELS.peopleGet, jobId) as Promise<ApiResponse<PeopleJob>>,
+  peopleCancel: jobId => ipcRenderer.invoke(IPC_CHANNELS.peopleCancel, jobId) as Promise<ApiResponse<{ accepted: boolean }>>,
   shortsStart: input => ipcRenderer.invoke(IPC_CHANNELS.shortsStart, input) as Promise<ApiResponse<ShortsJob>>,
   shortsGet: input => ipcRenderer.invoke(IPC_CHANNELS.shortsGet, input) as Promise<ApiResponse<ShortsJob>>,
   shortsList: input => ipcRenderer.invoke(IPC_CHANNELS.shortsList, input) as Promise<ApiResponse<readonly ShortsJob[]>>,

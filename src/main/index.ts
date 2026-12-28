@@ -118,6 +118,11 @@ import { createShortsCandidateProvider } from './shortsCandidateProvider';
 import { FootageIndexer, measureActivity, type FootageModel } from './footageIndex';
 import { findCueClips, VisualCueError } from './visualCueFinder';
 import { extractVideoSection } from './videoSection';
+import { readColourFrames, readFacePicture } from './colourFrames';
+import { openFacePool } from './facePool';
+import faceWorkerPath from './faceWorker?modulePath';
+import { PeopleRemovalError, PeopleRemovalService } from './peopleRemovalService';
+import { parsePeopleRemoveInput, parsePeopleScanInput } from '../shared/peopleRemoval';
 import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
@@ -319,6 +324,22 @@ const templateReels = new TemplateReelService({
   ffmpegPath: async () => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new TemplateReelError('Set up FFmpeg in Settings first.');
+    return ffmpeg.executablePath;
+  }
+});
+
+const peopleRemoval = new PeopleRemovalService({
+  projects: projectStore, openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), onChildSaved: notifyProjectTimelineChanged,
+  openPool: () => openFacePool(faceWorkerPath, app.isPackaged ? join(process.resourcesPath, 'face-models') : join(app.getAppPath(), 'resources', 'face-models')),
+  readFrames: readColourFrames, readPicture: readFacePicture, cutSection: extractVideoSection,
+  encoder: (ffmpegPath, widthPx, heightPx) => selectGpuH264Encoder(ffmpegPath, { widthPx: widthPx & ~1, heightPx: heightPx & ~1, frameRate: 60 }),
+  measure: async (ffmpegPath, filePath) => {
+    const measured = await measureExportedFile({ ffmpegPath, filePath });
+    return measured && { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx };
+  },
+  ffmpegPath: async () => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new PeopleRemovalError('Set up FFmpeg in Settings first.');
     return ffmpeg.executablePath;
   }
 });
@@ -700,6 +721,21 @@ async function installIpcHandlers(): Promise<void> {
     return job ? ok(job) : fail('JOB_NOT_FOUND', 'That reel is no longer being made.');
   });
   ipcMain.handle(IPC_CHANNELS.reelTemplateCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && templateReels.cancel(jobId) }));
+  ipcMain.handle(IPC_CHANNELS.peopleScan, (_event, payload: unknown) => {
+    const input = parsePeopleScanInput(payload);
+    return input ? ok(peopleRemoval.startScan(input)) : fail('INVALID_INPUT', 'Open a project first.');
+  });
+  ipcMain.handle(IPC_CHANNELS.peopleRemove, (_event, payload: unknown) => {
+    const input = parsePeopleRemoveInput(payload);
+    if (!input) return fail('INVALID_INPUT', 'Choose at least one person.');
+    const job = peopleRemoval.startRemoval(input);
+    return job ? ok(job) : fail('JOB_NOT_FOUND', 'Find the people again first.');
+  });
+  ipcMain.handle(IPC_CHANNELS.peopleGet, (_event, jobId: unknown) => {
+    const job = typeof jobId === 'string' ? peopleRemoval.get(jobId) : null;
+    return job ? ok(job) : fail('JOB_NOT_FOUND', 'That search is no longer running.');
+  });
+  ipcMain.handle(IPC_CHANNELS.peopleCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && peopleRemoval.cancel(jobId) }));
   ipcMain.handle(IPC_CHANNELS.reelReview, async (_event, payload: unknown) => {
     const input = parseReelReviewInput(payload);
     if (!input) return fail('INVALID_INPUT', 'Choose an edit and a model first.');
@@ -965,6 +1001,7 @@ app.on('before-quit', event => {
     finishedSound.dispose(),
     comfyShots.shutdown(),
     Promise.resolve(templateReels.shutdown()),
+    peopleRemoval.shutdown(),
     shortsService.shutdown(),
     exportIpcService.shutdown(),
     transcriptionService.shutdown(),

@@ -15,6 +15,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Agent focus and skills](agent-focus-and-skills.md): how the app picks the agent's tools, limiting it to one aspect, working step by step, the fixed agent test, and writing skills.
 - [Keyframes and crossfades](animation-export.md): animated clip properties and dissolves in the exported file.
 - [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
+- [Remove people](remove-people.md): cut everybody you choose out of the footage before making anything from it.
 - [Reel templates](reel-templates.md): finished upright reels from imported clips, with or without a model.
 - [Remove flicker](remove-flicker.md): even out lamps that flicker or change colour.
 - [Muscle looks](muscle-looks.md): filters and sliders that bring out muscle definition.

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 const iconPaths = {
+  people: 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM2.5 20c.5-4 3-6 6.5-6s6 2 6.500 6M16 9.500l5 5m0-5l-5 5',
   reelTemplates: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   shortStudio: 'M7 3h10v18H7zM10 9l4 3-4 3z',
   shotStudio: 'M4 6h12v12H4zM16 10l4-2v8l-4-2zM8 12h4m-2-2v4',

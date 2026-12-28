@@ -8,6 +8,7 @@ import { useLlmModel } from './LlmProviderContext';
 import { ShortsReferencePicker } from './ProductionReferences';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
 import { ReelTemplateStudio } from './ReelTemplateStudio';
+import { PeopleStudio } from './PeopleStudio';
 import { ShotStudio } from './ShotStudio';
 import { useI18n } from './i18n';
 import { takeSongOver } from './editor/instagramSongPreference';
@@ -16,14 +17,16 @@ import { Button, Textarea } from '../components/ui';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './productionStudio.css';
 
-export type ProductionMode = 'reelTemplates' | 'shortStudio' | 'shotStudio';
-const TITLES: Record<ProductionMode, string> = { reelTemplates: 'Make a reel', shortStudio: 'Create Shorts', shotStudio: 'Generate video' };
+export type ProductionMode = 'people' | 'reelTemplates' | 'shortStudio' | 'shotStudio';
+const TITLES: Record<ProductionMode, string> = { people: 'Remove people', reelTemplates: 'Make a reel', shortStudio: 'Create Shorts', shotStudio: 'Generate video' };
 type StudioProps = {
   readonly editor: TimelineEditorController;
   readonly mode: ProductionMode;
   readonly onOpenResult: OpenVideoResult;
   readonly onOpenGenerationSettings: () => void;
   readonly onOpenReels: () => void;
+  /** Opens an edit and goes on to Make a reel with it. */
+  readonly onMakeReel: (projectId: string) => void;
 };
 
 /** These pages work on one video, which nobody can tell from their names. */
@@ -213,6 +216,7 @@ function ShortsStudio({ editor, onOpenResult }: StudioProps): ReactElement {
 
 export function ProductionStudio(props: StudioProps): ReactElement {
   const { t } = useI18n();
+  const { isBusy: chatBusy, pendingApproval } = useAgentChat();
   const project = props.editor.project, projectId = project?.id;
   // Another project starts with a fresh page. The first clips make a project too, and then the choices made before it have to stay.
   const [page, setPage] = useState({ projectId, number: 0 });
@@ -222,7 +226,7 @@ export function ProductionStudio(props: StudioProps): ReactElement {
       <h1>{t(TITLES[props.mode])}</h1>
       {project && <span>{project.name}</span>}
     </header>
-    {props.mode === 'reelTemplates' ? <ReelTemplateStudio key={page.number} editor={props.editor} onOpenResult={props.onOpenResult} /> : !project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
+    {props.mode === 'people' ? <PeopleStudio key={page.number} editor={props.editor} disabled={chatBusy || !!pendingApproval} onOpenResult={props.onOpenResult} onMakeReel={props.onMakeReel} /> : props.mode === 'reelTemplates' ? <ReelTemplateStudio key={page.number} editor={props.editor} onOpenResult={props.onOpenResult} /> : !project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
       ? <><ManyVideosHint about="This page cuts one long video into several short ones." onOpenReels={props.onOpenReels} /><ShortsStudio key={project.id} {...props} /></>
       : <><ManyVideosHint about="This page creates new pictures and video with AI." onOpenReels={props.onOpenReels} /><ShotStudio key={project.id} editor={props.editor} onOpenResult={props.onOpenResult} onOpenGenerationSettings={props.onOpenGenerationSettings} /></>}
   </section>;
