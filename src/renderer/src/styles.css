@@ -3435,6 +3435,13 @@ button {
   font-size: var(--text-micro);
 }
 
+/* Skipped when playing and exporting. The footage below stays visible, because nothing of it was deleted. */
+.timeline-clip__left-out {
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(45deg, rgb(229 72 77 / 0.55) 0 5px, rgb(0 0 0 / 0.5) 5px 10px);
+}
+
 .timeline-clip__handle {
   position: absolute;
   top: 0;

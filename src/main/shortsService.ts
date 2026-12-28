@@ -8,6 +8,7 @@ import type { ShortsJob, ShortsItem, ShortsRecipe, ShortsStartInput } from '../s
 import { isShortsId, parseShortsAction, parseShortsStart } from '../shared/shortsValidators';
 import { buildShortsTimeline } from '../shared/shortsRecipe';
 import { selectShortsCandidates, type ShortsSelectionProvider, type ShortsSelectionResult } from '../shared/shortsCandidateSelection';
+import { rangesLength, touchesLeftOut, usableRanges } from '../shared/leftOut';
 import { selectVisualShorts } from '../shared/shortsVisualSelection';
 import { CUE_CLIP_LIMITS, DEFAULT_VISUAL_CUE } from '../shared/visualCue';
 import { DEFAULT_CLIP_EFFECTS, type MediaAsset, type TimelineDocument } from '../shared/timelineTypes';
@@ -34,7 +35,7 @@ type Dependencies = {
   measureSource: (projectId: string, assetId: string) => Promise<{ durationMs: number; width: number; height: number; hasSoundTrack?: boolean }>;
   detectSceneCuts?: (projectId: string, assetId: string, durationMs: number, signal: AbortSignal) => Promise<readonly number[]>;
   /** Chooses clips by what is seen. Throws a VisualCueError when the selected model or the tools cannot do it. */
-  findCueClips?: (input: ShortsStartInput & { readonly visualCue: string }, measured: { readonly durationMs: number; readonly width: number; readonly height: number }, signal: AbortSignal, onProgress: (fraction: number) => void) => Promise<ShortsSelectionResult>;
+  findCueClips?: (input: ShortsStartInput & { readonly visualCue: string } & Pick<MediaAsset, 'leftOut'>, measured: { readonly durationMs: number; readonly width: number; readonly height: number }, signal: AbortSignal, onProgress: (fraction: number) => void) => Promise<ShortsSelectionResult>;
   /** Cuts one part of a source into its own file, so a clip does not carry a copy of an hour of video. */
   extractSection?: (filePath: string, section: { readonly startMs: number; readonly endMs: number }, signal: AbortSignal) => Promise<{ readonly path: string; readonly discard: () => Promise<void> }>;
   pollMs?: number;
@@ -281,11 +282,13 @@ export class ShortsService {
         }
       }
       signal.throwIfAborted();
+      const usable = usableRanges({ ...(asset.leftOut ? { leftOut: asset.leftOut } : {}), metadata: { durationMs: measured.durationMs } as MediaAsset['metadata'] });
+      cues = cues.filter(item => !touchesLeftOut(asset, item.startMs, item.endMs));
       await this.patch(id, { stage: 'selecting', captions: cues });
       let seen: ShortsSelectionResult | undefined;
       if (cues.length === 0) {
         try {
-          seen = await this.findBySight(id, input, cue, measured, signal);
+          seen = await this.findBySight(id, { ...input, ...(asset.leftOut ? { leftOut: asset.leftOut } : {}) }, cue, measured, signal);
         } catch (error) {
           signal.throwIfAborted();
           await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'visual_cue_failed',
@@ -319,7 +322,7 @@ export class ShortsService {
         if (seen) {
           selection = seen;
         } else if (cues.length === 0) {
-          selection = selectVisualShorts(measured.durationMs, sceneCuts, input);
+          selection = selectVisualShorts(measured.durationMs, sceneCuts, input, usable);
         } else {
           // Wait for provider settlement too: selection cancellation races alone do not prove transport cleanup.
           let providerWork: Promise<unknown> | undefined;
@@ -333,12 +336,16 @@ export class ShortsService {
               ...(input.minDurationMs === undefined ? {} : { minDurationMs: input.minDurationMs }),
               ...(input.maxDurationMs === undefined ? {} : { maxDurationMs: input.maxDurationMs }) }, tracked, signal);
           } finally { await providerWork?.catch(() => undefined); }
+          // Speech can go on after a part that was left out. The export drops that part, so what stays has to be long enough.
+          const staying = selection.candidates.filter(({ startMs, endMs }) => !touchesLeftOut(asset, startMs, endMs) ||
+            rangesLength(usable.map(part => ({ startMs: Math.max(startMs, part.startMs), endMs: Math.min(endMs, part.endMs) })).filter(part => part.endMs > part.startMs)) >= (input.minDurationMs ?? CUE_CLIP_LIMITS.minDurationMs));
+          if (staying.length < selection.candidates.length) selection = { ...selection, candidates: staying, status: 'insufficient-evidence', warnings: [...selection.warnings, 'Some parts were dropped because too little of them remains after what was left out under Remove people.'] };
         }
         signal.throwIfAborted();
         const job = this.jobs.get(id)!;
         const recipes: ShortsRecipe[] = selection.candidates.map(candidate => ({ version: 1, sourceProjectId: job.sourceProjectId, sourceAssetId: job.sourceAssetId, sourceDurationMs: measured.durationMs, sourceSha256, sourceDimensions: { width: measured.width, height: measured.height },
           candidate, evidenceSnapshot: cues.filter(cue => cue.startMs < candidate.endMs && cue.endMs > candidate.startMs), output: { width: 1080, height: 1920, frameRate: 30, fit: candidate.focus && !input.wholePicture ? 'cover' : 'contain' },
-          ...(seen && this.deps.extractSection ? { section: { startMs: Math.max(0, candidate.startMs - SECTION_ROOM_MS), endMs: Math.min(measured.durationMs, candidate.endMs + SECTION_ROOM_MS) } } : {}), createdAt: new Date().toISOString() }));
+          ...(seen && this.deps.extractSection ? { section: sectionAround(candidate, usable) } : {}), createdAt: new Date().toISOString() }));
         await this.patch(id, { stage: 'review', selection, recipes });
       } catch (error) {
         signal.throwIfAborted();
@@ -353,7 +360,7 @@ export class ShortsService {
     }
   }
   /** Undefined when there is no cue and this computer cannot look at footage, so the caller can fall back. */
-  private async findBySight(id: string, input: ShortsStartInput, cue: string | undefined, measured: { durationMs: number; width: number; height: number }, signal: AbortSignal): Promise<ShortsSelectionResult | undefined> {
+  private async findBySight(id: string, input: ShortsStartInput & Pick<MediaAsset, 'leftOut'>, cue: string | undefined, measured: { durationMs: number; width: number; height: number }, signal: AbortSignal): Promise<ShortsSelectionResult | undefined> {
     if (!this.deps.findCueClips) {
       if (cue) throw new VisualCueError('Choosing clips from the picture is unavailable.');
       return undefined;
@@ -426,6 +433,7 @@ export class ShortsService {
         try {
           const sourceAsset = await this.deps.projects.getAsset(projectId, assetId);
           if (!sourceAsset) throw new Error('Source missing.');
+          if (recipe.section && touchesLeftOut(sourceAsset, recipe.section.startMs, recipe.section.endMs)) throw new Error('This part was left out under Remove people in the meantime. Look for clips again.');
           signal.throwIfAborted();
           const name = `Short ${index + 1}`;
           const project = timelineSource ? await this.deps.projects.createShortsChild(job.sourceProjectId, name, job.id) : await this.deps.projects.create({ name });
@@ -448,6 +456,7 @@ export class ShortsService {
           signal.throwIfAborted();
           const placed = section ? withinSection(recipe, await this.deps.measureSource(project.id, imported.id)) : recipe;
           const asset = await this.deps.assets.updateMetadata({ projectId: project.id, assetId: imported.id, ...placed.sourceDimensions, durationMs: placed.sourceDurationMs });
+          if (!section && sourceAsset.leftOut) await this.deps.projects.saveLeftOut(project.id, new Map([[imported.id, sourceAsset.leftOut]]));
           const timeline = buildShortsTimeline(asset, placed, song && await this.copySong(job.sourceProjectId, song, project.id));
           signal.throwIfAborted();
           let exportJobId: string | undefined;
@@ -555,6 +564,12 @@ export class ShortsService {
     await Promise.all([...this.active.values()].map(run => run.promise));
     await Promise.all([...this.writes.values()]);
   }
+}
+
+/** Some room around a clip to make it longer by hand, but none of what was left out. */
+function sectionAround({ startMs, endMs }: { readonly startMs: number; readonly endMs: number }, usable: readonly { readonly startMs: number; readonly endMs: number }[]): { readonly startMs: number; readonly endMs: number } {
+  const part = usable.find(item => item.startMs <= startMs && item.endMs >= endMs) ?? { startMs, endMs };
+  return { startMs: Math.max(part.startMs, startMs - SECTION_ROOM_MS), endMs: Math.min(part.endMs, endMs + SECTION_ROOM_MS) };
 }
 
 /** The same moments, counted from the start of the part that was cut out. */

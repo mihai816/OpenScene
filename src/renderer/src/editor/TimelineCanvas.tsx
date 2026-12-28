@@ -1,3 +1,4 @@
+import { LeftOutBands } from './LeftOutBands';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactElement, type ReactNode } from 'react';
 
 import { useCanvasNavigation } from './useCanvasNavigation';
@@ -1355,6 +1356,7 @@ export function TimelineCanvas({ editor, id, showHistoryControls = true }: Timel
                         }}
                         aria-hidden="true"
                       />
+                      <LeftOutBands clip={block.clip} assets={editor.project?.assets ?? []} />
                       <strong>{block.assetName}</strong>
                       <small>{formatDuration(clipDurationMs(block.clip))}</small>
                       <span

@@ -111,10 +111,11 @@ AutoClip, copyright (c) 2024 AutoClip Team, MIT. Source: https://github.com/zhou
 
 Pinned version: 1.5.9, commit `39c856b0277cd22e730002f693ca333da1f625ba`. Desktop packages include the complete copyright and MIT permission/warranty notice at `licenses/AutoClip-LICENSE.txt`, alongside this inventory. The local shorts workflow calls OpenScene's shared source-range planner and existing editing/export code; it does not launch the upstream Python pipeline or redistribute its runtime/model dependencies.
 
-## Face search for Remove people
+## People search for Remove people
 
 The networks run on the user's computer through ONNX Runtime. Complete licence texts ship beside the models in `face-models`.
 
 - YuNet face detector, copyright (c) 2020 Shiqi Yu, MIT. Source: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet, `face_detection_yunet_2023mar.onnx`, SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`. Changed by OpenScene: the declared input and output sizes are open instead of 640 x 640, and stored intermediate shapes are removed. The weights are the original ones. Shipped as `face_detection_yunet_2023mar_any_size.onnx`.
 - SFace face recogniser, Apache License 2.0. Source: https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface, `face_recognition_sface_2021dec.onnx`, SHA-256 `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`, unchanged.
+- YOLOX-Tiny person detector, copyright (c) 2021-2022 Megvii Inc., Apache License 2.0. Source: https://github.com/Megvii-BaseDetection/YOLOX, release 0.1.1rc0, `yolox_tiny.onnx`, SHA-256 `427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7`, unchanged. Shipped as `person_detection_yolox_tiny.onnx`.
 - ONNX Runtime (`onnxruntime-node`, `onnxruntime-web`, `onnxruntime-common`) 1.31.1, copyright (c) Microsoft Corporation, MIT. Source: https://github.com/microsoft/onnxruntime.

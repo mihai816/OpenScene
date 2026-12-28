@@ -38,6 +38,13 @@ describe('small videos of versions', () => {
     const [first, same, other] = await Promise.all([service.prepare('one'), service.prepare('one'), service.prepare('two')]);
     expect(same).toEqual(first);
     expect(other).not.toEqual(first);
+    // Somebody was taken out in the meantime, which the timeline does not say.
+    const marked = new ReelPreviewService(join(root, 'marked'), async id => ({ ...edit(id), assets: leftOut ? [{ id: 'a', leftOut }] : [] }) as unknown as LocalProjectSnapshot, async (_project, path) => { await writeFile(path, 'video'); return null; });
+    let leftOut: readonly unknown[] | undefined;
+    const before = await marked.prepare('one');
+    leftOut = [{ startMs: 0, endMs: 500 }];
+    expect(await marked.prepare('one')).not.toEqual(before);
+    await marked.dispose();
     expect(await service.prepare('one')).toEqual(first);
     expect(render).toHaveBeenCalledTimes(2);
     if (!first.ok) throw new Error('no preview');

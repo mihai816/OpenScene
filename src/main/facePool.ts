@@ -1,13 +1,13 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import type { ColourFrame, Face } from './faceReader';
-import type { FaceWorkerAnswer } from './faceWorker';
+import type { ColourFrame } from './faceReader';
+import type { FaceWorkerAnswer, SeenPeople } from './faceWorker';
 
 export type FacePool = {
   /** How many frames are looked at side by side. */
   readonly size: number;
   /** Takes the pixels over: the frame cannot be used afterwards. */
-  read(frame: ColourFrame, lying: boolean): Promise<readonly Face[]>;
+  read(frame: ColourFrame, closely: boolean): Promise<SeenPeople>;
   close(): Promise<void>;
 };
 
@@ -16,7 +16,7 @@ export const facePoolSize = (cores = availableParallelism()): number => Math.min
 
 /** Looking for faces takes all of a core for minutes, so it never runs on the thread that keeps the windows alive. */
 export function openFacePool(workerPath: string, modelDirectory: string, size = facePoolSize()): FacePool {
-  type Waiting = { readonly resolve: (faces: readonly Face[]) => void; readonly reject: (error: Error) => void };
+  type Waiting = { readonly resolve: (seen: SeenPeople) => void; readonly reject: (error: Error) => void };
   const members = Array.from({ length: size }, () => ({ worker: new Worker(workerPath, { workerData: { faceModels: modelDirectory } }), waiting: new Map<number, Waiting>() }));
   let failure: Error | undefined, next = 0;
   const fail = (error: Error): void => {
@@ -27,18 +27,18 @@ export function openFacePool(workerPath: string, modelDirectory: string, size = 
     worker.on('message', (answer: FaceWorkerAnswer) => {
       const asked = waiting.get(answer.id);
       waiting.delete(answer.id);
-      if ('error' in answer) asked?.reject(new Error(answer.error)); else asked?.resolve(answer.faces);
+      if ('error' in answer) asked?.reject(new Error(answer.error)); else asked?.resolve(answer);
     });
     worker.on('error', error => fail(error instanceof Error ? error : new Error('Face detection stopped.')));
     worker.on('exit', () => fail(new Error('Face detection stopped.')));
   }
   return {
     size,
-    read: (frame, lying) => new Promise((resolve, reject) => {
+    read: (frame, closely) => new Promise((resolve, reject) => {
       if (failure) { reject(failure); return; }
       const id = next++, { worker, waiting } = members.reduce((least, member) => member.waiting.size < least.waiting.size ? member : least);
       waiting.set(id, { resolve, reject });
-      worker.postMessage({ id, frame, lying }, [frame.pixels.buffer as ArrayBuffer]);
+      worker.postMessage({ id, frame, closely }, [frame.pixels.buffer as ArrayBuffer]);
     }),
     close: async () => { fail(new Error('Face detection was closed.')); await Promise.all(members.map(({ worker }) => worker.terminate())); }
   };

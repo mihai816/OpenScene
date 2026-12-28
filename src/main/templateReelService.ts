@@ -10,6 +10,7 @@ import { compileStoryboard } from '../shared/reelStoryboard';
 import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
 import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { timelineDurationMs } from '../shared/timelineLogic';
+import { fairShare, sourceOfClip, usableClips } from '../shared/usableFootage';
 import type { LocalProjectSnapshot, MediaAsset } from '../shared/timelineTypes';
 import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import { levelsDb, readSoundEnergy } from './audioAnalysis';
@@ -32,10 +33,10 @@ type Dependencies = {
   readonly projects: Pick<ProjectStore, 'open' | 'list' | 'createEditVersion'>;
   readonly openAsset: (projectId: string, assetId: string) => Promise<{ readonly filePath: string; readonly file: FileHandle } | null>;
   readonly ffmpegPath: () => Promise<string>;
-  readonly readFrames: (ffmpegPath: string, filePath: string, signal: AbortSignal) => Promise<Uint8Array>;
+  readonly readFrames: (ffmpegPath: string, filePath: string, signal: AbortSignal, part?: { readonly fromMs: number; readonly durationMs: number }) => Promise<Uint8Array>;
   /** The energy of a clip's own sound every ten milliseconds, or null without sound. */
-  readonly readSound: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal) => Promise<readonly number[] | null>;
-  readonly readFlicker: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal) => Promise<number>;
+  readonly readSound: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<readonly number[] | null>;
+  readonly readFlicker: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<number>;
   readonly readSharpness: (ffmpegPath: string, filePath: string, timeMs: number, signal: AbortSignal, point?: NonNullable<ReelLook['point']>) => Promise<NonNullable<ReelLook['sharp']>>;
   readonly extractFrames: (input: ExtractFramesInput) => Promise<readonly ExtractedFrame[]>;
   readonly extractSheet: typeof extractContactSheet;
@@ -62,6 +63,7 @@ const GLANCE_CLIPS = 10, LOCATE_PICTURES = 12;
 const CAST_TIMEOUT_MS = 180_000;
 /** With less there is nothing to slow down or hold: six slow beats at a quarter of the speed. */
 const SHORTEST_MS = 1_100;
+const ALL_LEFT_OUT = 'Nothing long enough is left of these videos after what was left out under Remove people. Change the choice there, or choose other videos.';
 const FAILED = 'The reel could not be planned. Check that FFmpeg is ready in Settings and that the clips still open.';
 const say = (error: unknown, fallback: string): string => error instanceof TemplateReelError ? error.message : fallback;
 
@@ -78,7 +80,7 @@ export function describeStoryboard(story: Storyboard, assets: readonly MediaAsse
 /** The footage a plan was made from. The timeline may change meanwhile: a reel replaces it anyway. */
 function footageOf(project: LocalProjectSnapshot, story: Storyboard, musicId?: string): string {
   const used = new Set([...story.shots.map(shot => shot.assetId), ...(musicId ? [musicId] : [])]);
-  return createHash('sha256').update(JSON.stringify([project.id, project.assets.filter(asset => used.has(asset.id)).map(asset => [asset.id, asset.byteLength, asset.metadata?.durationMs ?? null])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([project.id, project.assets.filter(asset => used.has(asset.id)).map(asset => [asset.id, asset.byteLength, asset.metadata?.durationMs ?? null, ...(asset.leftOut ? [asset.leftOut] : [])])])).digest('hex');
 }
 
 /** What was learned with a model is kept for good, so one answer that failed or cannot be read has to be noticed. */
@@ -140,13 +142,13 @@ export class TemplateReelService {
       if (!project) throw new TemplateReelError('Open the project first.');
       const all = project.assets.filter(asset => asset.kind === 'video' && (!input.assetIds || input.assetIds.includes(asset.id)));
       if (all.length === 0) throw new TemplateReelError('Import at least one video first.');
-      const clips: readonly DraftClip[] = all.flatMap(({ id, displayName, metadata }) => metadata?.durationMs && metadata.width && metadata.height && metadata.durationMs >= SHORTEST_MS ? [{ assetId: id, name: displayName, durationMs: metadata.durationMs, width: metadata.width, height: metadata.height }] : []);
-      if (clips.length === 0) throw new TemplateReelError('These videos are too short for a reel. Choose some of two seconds or longer.');
-      const looked = clips.slice(0, REEL_DRAFT_CLIPS), notes = await this.notes(project, looked, model, signal, fraction => onProgress?.('analyzing-footage', Math.round(fraction * 35)));
+      const clips: readonly DraftClip[] = usableClips(all, SHORTEST_MS);
+      if (clips.length === 0) throw new TemplateReelError(all.some(asset => asset.leftOut) ? ALL_LEFT_OUT : 'These videos are too short for a reel. Choose some of two seconds or longer.');
+      const looked: readonly DraftClip[] = fairShare(usableClips(all, SHORTEST_MS), REEL_DRAFT_CLIPS), notes = await this.notes(project, looked, model, signal, fraction => onProgress?.('analyzing-footage', Math.round(fraction * 35)));
       if (notes.length === 0) throw new TemplateReelError('The model could not describe these videos. Try again, or choose another vision model.');
       const wish = input.wish?.trim() ?? '', asked = JSON.stringify([project.id, model.identity, wish, notes]), choice = this.choices.get(asked) ?? await chooseDraft(looked, notes, wish, model, signal);
       if (choice.templates.length > 0) this.choices.set(asked, choice);
-      const said = [...(choice.why ? [`Why this one: ${choice.why}`] : []), ...(choice.unmet ? [`Not in this draft: ${choice.unmet}`] : []), ...(clips.length > looked.length ? [`Only the first ${REEL_DRAFT_CLIPS} videos were looked at.`] : [])];
+      const said = [...(choice.why ? [`Why this one: ${choice.why}`] : []), ...(choice.unmet ? [`Not in this draft: ${choice.unmet}`] : []), ...(clips.length > looked.length ? [all.some(asset => asset.leftOut) ? `Only ${REEL_DRAFT_CLIPS} parts of your videos were looked at, the longest ones.` : `Only the first ${REEL_DRAFT_CLIPS} videos were looked at.`] : [])];
       // What was chosen can still turn out not to fit, such as too few repetitions. Then the next idea has its turn.
       const watchable = notes.filter(note => note.interest > 0).sort((left, right) => right.interest - left.interest).slice(0, 14).map(note => note.assetId), rest = looked.map(clip => clip.assetId).filter(id => watchable.includes(id)), backup = rest.length ? rest : choice.assetIds;
       // Another version starts with the idea that was used least. Why the first was chosen says nothing about the second.
@@ -199,9 +201,10 @@ export class TemplateReelService {
       if (!project) throw new TemplateReelError('Open the project first.');
       const all = project.assets.filter(asset => asset.kind === 'video');
       if (all.length === 0) throw new TemplateReelError('Import at least one video first.');
-      const unknown = input.assetIds?.find(id => !all.some(asset => asset.id === id));
+      // A draft names stretches of a video, everybody else whole videos.
+      const wanted = input.assetIds && [...new Set(input.assetIds.map(id => sourceOfClip(id).assetId))], unknown = wanted?.find(id => !all.some(asset => asset.id === id));
       if (unknown) throw new TemplateReelError(`Choose videos from this project: ${all.map(asset => `${asset.id} (${asset.displayName})`).join(', ')}.`);
-      let chosen = input.assetIds ? input.assetIds.map(id => all.find(asset => asset.id === id)!) : all.slice(0, REEL_TEMPLATE_CLIPS);
+      let chosen = wanted ? wanted.map(id => all.find(asset => asset.id === id)!) : all.slice(0, REEL_TEMPLATE_CLIPS);
       const warnings = [...notes, ...(!input.assetIds && all.length > REEL_TEMPLATE_CLIPS ? [`Only the first ${REEL_TEMPLATE_CLIPS} videos were looked at. Choose clips to use others.`] : [])];
       const withoutModel = whyNoModel ?? `"${template.name}" needs a model that can see, to find the best moments and faces. Choose a local vision model such as qwen3.8 in the model menu. "Who did it best?", "Rep relay" and "Count the reps" work without one.`;
       // Better now than after minutes of measuring.
@@ -214,7 +217,11 @@ export class TemplateReelService {
         warnings.push(`Left out, because too short: ${brief.map(asset => asset.displayName).join(', ')}.`);
         chosen = chosen.filter(asset => !brief.includes(asset));
       }
-      let clips: readonly ClipFacts[] = chosen.map(asset => ({ assetId: asset.id, name: asset.displayName, durationMs: asset.metadata!.durationMs!, width: asset.metadata!.width!, height: asset.metadata!.height! }));
+      const parts = usableClips(chosen, SHORTEST_MS).filter(clip => !input.assetIds || input.assetIds.includes(clip.assetId) || input.assetIds.includes(sourceOfClip(clip.assetId).assetId)), empty = chosen.filter(asset => !parts.some(clip => sourceOfClip(clip.assetId).assetId === asset.id));
+      if (parts.length === 0) throw new TemplateReelError(ALL_LEFT_OUT);
+      if (empty.length > 0) warnings.push(`Not used, because of what was left out under Remove people: ${empty.map(asset => asset.displayName).join(', ')}.`);
+      let clips: readonly ClipFacts[] = fairShare(parts, REEL_TEMPLATE_CLIPS);
+      if (parts.length > clips.length) warnings.push(`Only the ${REEL_TEMPLATE_CLIPS} longest parts of your videos were looked at.`);
       const ffmpegPath = await this.deps.ffmpegPath();
       onProgress?.('analyzing-footage', 0);
       // A song that cannot be used should say so now, not after minutes of looking at clips.
@@ -255,7 +262,7 @@ export class TemplateReelService {
       const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : planned.story;
       const mixed = music.kind === 'none' ? timed : withoutSteadySound(timed, clips);
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
-      const story: Storyboard = { ...mixed, warnings: [...warnings, ...mixed.warnings, ...(song ? [`The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
+      const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...mixed.warnings, ...(song ? [`The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer one.');
       const plan: TemplatePlan = { version: 1, kind: 'template', id: randomUUID(), projectId: project.id, revision: footageOf(project, story, input.musicAssetId), createdAt: new Date().toISOString(), story,
         music: music.kind === 'asset' ? { kind: 'asset', assetId: music.assetId, startMs: song!.startMs } : { kind: music.kind === 'instagram' ? 'none' : music.kind }, words };
@@ -296,6 +303,16 @@ export class TemplateReelService {
     } finally { await opened.file.close(); }
   }
 
+  /** The file of a clip, and where in it the clip starts. All other times count from there. */
+  private async openClip(project: LocalProjectSnapshot, clipId: string): Promise<{ readonly filePath: string; readonly file: FileHandle; readonly fromMs: number } | null> {
+    const { assetId, fromMs } = sourceOfClip(clipId), opened = await this.deps.openAsset(project.id, assetId);
+    return opened && { ...opened, fromMs };
+  }
+  private async sharpness(ffmpegPath: string, opened: { readonly filePath: string; readonly fromMs: number }, timeMs: number, signal: AbortSignal, point?: { readonly x: number; readonly y: number }): ReturnType<Dependencies['readSharpness']> {
+    const read = await this.deps.readSharpness(ffmpegPath, opened.filePath, opened.fromMs + timeMs, signal, point);
+    return { ...read, fromMs: read.fromMs - opened.fromMs };
+  }
+
   private async measure(project: LocalProjectSnapshot, clips: readonly ClipFacts[], ffmpegPath: string, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<readonly ClipFacts[]> {
     const found = new Map<string, Measured>(), waiting = [...clips];
     let done = 0;
@@ -312,17 +329,17 @@ export class TemplateReelService {
   }
 
   private async motion(project: LocalProjectSnapshot, clip: ClipFacts, ffmpegPath: string, signal: AbortSignal): Promise<Measured | null> {
-    const asset = project.assets.find(item => item.id === clip.assetId)!, directory = join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), file = join(directory, `motion-${asset.id}.json`);
+    const part = sourceOfClip(clip.assetId), asset = project.assets.find(item => item.id === part.assetId)!, directory = join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), file = join(directory, `motion-${clip.assetId}.json`);
     const stamp = [MOTION_VERSION, asset.byteLength, clip.durationMs].join(':');
     try { const known = JSON.parse(await readFile(file, 'utf8')) as Measured & { readonly stamp: string; /** Whether its sound was measured too. */ readonly sound?: boolean }; if (known.stamp === stamp && Array.isArray(known.motion.reps) && typeof known.flicker === 'number' && known.sound === true) return { motion: known.motion, flicker: known.flicker, ...(typeof known.soundRange === 'number' ? { soundRange: known.soundRange } : {}) }; } catch { /* Measured below. */ }
     const opened = await this.deps.openAsset(project.id, asset.id);
     if (!opened) throw new TemplateReelError(`${asset.displayName} is no longer available.`);
     let motion: RepMotion, flicker: number, sound: readonly number[] | null;
     try {
-      motion = findRepMotion(await this.deps.readFrames(ffmpegPath, opened.filePath, signal));
+      motion = findRepMotion(await this.deps.readFrames(ffmpegPath, opened.filePath, signal, asset.leftOut ? { fromMs: part.fromMs, durationMs: clip.durationMs } : undefined));
       // Steadier light is a bonus. A clip that cannot be measured is used as it is.
-      flicker = await this.deps.readFlicker(ffmpegPath, opened.filePath, clip.durationMs, signal).catch(() => 0);
-      sound = await this.deps.readSound(ffmpegPath, opened.filePath, clip.durationMs, signal).catch(() => null);
+      flicker = await this.deps.readFlicker(ffmpegPath, opened.filePath, clip.durationMs, signal, part.fromMs).catch(() => 0);
+      sound = await this.deps.readSound(ffmpegPath, opened.filePath, clip.durationMs, signal, part.fromMs).catch(() => null);
       signal.throwIfAborted();
     }
     catch (error) { signal.throwIfAborted(); void error; return null; }
@@ -390,11 +407,11 @@ export class TemplateReelService {
   private async frameFaces(project: LocalProjectSnapshot, people: Map<string, CastMember>, model: FootageModel, ffmpegPath: string, signal: AbortSignal): Promise<ReadonlyMap<string, CastMember>> {
     const shown: { readonly assetId: string; readonly next: boolean; readonly jpegBase64: string }[] = [];
     for (const [assetId, { face }] of people) {
-      const opened = face ? await this.deps.openAsset(project.id, assetId) : null;
+      const opened = face ? await this.openClip(project, assetId) : null;
       if (!face || !opened) continue;
       try {
         const times = [face.timeMs, ...(face.next ? [face.next.timeMs] : [])], order = [...times.keys()].sort((left, right) => times[left]! - times[right]!);
-        const frames = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: order.map(index => times[index]!), widthPx: 640 });
+        const frames = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: order.map(index => opened.fromMs + times[index]!), widthPx: 640 });
         for (const [index, frame] of frames.entries()) if (frame) shown.push({ assetId, next: order[index] === 1, jpegBase64: frame.jpegBase64 });
       } finally { await opened.file.close(); }
     }
@@ -415,9 +432,9 @@ export class TemplateReelService {
       }
       // Focus is judged on the face. A sharp wall behind a soft face is no good.
       for (const [assetId, member] of framed) {
-        const opened = member.face?.at ? await this.deps.openAsset(project.id, assetId) : null;
+        const opened = member.face?.at ? await this.openClip(project, assetId) : null;
         if (!opened) continue;
-        try { framed.set(assetId, { ...member, face: { ...member.face!, sharp: await this.deps.readSharpness(ffmpegPath, opened.filePath, member.face!.timeMs, signal, member.face!.at) } }); } catch { signal.throwIfAborted(); } finally { await opened.file.close(); }
+        try { framed.set(assetId, { ...member, face: { ...member.face!, sharp: await this.sharpness(ffmpegPath, opened, member.face!.timeMs, signal, member.face!.at) } }); } catch { signal.throwIfAborted(); } finally { await opened.file.close(); }
       }
       return framed;
     } catch { signal.throwIfAborted(); return people; }
@@ -425,11 +442,11 @@ export class TemplateReelService {
   private async look(project: LocalProjectSnapshot, template: ReelTemplate, clips: readonly ClipFacts[], model: FootageModel, ffmpegPath: string, signal: AbortSignal, wish = ''): Promise<Cast | null> {
     const frames: string[] = [];
     for (const clip of clips) {
-      const opened = await this.deps.openAsset(project.id, clip.assetId);
+      const opened = await this.openClip(project, clip.assetId);
       if (!opened) return null;
       try {
         // The third is the hardest point of another rep, where faces say most.
-        const reps = bestReps(clip.motion!.reps), rep = reps[0]!, other = reps.find(item => Math.abs(item.turnMs - rep.turnMs) > 5_000) ?? reps[1] ?? rep, pair = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: [rep.startMs, rep.turnMs, other.turnMs + (other === rep ? 200 : 0)] });
+        const reps = bestReps(clip.motion!.reps), rep = reps[0]!, other = reps.find(item => Math.abs(item.turnMs - rep.turnMs) > 5_000) ?? reps[1] ?? rep, pair = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: [rep.startMs, rep.turnMs, other.turnMs + (other === rep ? 200 : 0)].map(timeMs => opened.fromMs + timeMs) });
         if (pair.length !== 3) return null;
         frames.push(...pair.map(frame => frame.jpegBase64));
       } finally { await opened.file.close(); }
@@ -496,9 +513,9 @@ export class TemplateReelService {
 
   private async sheet(project: LocalProjectSnapshot, clip: ClipFacts, timestampsMs: readonly number[], ffmpegPath: string, signal: AbortSignal, faces = 0): Promise<ContactSheet | null> {
     signal.throwIfAborted();
-    const opened = await this.deps.openAsset(project.id, clip.assetId), upright = clip.height > clip.width;
+    const opened = await this.openClip(project, clip.assetId), upright = clip.height > clip.width;
     if (!opened) throw new TemplateReelError(`${clip.name} is no longer available.`);
-    try { return await this.deps.extractSheet({ ffmpegPath, filePath: opened.filePath, timestampsMs, ...(faces ? { widthPx: upright ? 400 : 560, columns: upright ? 4 : 3, keepTop: 0.6 } : { widthPx: (upright ? 240 : 400) * (timestampsMs.length > 6 ? 0.8 : 1), columns: upright ? 6 : 3 }) }); } catch { signal.throwIfAborted(); return null; } finally { await opened.file.close(); }
+    try { const sheet = await this.deps.extractSheet({ ffmpegPath, filePath: opened.filePath, timestampsMs: timestampsMs.map(timeMs => opened.fromMs + timeMs), ...(faces ? { widthPx: upright ? 400 : 560, columns: upright ? 4 : 3, keepTop: 0.6 } : { widthPx: (upright ? 240 : 400) * (timestampsMs.length > 6 ? 0.8 : 1), columns: upright ? 6 : 3 }) }); return sheet && { ...sheet, timesMs: sheet.timesMs.map(timeMs => timeMs - opened.fromMs) }; } catch { signal.throwIfAborted(); return null; } finally { await opened.file.close(); }
   }
 
   private async pick(batch: readonly { readonly clip: ClipFacts; readonly sheet: ContactSheet }[], model: FootageModel, single: boolean, choosing: boolean, naming: boolean, signal: AbortSignal): Promise<ReadonlyMap<string, readonly ReelLook[]>> {
@@ -545,11 +562,11 @@ export class TemplateReelService {
   /** How sharp the picture is around every chosen moment and where its subject goes, so a shot can avoid blur and follow a moving camera. */
   private async focus(project: LocalProjectSnapshot, clips: readonly ClipFacts[], looks: Map<string, readonly ReelLook[]>, ffmpegPath: string, signal: AbortSignal): Promise<void> {
     for (const { assetId } of clips) {
-      const found = looks.get(assetId) ?? [], opened = found.length ? await this.deps.openAsset(project.id, assetId) : null;
+      const found = looks.get(assetId) ?? [], opened = found.length ? await this.openClip(project, assetId) : null;
       if (!opened) continue;
       try {
         looks.set(assetId, await Promise.all(found.map(async look => {
-          const [sharp, energy] = await Promise.all([this.deps.readSharpness(ffmpegPath, opened.filePath, look.timeMs, signal, look.point), readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: Math.max(0, look.timeMs - 1_000), endMs: look.timeMs + 1_500, signal })]);
+          const [sharp, energy] = await Promise.all([this.sharpness(ffmpegPath, opened, look.timeMs, signal, look.point), readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: opened.fromMs + Math.max(0, look.timeMs - 1_000), endMs: opened.fromMs + look.timeMs + 1_500, signal })]);
           const level = energy?.full.length ? energy.full.reduce((sum, value) => sum + value, 0) / energy.full.length : 0;
           return { ...look, sharp, ...(level > 0 ? { soundDb: Math.round(10 * Math.log10(level)) } : {}) };
         })));
@@ -561,9 +578,9 @@ export class TemplateReelService {
     const landscape = clips.filter(clip => clip.width > clip.height && looks.has(clip.assetId)), firsts = landscape.map(clip => ({ clip, look: looks.get(clip.assetId)![0]! })), seconds = landscape.flatMap(clip => looks.get(clip.assetId)!.slice(1).map(look => ({ clip, look })));
     const chosen = [...firsts, ...seconds.sort((left, right) => right.look.interest - left.look.interest)].slice(0, LOCATE_PICTURES), shown: { readonly clip: ClipFacts; readonly look: ReelLook; readonly jpegBase64: string }[] = [];
     for (const { clip, look } of chosen) {
-      const opened = await this.deps.openAsset(project.id, clip.assetId);
+      const opened = await this.openClip(project, clip.assetId);
       if (!opened) continue;
-      try { const [frame] = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: [look.timeMs], widthPx: 480 }); if (frame) shown.push({ clip, look, jpegBase64: frame.jpegBase64 }); } finally { await opened.file.close(); }
+      try { const [frame] = await this.deps.extractFrames({ ffmpegPath, filePath: opened.filePath, timestampsMs: [opened.fromMs + look.timeMs], widthPx: 480 }); if (frame) shown.push({ clip, look, jpegBase64: frame.jpegBase64 }); } finally { await opened.file.close(); }
     }
     if (shown.length === 0) return;
     const percent = { type: 'integer', minimum: 0, maximum: 100 };

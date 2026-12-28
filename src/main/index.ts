@@ -122,7 +122,7 @@ import { readColourFrames, readFacePicture } from './colourFrames';
 import { openFacePool } from './facePool';
 import faceWorkerPath from './faceWorker?modulePath';
 import { PeopleRemovalError, PeopleRemovalService } from './peopleRemovalService';
-import { parsePeopleRemoveInput, parsePeopleScanInput } from '../shared/peopleRemoval';
+import { parsePeopleApplyInput, parsePeopleProjectInput, type PeopleApplied } from '../shared/peopleRemoval';
 import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
@@ -213,6 +213,7 @@ const llmPromptRouter = new LlmPromptRouter({
 });
 const timelineIpcService = new TimelineIpcService({
   projects: projectStore,
+  onProjectsDeleted: async ids => { for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
   assets: assetLibraryStore,
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
@@ -323,7 +324,7 @@ const templateReels = new TemplateReelService({
     return ffmpeg.kind === 'unavailable' ? null : instagramSongTempo(instagramSounds.preview, id, ffmpeg.executablePath, signal);
   },
   directory: join(app.getPath('userData'), 'reel-plans'), cacheDirectory: join(app.getPath('userData'), 'footage-index'), projects: projectStore, onChildSaved: notifyProjectTimelineChanged,
-  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), readFrames: readMotionFrames, readFlicker, readSound: async (ffmpegPath, filePath, durationMs, signal) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(durationMs, 180_000), signal }))?.full ?? null, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
+  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), readFrames: readMotionFrames, readFlicker, readSound: async (ffmpegPath, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal }))?.full ?? null, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
   ffmpegPath: async () => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new TemplateReelError('Set up FFmpeg in Settings first.');
@@ -332,14 +333,9 @@ const templateReels = new TemplateReelService({
 });
 
 const peopleRemoval = new PeopleRemovalService({
-  projects: projectStore, openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), onChildSaved: notifyProjectTimelineChanged,
+  directory: join(app.getPath('userData'), 'people'), projects: projectStore, openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
   openPool: () => openFacePool(faceWorkerPath, app.isPackaged ? join(process.resourcesPath, 'face-models') : join(app.getAppPath(), 'resources', 'face-models')),
-  readFrames: readColourFrames, readPicture: readFacePicture, cutSection: extractVideoSection,
-  encoder: (ffmpegPath, widthPx, heightPx) => selectGpuH264Encoder(ffmpegPath, { widthPx: widthPx & ~1, heightPx: heightPx & ~1, frameRate: 60 }),
-  measure: async (ffmpegPath, filePath) => {
-    const measured = await measureExportedFile({ ffmpegPath, filePath });
-    return measured && { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx };
-  },
+  readFrames: readColourFrames, readPicture: readFacePicture,
   ffmpegPath: async () => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new PeopleRemovalError('Set up FFmpeg in Settings first.');
@@ -387,7 +383,7 @@ const shortsService = new ShortsService({
     const source = await assetLibraryStore.openPlaybackSource(input.projectId, input.assetId);
     if (!source) throw new VisualCueError('The video is no longer available. Import it again.');
     try {
-      return await findCueClips({ filePath: source.filePath, ...measured, cue: input.visualCue, wholePicture: input.wholePicture, requestedCount: input.requestedCount, minDurationMs: input.minDurationMs, maxDurationMs: input.maxDurationMs },
+      return await findCueClips({ filePath: source.filePath, ...measured, leftOut: input.leftOut, cue: input.visualCue, wholePicture: input.wholePicture, requestedCount: input.requestedCount, minDurationMs: input.minDurationMs, maxDurationMs: input.maxDurationMs },
         { ffmpegPath: ffmpeg.executablePath, model, extractFrames: extractVideoFrames, measureActivity }, signal, onProgress);
     } finally { await source.file.close(); }
   },
@@ -733,14 +729,26 @@ async function installIpcHandlers(): Promise<void> {
   });
   ipcMain.handle(IPC_CHANNELS.reelTemplateCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && templateReels.cancel(jobId) }));
   ipcMain.handle(IPC_CHANNELS.peopleScan, (_event, payload: unknown) => {
-    const input = parsePeopleScanInput(payload);
+    const input = parsePeopleProjectInput(payload);
     return input ? ok(peopleRemoval.startScan(input)) : fail('INVALID_INPUT', 'Open a project first.');
   });
-  ipcMain.handle(IPC_CHANNELS.peopleRemove, (_event, payload: unknown) => {
-    const input = parsePeopleRemoveInput(payload);
-    if (!input) return fail('INVALID_INPUT', 'Choose at least one person.');
-    const job = peopleRemoval.startRemoval(input);
-    return job ? ok(job) : fail('JOB_NOT_FOUND', 'Find the people again first.');
+  ipcMain.handle(IPC_CHANNELS.peopleMemory, async (_event, payload: unknown) => {
+    const input = parsePeopleProjectInput(payload);
+    return input ? ok(await peopleRemoval.memory(input)) : fail('INVALID_INPUT', 'Open a project first.');
+  });
+  const marking = async (change: () => Promise<PeopleApplied>) => {
+    try { return ok(await change()); } catch (error) {
+      if (!(error instanceof PeopleRemovalError)) console.warn('[OpenScene] Marking footage failed:', error);
+      return fail('INVALID_INPUT', error instanceof PeopleRemovalError ? error.message : 'The project could not be saved, so nothing was changed.');
+    }
+  };
+  ipcMain.handle(IPC_CHANNELS.peopleApply, (_event, payload: unknown) => {
+    const input = parsePeopleApplyInput(payload);
+    return input ? marking(() => peopleRemoval.apply(input)) : fail('INVALID_INPUT', 'Choose at least one person.');
+  });
+  ipcMain.handle(IPC_CHANNELS.peopleClear, (_event, payload: unknown) => {
+    const input = parsePeopleProjectInput(payload);
+    return input ? marking(() => peopleRemoval.clear(input)) : fail('INVALID_INPUT', 'Open a project first.');
   });
   ipcMain.handle(IPC_CHANNELS.peopleGet, (_event, jobId: unknown) => {
     const job = typeof jobId === 'string' ? peopleRemoval.get(jobId) : null;
@@ -950,6 +958,7 @@ app.setAboutPanelOptions({
 app.whenReady().then(async () => {
   await jevConfigStore.load();
   await footageSharing.load();
+  void peopleRemoval.tidyOnce();
   await musicFolder.load();
   await subjectTracking.load();
   await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));

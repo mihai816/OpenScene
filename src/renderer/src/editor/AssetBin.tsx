@@ -3,7 +3,9 @@ import { useState, type ReactElement } from 'react';
 import { EditorMediaLibrary, type MediaLibraryAsset } from './workbench/EditorMediaLibrary';
 import { formatBytes, formatDuration } from '../format';
 import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFiltersActive, mediaLibraryView, MEDIA_LIBRARY_SORTS, timelineUsesMediaAsset, type MediaLibraryFilters } from '../../../shared/mediaLibraryView';
+import { rangesLength, usableRanges } from '../../../shared/leftOut';
 import type { MediaAsset } from '../../../shared/timelineTypes';
+import { useI18n, type Translate } from '../i18n';
 import { ClipPicture } from './clipPicture';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
@@ -20,14 +22,16 @@ type AssetBinProps = {
   readonly allowImportWithoutProject?: boolean;
 };
 
-function durationLabel(asset: MediaAsset, failureMessage: string | undefined): string {
+function durationLabel(asset: MediaAsset, failureMessage: string | undefined, t: Translate): string {
   if (failureMessage !== undefined) return failureMessage;
-  if (asset.kind === 'image') return 'Still image';
+  if (asset.kind === 'image') return asset.leftOut ? t('Left out') : 'Still image';
   if (asset.metadata === null) return 'Reading metadata';
+  if (asset.leftOut) return t('{used} of {total} used', { used: formatDuration(rangesLength(usableRanges(asset))), total: formatDuration(asset.metadata.durationMs) });
   return formatDuration(asset.metadata.durationMs);
 }
 
 export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel, onUseAsset, allowUnreadyPlacement, allowImportWithoutProject }: AssetBinProps): ReactElement {
+  const { t } = useI18n();
   const project = editor.project;
   const usage = project === null ? new Map<string, number>() : countTimelineAssetUsage(project.timeline);
   const kind = filter ?? 'video';
@@ -38,7 +42,7 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     displayName: asset.displayName,
     kind: asset.kind,
     byteLabel: formatBytes(asset.byteLength),
-    durationLabel: durationLabel(asset, editor.metadataProbeFailuresByAssetId[asset.id]),
+    durationLabel: durationLabel(asset, editor.metadataProbeFailuresByAssetId[asset.id], t),
     usageCount: usage.get(asset.id) ?? 0,
     ready: mediaAssetReady(asset),
     ...(project !== null && asset.kind === 'video' ? { picture: <ClipPicture projectId={project.id} assetId={asset.id} durationMs={asset.metadata?.durationMs ?? null} /> } : {}),

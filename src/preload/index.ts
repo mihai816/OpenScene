@@ -80,7 +80,7 @@ import type {
 } from '../shared/timelineTypes';
 import type { StartTranscriptionInput, TranscriptionJob, WhisperCppRuntimeStatus } from '../shared/transcription';
 import type { ReelReview, ReelReviewInput } from '../shared/reelReview';
-import type { PeopleJob, PeopleRemoveInput, PeopleScanInput } from '../shared/peopleRemoval';
+import type { PeopleApplied, PeopleApplyInput, PeopleJob, PeopleMemory, PeopleProjectInput } from '../shared/peopleRemoval';
 import type { ReelTemplateJob, ReelTemplateStartInput } from '../shared/reelTemplateTypes';
 import type { ShortsStartInput, ShortsJobInput, ShortsListInput, ShortsMaterializeInput, ShortsExportInput, ShortsJob } from '../shared/shortsTypes';
 import type { UpdaterState } from '../shared/updater';
@@ -141,8 +141,10 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   reelTemplateCancel(jobId: string): Promise<ApiResponse<{ accepted: boolean }>>;
   reelPreview(projectId: string): Promise<ApiResponse<{ readonly url: string }>>;
   reelReview(input: ReelReviewInput): Promise<ApiResponse<ReelReview>>;
-  peopleScan(input: PeopleScanInput): Promise<ApiResponse<PeopleJob>>;
-  peopleRemove(input: PeopleRemoveInput): Promise<ApiResponse<PeopleJob>>;
+  peopleScan(input: PeopleProjectInput): Promise<ApiResponse<PeopleJob>>;
+  peopleMemory(input: PeopleProjectInput): Promise<ApiResponse<PeopleMemory | null>>;
+  peopleApply(input: PeopleApplyInput): Promise<ApiResponse<PeopleApplied>>;
+  peopleClear(input: PeopleProjectInput): Promise<ApiResponse<PeopleApplied>>;
   peopleGet(jobId: string): Promise<ApiResponse<PeopleJob>>;
   peopleCancel(jobId: string): Promise<ApiResponse<{ accepted: boolean }>>;
   shortsStart(input: ShortsStartInput): Promise<ApiResponse<ShortsJob>>;
@@ -338,7 +340,9 @@ const videoTool: VideoToolApi = {
   reelPreview: projectId => ipcRenderer.invoke(IPC_CHANNELS.reelPreview, projectId) as Promise<ApiResponse<{ readonly url: string }>>,
   reelReview: input => ipcRenderer.invoke(IPC_CHANNELS.reelReview, input) as Promise<ApiResponse<ReelReview>>,
   peopleScan: input => ipcRenderer.invoke(IPC_CHANNELS.peopleScan, input) as Promise<ApiResponse<PeopleJob>>,
-  peopleRemove: input => ipcRenderer.invoke(IPC_CHANNELS.peopleRemove, input) as Promise<ApiResponse<PeopleJob>>,
+  peopleMemory: input => ipcRenderer.invoke(IPC_CHANNELS.peopleMemory, input) as Promise<ApiResponse<PeopleMemory | null>>,
+  peopleApply: input => ipcRenderer.invoke(IPC_CHANNELS.peopleApply, input) as Promise<ApiResponse<PeopleApplied>>,
+  peopleClear: input => ipcRenderer.invoke(IPC_CHANNELS.peopleClear, input) as Promise<ApiResponse<PeopleApplied>>,
   peopleGet: jobId => ipcRenderer.invoke(IPC_CHANNELS.peopleGet, jobId) as Promise<ApiResponse<PeopleJob>>,
   peopleCancel: jobId => ipcRenderer.invoke(IPC_CHANNELS.peopleCancel, jobId) as Promise<ApiResponse<{ accepted: boolean }>>,
   shortsStart: input => ipcRenderer.invoke(IPC_CHANNELS.shortsStart, input) as Promise<ApiResponse<ShortsJob>>,

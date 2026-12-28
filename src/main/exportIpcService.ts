@@ -15,6 +15,7 @@ import { createSubtitleSidecar, DEFAULT_SUBTITLE_DELIVERY, timelineForSubtitleDe
 import { moveLongFilterToScript } from './ffmpegFilterScript';
 import { prepareTimelineTitleFonts } from './timelineTitleFonts';
 import { timelineWithoutAudioTracks } from '../shared/exportSound';
+import { timelineWithoutLeftOut } from '../shared/leftOut';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import { outputFrameFor } from '../shared/outputFrame';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
@@ -168,7 +169,11 @@ export class ExportIpcService {
       if (timeline === null) {
         return fail('EXPORT_REFUSED', 'A sound chosen to be left out is not an audio track of this project. Save the timeline and choose again.');
       }
-      const project = timeline === savedProject.timeline ? savedProject : { ...savedProject, timeline };
+      const shown = timelineWithoutLeftOut(timeline, savedProject.assets);
+      if (shown === null) {
+        return fail('EXPORT_REFUSED', 'Everything in this edit was left out under Remove people, so there is nothing to export. Change the choice there first.');
+      }
+      const project = shown === savedProject.timeline ? savedProject : { ...savedProject, timeline: shown };
       const delivery = input.subtitleDelivery ?? DEFAULT_SUBTITLE_DELIVERY;
       if (delivery.sidecarFormat !== 'none') {
         try {

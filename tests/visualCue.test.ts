@@ -124,6 +124,19 @@ describe('finding clips by cue', () => {
     expect(new Set(asked).size).toBe(asked.length);
   });
 
+  it('never looks at or reaches into what was left out, and does not join sets across it', async () => {
+    // Somebody was taken out in the middle of one set and between two others.
+    const leftOut = [{ startMs: 70_000, endMs: 76_000 }, { startMs: 210_000, endMs: 400_000 }], { find, asked } = scene([[63, 95], [201, 224], [388, 431]]);
+    const { candidates } = await find({ leftOut });
+    for (const { startMs, endMs } of leftOut) {
+      expect(asked.filter(second => second * 1000 >= startMs && second * 1000 < endMs)).toEqual([]);
+      expect(candidates.filter(clip => clip.startMs < endMs && clip.endMs > startMs)).toEqual([]);
+    }
+    expect(candidates.map(clip => Math.round(clip.startMs / 10_000))).toEqual([6, 8, 20, 40]);
+    expect(candidates[0]!.endMs).toBe(70_000);
+    expect(await find({ leftOut: [{ startMs: 1_000, endMs: 599_000 }] })).toMatchObject({ candidates: [], warnings: [expect.stringContaining('Remove people')] });
+  });
+
   it('keeps the asked number in time order and names the parts it left out', async () => {
     const result = await scene([[63, 95], [201, 224], [388, 431]]).find({ requestedCount: 2 });
     expect(result.candidates).toHaveLength(2);
