@@ -1,5 +1,5 @@
 import { PlaybackTransport, ReviewPlaybackTransport } from './PlaybackTransport';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
 
 import type { TimelineEditorController } from './useTimelineEditor';
 import { clipDetailPreview, clipMaskPreview, effectCssFilter, effectCssTransform, panelPictureStyle, panelRowStyle, type PreviewGeometry } from './clipEffectControls';
@@ -10,12 +10,12 @@ import {
   type ProgramMonitorPreviewLoadState
 } from './mediaLoadFailures';
 import {
+  createTimelineMediaFollower,
   syncTimelineMediaPlayback,
-  syncTimelineMediaTime,
   syncTimelineMediaVolume,
   type TimelineMediaEffectsElement
 } from './programMonitorMediaSync';
-import { buildProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
+import { buildProgramMonitorPreview, programMonitorPlayerKey, upcomingProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
 import { REEL_VOLUME } from '../../../shared/publishing';
 import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
 import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
@@ -33,6 +33,8 @@ import { resolvedTitleStyle } from '../../../shared/captionStyle';
 import { titleFontCssFamily, titleShadowColor } from '../../../shared/titleTypography';
 import { useTitleFontFaces } from './useTitleFontFaces';
 import { socialSafeArea } from '../../../shared/socialSafeArea';
+import { useSmoothPlayhead } from './useSmoothPlayhead';
+import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import { useExportFrame } from './exportFramePreference';
 import { useI18n } from '../i18n';
 
@@ -92,7 +94,10 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const [resolution, setResolution] = useState('Full');
   const [showSafeMargins, setShowSafeMargins] = useState(false);
   const [readyAssetId, setReadyAssetId] = useState<string | null>(null);
-  const [paintedAttemptId, setPaintedAttemptId] = useState(0);
+  /** Files whose address is already known, so a cut to one does not wait for it. */
+  const [knownUrls, setKnownUrls] = useState<ReadonlyMap<string, string>>(new Map());
+  const [paintedPlayers, setPaintedPlayers] = useState<ReadonlySet<string>>(new Set());
+  const [follow] = useState(createTimelineMediaFollower);
   /*
     The preview pane's size in CSS pixels, watched rather than assumed.
 
@@ -120,26 +125,41 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const safeArea = titleReferenceFrame === null ? null : socialSafeArea(titleReferenceFrame);
   // Evaluated in output pixels, like every saved position; the pane's own size
   // comes in once, when the result is drawn.
-  const previewState = project === null ? null : buildProgramMonitorPreview({
+  const timeline = project?.timeline, assets = project?.assets;
+  const timelineView = useMemo(() => timeline === undefined || assets === undefined ? null : buildTimelineView(timeline, assets), [timeline, assets]);
+  const durationMs = timelineView?.durationMs ?? 0;
+  const playheadMs = useSmoothPlayhead(editor.playheadMs, editor.isPlaying, durationMs);
+  const previewInput = project === null ? null : {
     assets: project.assets,
     frameHeight: titleReferenceFrame?.height,
     frameWidth: titleReferenceFrame?.width,
-    playheadMs: editor.playheadMs,
+    playheadMs,
     timeline: project.timeline
-  });
+  };
+  const previewState = previewInput === null ? null : buildProgramMonitorPreview(previewInput);
+  const upcoming = previewInput === null || !editor.isPlaying ? null : upcomingProgramMonitorPreview(previewInput);
   const primaryVisualLayer = previewState?.primaryVisualLayer ?? null;
   const primaryAudioLayer = previewState?.audioLayers[0];
   const asset = firstPreviewLayerAsset(primaryVisualLayer, primaryAudioLayer) ?? editor.selectedAsset;
   const assetId = asset?.id ?? null;
   const projectId = project?.id ?? null;
-  const timelineView = project === null ? null : buildTimelineView(project.timeline, project.assets);
-  const durationMs = timelineView?.durationMs ?? 0;
-  const readyPreviewAssetId = previewLoadState.status === 'ready' ? readyAssetId : null;
+  const knownUrl = projectId === null || assetId === null ? undefined : knownUrls.get(JSON.stringify([projectId, assetId]));
+  // A file loaded before its cut is shown on the very picture that reaches it.
+  const loadState = readyAssetId !== assetId && knownUrl !== undefined ? programMonitorPreviewLoadState({ type: 'ready', url: knownUrl }) : previewLoadState;
+  const readyPreviewAssetId = loadState.status === 'ready' && (readyAssetId === assetId || knownUrl !== undefined) ? assetId : null;
+  const playerKeyOf = (layer: ProgramMonitorVisualLayer): string => `${projectId}/${previewRetryRevision}/${project === null ? '' : programMonitorPlayerKey(project.timeline, layer)}`;
+  const playerKey = primaryVisualLayer === null ? `${projectId}/${previewRetryRevision}/${assetId}` : playerKeyOf(primaryVisualLayer);
+  const nextLayer = upcoming?.primaryVisualLayer ?? null;
+  const nextPlayerKey = nextLayer?.asset?.kind === 'video' ? playerKeyOf(nextLayer) : null;
+  const nextUrl = nextLayer?.asset ? knownUrls.get(JSON.stringify([projectId, nextLayer.asset.id])) : undefined;
+  const nextPlayer = nextLayer !== null && nextPlayerKey !== null && nextPlayerKey !== playerKey && nextUrl !== undefined ? { key: nextPlayerKey, layer: nextLayer, url: nextUrl } : null;
+  const nextAssetId = nextLayer?.asset?.id ?? null;
   const activePreviewAssetId = primaryVisualLayer?.asset?.id ?? primaryAudioLayer?.asset?.id ?? null;
   const readyPreviewIsActivePlaybackClip = activePreviewAssetId !== null && readyPreviewAssetId === activePreviewAssetId;
   const activeClipEffects = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects ?? null : null;
   const mediaSourceTimeMs = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.sourceTimeMs ?? primaryAudioLayer?.sourceTimeMs ?? null : null;
   const clipVolume = readyPreviewIsActivePlaybackClip ? primaryVisualLayer?.effects.volume ?? primaryAudioLayer?.mediaVolume ?? null : null;
+  const mediaSpeed = primaryVisualLayer === null ? 1 : clipSpeed(primaryVisualLayer.clip);
   const mediaVolume = clipVolume === null ? null : Math.min(1, clipVolume * soundLevel);
   const audioLayers = previewState?.audioLayers.slice(primaryVisualLayer === null ? 1 : 0) ?? [];
   const geometryOf = (source: MediaAsset | null | undefined): PreviewGeometry | undefined =>
@@ -156,7 +176,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   };
   const activeVideoStyle = activeClipEffects === null ? undefined : pictureStyle(activeClipEffects, primaryVisualLayer?.asset);
   const dissolve = previewState?.dissolve ?? null;
-  const shownLayers = [primaryVisualLayer, dissolve?.from, dissolve?.to, ...(previewState?.otherVisualLayers ?? [])];
+  const shownLayers = [primaryVisualLayer, dissolve?.from, dissolve?.to, ...(previewState?.otherVisualLayers ?? []), nextPlayer?.layer, ...(upcoming?.otherVisualLayers ?? [])];
   const chromaKeys = [...new Map(shownLayers.flatMap(layer => {
     const key = layer ? chromaKeySvg(layer.effects) : null;
     return key === null ? [] : [[key.id, key] as const];
@@ -180,7 +200,45 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
     mediaRef.current = element;
   }, []);
 
+  const rememberUrl = useCallback((project: string, asset: string, url: string | null): void => setKnownUrls(current => {
+    const key = JSON.stringify([project, asset]);
+    if ((current.get(key) ?? null) === url) return current;
+    const next = new Map(current);
+    if (url === null) next.delete(key); else next.set(key, url);
+    return next;
+  }), []);
+  const knownUrlRef = useRef(knownUrl);
+  useLayoutEffect(() => { knownUrlRef.current = knownUrl; });
+
+  // The next clip's file, asked for while this one plays. A failure waits for the cut, which reports it.
   useEffect(() => {
+    if (nextAssetId === null || projectId === null) return;
+    let active = true;
+    void window.videoTool.getAssetPlaybackUrl({ projectId, assetId: nextAssetId }).then(response => {
+      if (active && response.ok) rememberUrl(projectId, nextAssetId, response.value.url);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [nextAssetId, projectId, rememberUrl]);
+
+  const mountedPlayers = JSON.stringify(nextPlayer === null ? [playerKey] : [playerKey, nextPlayer.key]);
+  useEffect(() => {
+    // A player that was taken down has to load its picture again.
+    const mounted = new Set(JSON.parse(mountedPlayers) as string[]);
+    setPaintedPlayers(current => [...current].every(key => mounted.has(key)) ? current : new Set([...current].filter(key => mounted.has(key))));
+  }, [mountedPlayers]);
+  const markPainted = (key: string): void => setPaintedPlayers(current => current.has(key) ? current : new Set(current).add(key));
+
+  // Before the picture is drawn, so a cut to a loaded file never shows a frame without it.
+  useLayoutEffect(() => {
+    if (assetId !== null && projectId !== null && knownUrlRef.current !== undefined) {
+      const attempt: PreviewRequestAttempt = { completed: true, id: nextPreviewAttemptIdRef.current + 1, timeoutId: null };
+      nextPreviewAttemptIdRef.current = attempt.id;
+      currentPreviewAttemptRef.current = attempt;
+      setReadyAttemptId(attempt.id);
+      setReadyAssetId(assetId);
+      setPreviewLoadState(programMonitorPreviewLoadState({ type: 'ready', url: knownUrlRef.current }));
+      return () => { if (currentPreviewAttemptRef.current === attempt) currentPreviewAttemptRef.current = null; };
+    }
     setPreviewLoadState(programMonitorPreviewLoadState({ type: 'loading' }));
     setReadyAttemptId(0);
     setReadyAssetId(null);
@@ -214,6 +272,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
       clearPreviewRequestTimeout(attempt);
       setReadyAttemptId(attempt.id);
       setReadyAssetId(assetId);
+      rememberUrl(projectId, assetId, response.value.url);
       setPreviewLoadState(programMonitorPreviewLoadState({ type: 'ready', url: response.value.url }));
     }, reportRequestFailure);
 
@@ -222,30 +281,41 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
       clearPreviewRequestTimeout(attempt);
       if (currentPreviewAttemptRef.current === attempt) currentPreviewAttemptRef.current = null;
     };
-  }, [assetId, previewRetryRevision, projectId]);
+  }, [assetId, previewRetryRevision, projectId, rememberUrl]);
 
   const reportMediaFailure = useCallback((attemptId: number): void => {
     const attempt = currentPreviewAttemptRef.current;
     if (attempt === null || attempt.id !== attemptId) return;
     currentPreviewAttemptRef.current = null;
+    if (projectId !== null && assetId !== null) rememberUrl(projectId, assetId, null);
     setReadyAssetId(null);
     setPreviewLoadState(programMonitorPreviewLoadState({ type: 'error' }));
     editor.setIsPlaying(false);
-  }, [editor.setIsPlaying]);
+  }, [assetId, editor.setIsPlaying, projectId, rememberUrl]);
 
+  // A file that failed while it was loading ahead has no more errors to send, so it is asked once it is on.
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (media !== null && media.error !== null && media.error !== undefined) reportMediaFailure(readyAttemptId);
+  }, [playerKey, readyAttemptId, reportMediaFailure]);
+
+  const moreToPlayRef = useRef(false);
+  useLayoutEffect(() => { moreToPlayRef.current = durationMs - playheadMs > 250; });
   const handleMediaEnded = useCallback((event: SyntheticEvent<ProgramMonitorMediaElement>): void => {
     if (mediaRef.current !== event.currentTarget) return;
+    // A clip can use the last frame of its file with more clips to come. The clock stops at the end of the edit.
+    if (moreToPlayRef.current) return;
     playbackRequestRevisionRef.current += 1;
     editor.setIsPlaying(false);
   }, [editor.setIsPlaying]);
 
   useEffect(() => {
-    syncTimelineMediaTime(mediaRef.current, mediaSourceTimeMs);
-  }, [editor.playheadMs, mediaSourceTimeMs, readyAttemptId]);
+    follow(mediaRef.current, { sourceTimeMs: mediaSourceTimeMs, speed: mediaSpeed, playing: editor.isPlaying });
+  }, [editor.isPlaying, follow, mediaSourceTimeMs, mediaSpeed, playerKey, readyAttemptId]);
 
   useEffect(() => {
     syncTimelineMediaVolume({ media: mediaRef.current, volume: mediaVolume });
-  }, [mediaVolume, readyAttemptId]);
+  }, [mediaVolume, playerKey, readyAttemptId]);
 
   useEffect(() => {
     const media = mediaRef.current;
@@ -260,7 +330,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
         editor.setIsPlaying(false);
       }
     });
-  }, [editor.isPlaying, editor.setIsPlaying, readyPreviewIsActivePlaybackClip, readyAttemptId]);
+  }, [editor.isPlaying, editor.setIsPlaying, playerKey, readyPreviewIsActivePlaybackClip, readyAttemptId]);
 
   const retryPreview = (): void => {
     if (asset === null || project === null || previewLoadState.status !== 'error') return;
@@ -298,27 +368,28 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
     };
   }, []);
 
-  const visibleTitles = titlesAt(editor.project?.timeline.titles, editor.playheadMs);
+  const visibleTitles = titlesAt(editor.project?.timeline.titles, playheadMs);
   const titleFonts = useTitleFontFaces(visibleTitles);
 
-  let preview: ReactElement;
+  let preview: ReactElement | null;
+  let playerUrl: string | null = null;
   if (asset === null || project === null) {
     preview = <div className="preview-frame__empty">{t('Select an asset or place the playhead over a video clip.')}</div>;
   } else {
-    switch (previewLoadState.status) {
+    switch (loadState.status) {
       case 'loading':
         preview = <div className="preview-frame__empty">{t('Preparing local preview.')}</div>;
         break;
       case 'error':
         preview = (
           <div className="preview-frame__empty" role="alert">
-            <p>{previewLoadState.message}</p>
+            <p>{loadState.message}</p>
             <button className="button" type="button" onClick={retryPreview}>{t('Retry preview')}</button>
           </div>
         );
         break;
       case 'ready': {
-        if (readyAssetId !== asset.id) {
+        if (readyPreviewAssetId !== asset.id) {
           preview = <div className="preview-frame__empty">{t('Preparing local preview.')}</div>;
           break;
         }
@@ -327,16 +398,17 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
           if (mediaRef.current !== event.currentTarget) return;
           reportMediaFailure(readyAttemptId);
         };
-        const mediaLabel = `${asset.kind === 'video' ? 'Video' : asset.kind === 'image' ? 'Image' : 'Audio'} preview: ${asset.displayName}`;
+        const mediaLabel = `${asset.kind === 'image' ? 'Image' : 'Audio'} preview: ${asset.displayName}`;
         if (asset.kind === 'video') {
-          preview = <video muted={clipsMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} playsInline style={activeVideoStyle} onLoadedData={() => setPaintedAttemptId(readyAttemptId)} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />;
+          playerUrl = loadState.url;
+          preview = null;
         } else if (asset.kind === 'image') {
-          preview = <img key={readyAttemptId} src={previewLoadState.url} alt={mediaLabel} style={activeVideoStyle} onLoad={() => setPaintedAttemptId(readyAttemptId)} onError={() => reportMediaFailure(readyAttemptId)} />;
+          preview = <img key={readyAttemptId} src={loadState.url} alt={mediaLabel} style={activeVideoStyle} onLoad={() => markPainted(playerKey)} onError={() => reportMediaFailure(readyAttemptId)} />;
         } else {
           preview = (
             <div className="preview-frame__empty">
               <span>{mediaLabel}</span>
-              <audio muted={clipsMuted} ref={setMediaElement} key={readyAttemptId} src={previewLoadState.url} aria-label={mediaLabel} controls={false} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />
+              <audio muted={clipsMuted} ref={setMediaElement} key={readyAttemptId} src={loadState.url} aria-label={mediaLabel} controls={false} onAbort={onMediaFailure} onEnded={handleMediaEnded} onError={onMediaFailure} />
             </div>
           );
         }
@@ -347,9 +419,21 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
 
   // Rows below the first are drawn first, so the top track stays on top as it does in the export.
   const otherPictures = projectId === null || titleReferenceFrame === null ? [] : [...previewState?.otherVisualLayers ?? []].reverse();
-  if (activeClipEffects?.panel && titleReferenceFrame) {
+  const waitingPictures = projectId === null || titleReferenceFrame === null || project === null ? [] : [...upcoming?.otherVisualLayers ?? []].reverse()
+    .filter(layer => !otherPictures.some(shown => playerKeyOf(shown) === playerKeyOf(layer)));
+  if (preview !== null && activeClipEffects?.panel && titleReferenceFrame) {
     preview = <div style={panelRowStyle(activeClipEffects.panel, titleReferenceFrame)}>{preview}</div>;
   }
+
+  // The clip on screen and, just before a cut, the next one. The next keeps its element when its turn comes.
+  const players = [
+    ...(playerUrl === null || asset === null ? [] : [{ key: playerKey, url: playerUrl, name: asset.displayName, panel: activeClipEffects?.panel, style: activeVideoStyle, shown: true }]),
+    ...(nextPlayer === null ? [] : [{ key: nextPlayer.key, url: nextPlayer.url, name: nextPlayer.layer.asset?.displayName ?? '', panel: nextPlayer.layer.effects.panel, style: pictureStyle(nextPlayer.layer.effects, nextPlayer.layer.asset), shown: false }])
+  ];
+  const nextStartSeconds = nextPlayer === null ? 0 : nextPlayer.layer.sourceTimeMs / 1_000;
+  const onPlayerFailure = (event: SyntheticEvent<ProgramMonitorMediaElement>): void => {
+    if (mediaRef.current === event.currentTarget) reportMediaFailure(readyAttemptId);
+  };
 
   return (
     <section className="program-monitor clip-controls" data-review-mode={reviewMode} aria-labelledby="program-monitor-title">
@@ -380,14 +464,24 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 {details.map(detail => <ClipDetailFilter key={detail.id} detail={detail} />)}
               </svg>
             )}
-            {projectId !== null && titleReferenceFrame !== null && otherPictures.map(layer => (
-              <ProgramMonitorPicture key={JSON.stringify([projectId, layer.trackId, layer.clip.id, layer.asset?.id])}
+            {projectId !== null && titleReferenceFrame !== null && [...otherPictures, ...waitingPictures].map((layer, index) => (
+              <ProgramMonitorPicture key={playerKeyOf(layer)} standby={index >= otherPictures.length}
                 projectId={projectId} layer={layer} frame={titleReferenceFrame} playing={editor.isPlaying} muted={clipsMuted} level={soundLevel} style={pictureStyle(layer.effects, layer.asset)} />
             ))}
             {preview}
+            {players.map(player => (
+              <div key={player.key} className="program-monitor__player" data-standby={!player.shown || undefined} aria-hidden={!player.shown || undefined}
+                style={{ ...(player.panel && titleReferenceFrame ? panelRowStyle(player.panel, titleReferenceFrame) : { display: 'contents' }), ...(player.shown ? {} : { visibility: 'hidden' }) }}>
+                {player.shown
+                  ? <video muted={clipsMuted} ref={setMediaElement} key="player" src={player.url} aria-label={`Video preview: ${player.name}`} controls={false} playsInline preload="auto" style={player.style}
+                      onLoadedData={() => markPainted(player.key)} onAbort={onPlayerFailure} onEnded={handleMediaEnded} onError={onPlayerFailure} />
+                  : <video muted ref={element => { if (element !== null && Math.abs(element.currentTime - nextStartSeconds) > 0.01) element.currentTime = nextStartSeconds; }} key="player" src={player.url} controls={false} playsInline preload="auto" style={player.style}
+                      onLoadedData={() => markPainted(player.key)} />}
+              </div>
+            ))}
             {projectId !== null && dissolve !== null && (
               <ProgramMonitorDissolvePreview key={`${projectId}/${dissolve.from.clip.id}/${dissolve.to.clip.id}`} projectId={projectId} dissolve={dissolve} playing={editor.isPlaying}
-                covering={!readyPreviewIsActivePlaybackClip || paintedAttemptId !== readyAttemptId} styleFor={layer => pictureStyle(layer.effects, layer.asset)} />
+                covering={!readyPreviewIsActivePlaybackClip || !paintedPlayers.has(playerKey)} styleFor={layer => pictureStyle(layer.effects, layer.asset)} />
             )}
             {blackOverlayStyle === undefined ? null : <div aria-hidden="true" style={blackOverlayStyle} />}
             {/*
@@ -396,7 +490,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             */}
             {project?.timeline.progressBar !== undefined && titleReferenceFrame !== null && durationMs > 0 && (
               <div aria-hidden="true" data-progress-bar style={{ position: 'absolute', left: 0, [project.timeline.progressBar.edge]: 0, zIndex: 4, pointerEvents: 'none',
-                width: `${Math.min(100, editor.playheadMs / durationMs * 100)}%`, height: `${project.timeline.progressBar.heightPx / titleReferenceFrame.height * 100}%`, background: project.timeline.progressBar.color }} />
+                width: `${Math.min(100, playheadMs / durationMs * 100)}%`, height: `${project.timeline.progressBar.heightPx / titleReferenceFrame.height * 100}%`, background: project.timeline.progressBar.color }} />
             )}
             {titleFonts.error && <span role="alert">{titleFonts.error}</span>}
             {visibleTitles.length > 0 && titleFonts.ready && (
@@ -404,7 +498,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
                 {visibleTitles.map((title) => {
                   const layout = titlePreviewLayout(title, frameSize, titleReferenceFrame ?? undefined, titleFonts.fonts);
                   const titleStyle = resolvedTitleStyle(title);
-                  const elapsedMs = editor.playheadMs - title.timelineStartMs;
+                  const elapsedMs = playheadMs - title.timelineStartMs;
                   const pose = captionPose(titleStyle.animation, elapsedMs);
                   const words = titleStyle.highlightColor === undefined ? null : captionWords(title);
                   const background = titleStyle.backgroundOpacity <= 0

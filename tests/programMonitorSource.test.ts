@@ -20,7 +20,7 @@ describe('program monitor source regressions', () => {
     const source = await readFile(PROGRAM_MONITOR_SOURCE_URL, 'utf8');
 
     expect(source).toContain("asset.kind === 'image'");
-    expect(source).toMatch(/<img[^>]*src=\{previewLoadState\.url\}/s);
+    expect(source).toMatch(/<img[^>]*src=\{loadState\.url\}/s);
     expect(source).toContain("? 'Image'");
   });
 });

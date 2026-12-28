@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { ProgramMonitorDissolve, ProgramMonitorDissolveLayer } from './programMonitorPreview';
-import { syncTimelineMediaPlayback, syncTimelineMediaTime } from './programMonitorMediaSync';
+import { createTimelineMediaFollower, syncTimelineMediaPlayback, syncTimelineMediaTime } from './programMonitorMediaSync';
 
 function DissolvePicture({ projectId, layer, playing, style, onReady }: {
   readonly projectId: string;
@@ -22,16 +22,18 @@ function DissolvePicture({ projectId, layer, playing, style, onReady }: {
     return () => { active = false; };
   }, [assetId, projectId]);
 
-  useEffect(() => { syncTimelineMediaTime(videoRef.current, layer.sourceTimeMs); }, [url, layer.sourceTimeMs]);
-
+  const [follow] = useState(createTimelineMediaFollower);
   const shouldPlay = playing && !layer.held;
+  useEffect(() => {
+    follow(videoRef.current, { sourceTimeMs: layer.sourceTimeMs, speed: layer.speed, playing: shouldPlay });
+  }, [follow, url, layer.sourceTimeMs, layer.speed, shouldPlay]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (video === null) return;
-    video.playbackRate = layer.speed;
     syncTimelineMediaPlayback({ media: video, shouldPlay, onPlayRejected: () => undefined });
     return () => video.pause();
-  }, [url, shouldPlay, layer.speed]);
+  }, [url, shouldPlay]);
 
   if (url === null) return null;
   if (layer.asset?.kind === 'image') return <img src={url} alt="" style={style} onLoad={() => onReady(clipId)} />;

@@ -172,6 +172,7 @@
 }
 .program-monitor__dissolve { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #000; pointer-events: none; }
 .program-monitor .editor-preview-frame > :is(video, img),
+.program-monitor__player > video,
 .program-monitor__dissolve > :is(video, img) {
   position: absolute;
   inset: 0;

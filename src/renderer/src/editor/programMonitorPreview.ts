@@ -277,3 +277,37 @@ export function buildProgramMonitorPreview(request: ProgramMonitorPreviewInput):
     otherVisualLayers
   };
 }
+
+/** How early the next clip is loaded. A large video needs most of this to have its first picture ready. */
+const NEXT_CLIP_LEAD_MS = 1_500;
+/** Clip edges are whole milliseconds, so pieces of one recording can miss each other by one. */
+const CONTINUOUS_MS = 2;
+
+/**
+ * Names the player a clip is shown with.
+ *
+ * Pieces of one recording that follow on from each other share it, so a split
+ * without a cut plays straight through. Every other clip gets its own, which
+ * lets the next one load while this one is still playing.
+ */
+export function programMonitorPlayerKey(timeline: TimelineDocument, layer: Pick<ProgramMonitorVisualLayer, 'clip' | 'trackId'>): string {
+  const clips = timeline.tracks.find((track) => track.id === layer.trackId)?.clips ?? [];
+  let first = layer.clip;
+  for (let steps = 0; steps < clips.length; steps += 1) {
+    const previous = clips.find((clip) => clip.id !== first.id && clip.assetId === first.assetId && clip.timelineStartMs < first.timelineStartMs &&
+      Math.abs(clipTimelineEndMs(clip) - first.timelineStartMs) <= CONTINUOUS_MS && Math.abs(clip.sourceEndMs - first.sourceStartMs) <= CONTINUOUS_MS);
+    if (previous === undefined) break;
+    first = previous;
+  }
+  return JSON.stringify([layer.trackId, first.id, first.assetId]);
+}
+
+/** The pictures the next clip start brings, soon enough to load them, or null when none is near. */
+export function upcomingProgramMonitorPreview(input: ProgramMonitorPreviewInput): ProgramMonitorPreview | null {
+  let nextMs = Number.POSITIVE_INFINITY;
+  for (const track of input.timeline.tracks) {
+    if (track.kind !== 'video') continue;
+    for (const clip of track.clips) if (clip.timelineStartMs > input.playheadMs) nextMs = Math.min(nextMs, clip.timelineStartMs);
+  }
+  return nextMs - input.playheadMs > NEXT_CLIP_LEAD_MS ? null : buildProgramMonitorPreview({ ...input, playheadMs: nextMs });
+}
