@@ -88,7 +88,6 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const [previewRetryRevision, setPreviewRetryRevision] = useState(0);
   const [readyAttemptId, setReadyAttemptId] = useState(0);
   const [previewMuted, setPreviewMuted] = useState(false);
-  const [scale, setScale] = useState('Fit');
   const [resolution, setResolution] = useState('Full');
   const [showSafeMargins, setShowSafeMargins] = useState(false);
   const [readyAssetId, setReadyAssetId] = useState<string | null>(null);
@@ -500,26 +499,6 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
           >
             Grid
           </button>
-          {/* Zoom/Fit Selector */}
-          <select
-            value={scale}
-            onChange={(e) => setScale(e.target.value)}
-            aria-label="Preview scale"
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-weak)',
-              fontSize: 'var(--text-micro)',
-              padding: '2px 2px',
-              borderRadius: 'var(--radius-xs)',
-              cursor: 'pointer'
-            }}
-          >
-            <option value="Fit">{t('Fit')}</option>
-            <option value="50%">50%</option>
-            <option value="100%">100%</option>
-          </select>
-
           {/* Quality Selector */}
           <select
             value={resolution}

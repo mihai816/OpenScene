@@ -2,6 +2,7 @@ import {
   clampEditorInspectorWidth,
   clampEditorLeftDockWidth,
   clampEditorProgramPercent,
+  clampEditorChatPreviewPercent,
   bringEditorFloatingPanelToFront,
   EDITOR_FLOATING_PANEL_IDS,
   EDITOR_INSPECTOR_PLACEMENTS,
@@ -14,6 +15,8 @@ import {
   EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MAX_PROGRAM_PERCENT,
+  EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT,
+  EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT,
   EDITOR_LAYOUT_MIN_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MIN_PROGRAM_PERCENT,
@@ -43,6 +46,7 @@ export {
   clampEditorInspectorWidth,
   clampEditorLeftDockWidth,
   clampEditorProgramPercent,
+  clampEditorChatPreviewPercent,
   bringEditorFloatingPanelToFront,
   EDITOR_FLOATING_PANEL_IDS,
   EDITOR_INSPECTOR_PLACEMENTS,
@@ -55,6 +59,8 @@ export {
   EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MAX_PROGRAM_PERCENT,
+  EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT,
+  EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT,
   EDITOR_LAYOUT_MIN_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MIN_PROGRAM_PERCENT,
@@ -131,6 +137,29 @@ export function getNextEditorSidebarWidthFromKey({ currentWidth, key, shiftKey, 
       return toolsDock ? EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH : EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH;
     case 'Enter':
       return defaultWidth;
+    default:
+      return null;
+  }
+}
+
+/** Without a size the preview goes back to choosing its own height. */
+export function setEditorChatPreviewPercent(preference: EditorLayoutPreference, percent: number | null): EditorLayoutPreference {
+  const { chatPreviewPercent: _previous, ...rest } = preference;
+  return percent === null ? rest : { ...rest, chatPreviewPercent: clampEditorChatPreviewPercent(percent) };
+}
+
+export function getNextChatPreviewPercentFromKey({ currentPercent, key, maxPercent, shiftKey }: EditorProgramResizeKeyInput & { readonly maxPercent: number }): number | null {
+  const step = shiftKey ? EDITOR_LAYOUT_SHIFT_STEP_PERCENT : EDITOR_LAYOUT_ARROW_STEP_PERCENT;
+
+  switch (key) {
+    case 'ArrowUp':
+      return clampEditorChatPreviewPercent(currentPercent - step, maxPercent);
+    case 'ArrowDown':
+      return clampEditorChatPreviewPercent(currentPercent + step, maxPercent);
+    case 'Home':
+      return EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT;
+    case 'End':
+      return clampEditorChatPreviewPercent(maxPercent, maxPercent);
     default:
       return null;
   }
