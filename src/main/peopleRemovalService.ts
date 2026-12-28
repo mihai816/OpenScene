@@ -1,39 +1,36 @@
 import { randomUUID } from 'node:crypto';
-import { open, stat, type FileHandle } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { placePeople, type BodyLook } from '../shared/bodyTracking';
 import { groupPeople, trackFaces, type FaceLook, type FaceTrack } from '../shared/peopleGrouping';
-import { LOOKS_PER_SECOND, PEOPLE_SCAN_CLIPS, PEOPLE_SHOWN, planRemoval, timelineWithoutPeople, type CleanPiece, type FaceStretch, type FoundPerson, type PeopleJob, type PeopleRemoveInput, type PeopleScan, type PeopleScanInput } from '../shared/peopleRemoval';
-import type { TimelineRange } from '../shared/retainTimelineRanges';
-import type { LocalProjectSnapshot, MediaAsset } from '../shared/timelineTypes';
+import { carryChoice, FRESH_CHOICE, LOOKS_PER_SECOND, parsePeopleChoice, PEOPLE_SCAN_CLIPS, PEOPLE_SHOWN, planLengths, planPeople, scanOfFiles, type FaceStretch, type FoundPerson, type PeopleApplied, type PeopleApplyInput, type PeopleJob, type PeopleMemory, type PeopleProjectInput, type PeopleScan } from '../shared/peopleRemoval';
+import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import { frameSize, type readColourFrames, type readFacePicture } from './colourFrames';
 import type { FacePool } from './facePool';
 import type { ProjectStore } from './projectStore';
-import type { extractVideoSection } from './videoSection';
+import { replaceFile } from './replaceFile';
 
 /** Something the user can put right. The message is shown as written. */
 export class PeopleRemovalError extends Error {}
 
 type OpenedSource = { readonly filePath: string; readonly file: FileHandle };
 type Dependencies = {
-  readonly projects: Pick<ProjectStore, 'open' | 'list' | 'createEditVersion'>;
+  /** What was found in each project, so the choice can be changed later without another search. */
+  readonly directory: string;
+  readonly projects: Pick<ProjectStore, 'open' | 'resolveDirectory' | 'saveLeftOut'>;
   readonly openAsset: (projectId: string, assetId: string) => Promise<OpenedSource | null>;
   readonly ffmpegPath: () => Promise<string>;
   readonly openPool: () => FacePool;
   readonly readFrames: typeof readColourFrames;
   readonly readPicture: typeof readFacePicture;
-  readonly cutSection: typeof extractVideoSection;
-  /** FFmpeg's arguments for the quickest encoder on this computer, or null for the usual one. */
-  readonly encoder: (ffmpegPath: string, width: number, height: number) => Promise<readonly string[] | null>;
-  readonly measure: (ffmpegPath: string, filePath: string) => Promise<{ readonly durationMs: number; readonly width: number; readonly height: number } | null>;
-  readonly onChildSaved?: (projectId: string) => void;
 };
 type Entry = { job: PeopleJob; readonly abort: AbortController; done: Promise<void> };
 
 /** Each picture takes a moment to read. Past this many, somebody is shown as they look elsewhere. */
 const MOST_CLIP_PICTURES = 400;
-const PICTURES = 3, CLIPS_AT_ONCE = 3, SECTIONS_AT_ONCE = 3, SCANS_KEPT = 4;
-/** A new file is a little longer than its piece, so the last frame is there to be shown. Cuts leave far more room than this around a face. */
-const TAIL_MS = 50;
-const FAILED = { scan: 'The people in these videos could not be found. Check that the videos play, then try again.', remove: 'The new edit could not be made. Nothing was changed.' } as const;
+const PICTURES = 3, CLIPS_AT_ONCE = 3;
+const MEMORY_VERSION = 1, PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/u;
+const FAILED = 'The people in these videos could not be found. Check that the videos play, then try again.';
 
 /** Run `work` for every item, a few at a time. The first failure stops the rest. */
 async function eachOf<T>(items: readonly T[], atOnce: number, work: (item: T, index: number) => Promise<void>): Promise<void> {
@@ -44,14 +41,15 @@ async function eachOf<T>(items: readonly T[], atOnce: number, work: (item: T, in
 }
 
 /**
- * Finds everybody whose face is seen in a project, and makes an edit without the ones the user chooses.
+ * Finds everybody whose face is seen in a project, and notes which parts of its videos the user wants left out.
  *
- * Faces are compared on this computer. What makes a face recognisable stays in memory and is gone when the search ends; only
- * the times and small pictures are kept, until the app closes.
+ * No video is cut or copied: the times are kept with each file and an export leaves them out. Faces are compared on this
+ * computer. What makes a face recognisable stays in memory and is gone when the search ends; the times and small pictures
+ * are kept beside the app's own data until the project is deleted.
  */
 export class PeopleRemovalService {
   private readonly jobs = new Map<string, Entry>();
-  private readonly scans = new Map<string, PeopleScan>();
+  private tidied: Promise<void> | undefined;
   constructor(private readonly deps: Dependencies) {}
 
   get(jobId: string): PeopleJob | null { return this.jobs.get(jobId)?.job ?? null; }
@@ -68,31 +66,95 @@ export class PeopleRemovalService {
   /** For tests. */
   async settled(jobId: string): Promise<PeopleJob> { await this.jobs.get(jobId)?.done; return this.get(jobId)!; }
 
-  startScan({ projectId }: PeopleScanInput): PeopleJob {
-    return this.run('scan', projectId, 'looking', async (signal, progress) => ({ scan: await this.scan(projectId, signal, progress) }));
-  }
-
-  startRemoval({ scanId, choice }: PeopleRemoveInput): PeopleJob | null {
-    const scan = this.scans.get(scanId);
-    return scan ? this.run('remove', scan.projectId, 'cutting', async (signal, progress) => ({ result: await this.remove(scan, choice, signal, progress) })) : null;
-  }
-
-  private run(kind: PeopleJob['kind'], projectId: string, stage: PeopleJob['stage'], work: (signal: AbortSignal, progress: (stage: PeopleJob['stage'], percent: number) => void) => Promise<Pick<PeopleJob, 'scan' | 'result'>>): PeopleJob {
-    // The page follows one job of a project. A second press must not search twice.
-    const running = [...this.jobs.values()].find(entry => entry.job.state === 'running' && entry.job.projectId === projectId && entry.job.kind === kind);
+  startScan({ projectId }: PeopleProjectInput): PeopleJob {
+    // The page follows one search of a project. A second press must not search twice.
+    const running = [...this.jobs.values()].find(entry => entry.job.state === 'running' && entry.job.projectId === projectId);
     if (running) return running.job;
     for (const [old, entry] of this.jobs) if (entry.job.state !== 'running' && this.jobs.size > 10) this.jobs.delete(old);
-    const id = randomUUID(), abort = new AbortController(), entry: Entry = { job: { id, projectId, kind, state: 'running', stage, percent: 0 }, abort, done: Promise.resolve() };
+    const id = randomUUID(), abort = new AbortController(), entry: Entry = { job: { id, projectId, state: 'running', stage: 'looking', percent: 0 }, abort, done: Promise.resolve() };
     this.jobs.set(id, entry);
     const end = (change: Partial<PeopleJob>): void => { const { percent: _percent, ...job } = entry.job; entry.job = { ...job, ...change }; };
     entry.done = (async () => {
-      try { end({ ...await work(abort.signal, (next, percent) => { if (entry.job.state === 'running') entry.job = { ...entry.job, stage: next, percent: Math.min(100, Math.max(0, Math.round(percent))) }; }), state: 'done' }); }
+      try { end({ memory: await this.scan(projectId, abort.signal, (stage, percent) => { if (entry.job.state === 'running') entry.job = { ...entry.job, stage, percent: Math.min(100, Math.max(0, Math.round(percent))) }; }), state: 'done' }); }
       catch (error) {
         if (abort.signal.aborted) end({ state: 'cancelled' });
-        else { if (!(error instanceof PeopleRemovalError)) console.warn('[OpenScene] Removing people failed:', error); end({ state: 'failed', error: error instanceof PeopleRemovalError ? error.message : FAILED[kind] }); }
+        else { if (!(error instanceof PeopleRemovalError)) console.warn('[OpenScene] Finding people failed:', error); end({ state: 'failed', error: error instanceof PeopleRemovalError ? error.message : FAILED }); }
       }
     })();
     return entry.job;
+  }
+
+  /** What was found and chosen before in this project, or in the one it was made from. */
+  async memory({ projectId }: PeopleProjectInput): Promise<PeopleMemory | null> {
+    await this.tidyOnce();
+    const project = await this.deps.projects.open(projectId);
+    if (!project) return null;
+    for (const id of new Set([projectId, project.editVersion?.parentProjectId, project.editVersion?.rootProjectId])) {
+      const known = id === undefined ? null : await this.load(id);
+      if (!known) continue;
+      const scan = scanOfFiles(known.scan, new Set(project.assets.map(asset => asset.id)));
+      if (scan.clips.length > 0) return { scan, choice: known.choice };
+    }
+    return null;
+  }
+
+  /** Notes with each video which parts to leave out. The same rules drew them on the page. */
+  async apply({ projectId, scanId, choice, unsearched }: PeopleApplyInput): Promise<PeopleApplied> {
+    const known = await this.memory({ projectId });
+    if (known?.scan.id !== scanId) throw new PeopleRemovalError('Find the people again first.');
+    const { scan } = known, plan = planPeople(scan, choice);
+    if (plan.every(clip => clip.kept.length === 0)) throw new PeopleRemovalError('Nothing of your footage would be left. Choose other people, or change the settings.');
+    const project = await this.deps.projects.saveLeftOut(projectId, new Map(plan.map(clip => [clip.assetId, clip.cuts])), assets => {
+      // Somebody could be in a file nobody was looked for in. The user has to know about each of those.
+      const searched = new Set([...scan.clips.map(clip => clip.assetId), ...unsearched]), unknown = assets.filter(asset => asset.kind !== 'audio' && !searched.has(asset.id));
+      if (unknown.length > 0) throw new PeopleRemovalError(`${unknown.map(asset => asset.displayName).slice(0, 3).join(', ')} came after the search, so nobody was looked for in it. Search again first.`);
+    });
+    await this.save(projectId, { scan, choice });
+    return { projectId, assets: project.assets, ...planLengths(scan, plan) };
+  }
+
+  /** Every part of every file may be used again. What was found stays, for another choice. */
+  async clear({ projectId }: PeopleProjectInput): Promise<PeopleApplied> {
+    const before = await this.deps.projects.open(projectId);
+    if (!before) throw new PeopleRemovalError('Open the project first.');
+    const { assets } = await this.deps.projects.saveLeftOut(projectId, new Map(before.assets.map(asset => [asset.id, null])));
+    return { projectId, assets, cutMs: 0, keptMs: assets.reduce((sum, asset) => sum + (asset.kind === 'video' ? asset.metadata?.durationMs ?? 0 : 0), 0) };
+  }
+
+  /** The project was deleted, so nothing about the people in it stays. */
+  async forget(projectId: string): Promise<void> {
+    const running = [...this.jobs.values()].filter(entry => entry.job.projectId === projectId);
+    for (const { abort } of running) abort.abort(new Error('Cancelled.'));
+    await Promise.allSettled(running.map(entry => entry.done));
+    for (const [id, entry] of this.jobs) if (entry.job.projectId === projectId) this.jobs.delete(id);
+    if (PROJECT_ID.test(projectId)) await rm(this.file(projectId), { force: true });
+  }
+
+  private file(projectId: string): string { return join(this.deps.directory, `${projectId}.json`); }
+  private async load(projectId: string): Promise<PeopleMemory | null> {
+    if (!PROJECT_ID.test(projectId)) return null;
+    try {
+      const value: unknown = JSON.parse(await readFile(this.file(projectId), 'utf8')), choice = isPlainRecord(value) ? parsePeopleChoice(value.choice) : null;
+      return isPlainRecord(value) && value.version === MEMORY_VERSION && choice && isPlainRecord(value.scan) ? { scan: value.scan as unknown as PeopleScan, choice } : null;
+    } catch { return null; }
+  }
+  private async save(projectId: string, memory: PeopleMemory): Promise<void> {
+    if (!PROJECT_ID.test(projectId)) throw new Error('Unknown project.');
+    await mkdir(this.deps.directory, { recursive: true, mode: 0o700 });
+    const file = this.file(projectId), temporary = `${file}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary, JSON.stringify({ version: MEMORY_VERSION, ...memory }), { mode: 0o600 }); await replaceFile(temporary, file); } finally { await rm(temporary, { force: true }); }
+  }
+  /** Pictures of people from a project that is gone have no use. Runs once, when the app starts. */
+  tidyOnce(): Promise<void> { return this.tidied ??= this.tidy().catch(() => undefined); }
+  private async tidy(): Promise<void> {
+    for (const name of await readdir(this.deps.directory).catch(() => [])) {
+      if (name.endsWith('.tmp') || (name.endsWith('.json') && await this.isGone(name.slice(0, -5)).catch(() => false))) await rm(join(this.deps.directory, name), { force: true });
+    }
+  }
+
+  /** A project on a drive that is not connected is not gone. */
+  private async isGone(projectId: string): Promise<boolean> {
+    return await this.deps.projects.open(projectId) === null && await stat(dirname(await this.deps.projects.resolveDirectory(projectId))).then(() => true, () => false);
   }
 
   private async withFile<T>(projectId: string, assetId: string, use: (filePath: string) => Promise<T>): Promise<T> {
@@ -101,7 +163,7 @@ export class PeopleRemovalService {
     try { return await use(source.filePath); } finally { await source.file.close(); }
   }
 
-  private async scan(projectId: string, signal: AbortSignal, progress: (stage: PeopleJob['stage'], percent: number) => void): Promise<PeopleScan> {
+  private async scan(projectId: string, signal: AbortSignal, progress: (stage: PeopleJob['stage'], percent: number) => void): Promise<PeopleMemory> {
     const project = await this.deps.projects.open(projectId);
     if (!project) throw new PeopleRemovalError('Open the project first.');
     const all = project.assets.filter(asset => asset.kind !== 'audio');
@@ -110,7 +172,7 @@ export class PeopleRemovalService {
     // Leaving one out would let the person stay in it without a word.
     const unmeasured = all.filter(asset => !asset.metadata?.width || !asset.metadata.height || (asset.kind === 'video' && !asset.metadata.durationMs));
     if (unmeasured.length > 0) throw new PeopleRemovalError(`The size and length of ${unmeasured.map(asset => asset.displayName).slice(0, 3).join(', ')} are not known yet. Wait a moment and try again, or remove files that do not play.`);
-    const ffmpegPath = await this.deps.ffmpegPath(), looks: FaceLook[][] = all.map(() => []);
+    const ffmpegPath = await this.deps.ffmpegPath(), looks: FaceLook[][] = all.map(() => []), bodyLooks: BodyLook[][] = all.map(() => []);
     const expected = all.map(asset => asset.kind === 'video' ? Math.max(1, asset.metadata!.durationMs / 1000 * LOOKS_PER_SECOND) : 1), total = expected.reduce((sum, count) => sum + count, 0);
     let looked = 0;
     signal.throwIfAborted();
@@ -122,9 +184,11 @@ export class PeopleRemovalService {
         let failure: unknown;
         try {
           await this.withFile(projectId, asset.id, filePath => this.deps.readFrames({ ffmpegPath, filePath, signal, ...size, ...(asset.kind === 'video' ? { perSecond: LOOKS_PER_SECOND } : {}) }, async (frame, number) => {
-            // People on a bench stay there for a while, so looking for them every other time is enough.
-            const task: Promise<void> = pool.read(frame, number % 2 === 0).then(faces => {
-              looks[index]!.push({ timeMs: number * 1000 / LOOKS_PER_SECOND, faces });
+            // People on a bench stay there for a while, so looking for them and for whole bodies every other time is enough.
+            const task: Promise<void> = pool.read(frame, number % 2 === 0).then(({ faces, bodies }) => {
+              const timeMs = number * 1000 / LOOKS_PER_SECOND;
+              looks[index]!.push({ timeMs, faces });
+              if (bodies) bodyLooks[index]!.push({ timeMs, bodies });
               looked += 1; progress('looking', looked / total * 96);
             }).catch((error: unknown) => { failure ??= error; }).finally(() => busy.delete(task));
             busy.add(task);
@@ -138,13 +202,14 @@ export class PeopleRemovalService {
         }
         await Promise.all(busy);
         if (failure) throw failure;
-        looks[index]!.sort((left, right) => left.timeMs - right.timeMs);
+        for (const list of [looks[index]!, bodyLooks[index]!]) list.sort((left, right) => left.timeMs - right.timeMs);
       });
     } finally { await pool.close(); }
     signal.throwIfAborted();
     progress('grouping', 96);
 
-    const { people, unclear } = groupPeople(looks.flatMap((clip, index) => trackFaces(index, clip)));
+    const grouped = groupPeople(looks.flatMap((clip, index) => trackFaces(index, clip))), { people, unclear } = grouped;
+    const placed = placePeople(grouped, bodyLooks.map((bodies, index) => ({ looks: bodies, shape: all[index]!.metadata!.width! / all[index]!.metadata!.height! })));
     const shapeOf = (index: number): number => { const { width, height } = all[index]!.metadata!; return Math.min(width!, height!) / height!; };
     const stretch = (track: FaceTrack, sure: boolean): FaceStretch => ({ clip: track.clip, startMs: track.faces[0]!.timeMs, endMs: track.faces.at(-1)!.timeMs, size: Math.max(...track.faces.map(face => face.height)) / shapeOf(track.clip), sure });
     const shown = people.slice(0, PEOPLE_SHOWN), found: FoundPerson[] = [];
@@ -166,72 +231,18 @@ export class PeopleRemovalService {
         const picture = await pictureOf(bestPictures(person.tracks.filter(track => track.clip === clip))[0]!);
         if (picture) inClips.push({ clip, picture });
       }
-      found[index] = { id: `person-${index + 1}`, pictures, looks: inClips, stretches: [...person.tracks.map(track => stretch(track, true)), ...unclear.filter(item => item.maybe === index).map(item => stretch(item.track, false))] };
+      found[index] = { id: `person-${index + 1}`, pictures, looks: inClips, stays: placed[index]!.stays, stretches: placed[index]!.faces.map(({ track, sure }) => stretch(track, sure)) };
     });
     signal.throwIfAborted();
-    const strangers = unclear.filter(item => item.maybe === null && item.track.faces.length > 1).length;
-    const scan: PeopleScan = { id: randomUUID(), projectId, people: found, clips: all.map(asset => ({ assetId: asset.id, name: asset.displayName, durationMs: asset.kind === 'video' ? asset.metadata!.durationMs : null })),
+    const known = new Set(placed.flatMap(person => person.faces.map(face => face.track))), strangers = unclear.filter(item => !known.has(item.track) && item.track.faces.length > 1).length;
+    const scan: PeopleScan = { id: randomUUID(), people: found, clips: all.map(asset => ({ assetId: asset.id, name: asset.displayName, durationMs: asset.kind === 'video' ? asset.metadata!.durationMs : null })),
       notes: [...(people.length > PEOPLE_SHOWN ? [`Only the ${PEOPLE_SHOWN} people seen the longest are shown.`] : []), ...(strangers > 0 ? ['Some faces are too small, blurred or turned away to compare with anybody. They are not shown here and stay in the video.'] : [])] };
-    this.scans.set(scan.id, scan);
-    for (const old of this.scans.keys()) if (this.scans.size > SCANS_KEPT) this.scans.delete(old);
-    return scan;
+    const before = await this.memory({ projectId }), memory: PeopleMemory = { scan, choice: before ? carryChoice(before, scan) : FRESH_CHOICE };
+    signal.throwIfAborted();
+    if (!await this.deps.projects.open(projectId)) throw new PeopleRemovalError('This project was deleted.');
+    await this.save(projectId, memory);
+    return memory;
   }
-
-  private async remove(scan: PeopleScan, choice: PeopleRemoveInput['choice'], signal: AbortSignal, progress: (stage: PeopleJob['stage'], percent: number) => void): Promise<NonNullable<PeopleJob['result']>> {
-    const project = await this.deps.projects.open(scan.projectId);
-    if (!project) throw new PeopleRemovalError('Open the project first.');
-    const assets = new Map(project.assets.map(asset => [asset.id, asset]));
-    if (scan.clips.some(clip => !assets.has(clip.assetId)) || project.assets.some(asset => asset.kind !== 'audio' && !scan.clips.some(clip => clip.assetId === asset.id))) throw new PeopleRemovalError('Videos were added or removed after the search. Find the people again first.');
-    const plan = planRemoval(scan, choice), changed = plan.filter(clip => clip.cuts.length > 0);
-    if (changed.length === 0) throw new PeopleRemovalError('With these settings there is nothing to cut.');
-    if (plan.every(clip => clip.kept.length === 0)) throw new PeopleRemovalError('These people are in every part of your footage, so nothing would be left. Choose fewer people, or keep faces in the background.');
-    const ffmpegPath = await this.deps.ffmpegPath(), made = new Map<string, { readonly asset: MediaAsset; readonly path: string }>(), discard: (() => Promise<void>)[] = [];
-    const pieces = new Map<string, CleanPiece[]>(changed.map(clip => [clip.assetId, []]));
-    const work = changed.flatMap(clip => clip.kept.map((range, part) => ({ source: assets.get(clip.assetId)!, range, part, parts: clip.kept.length })));
-    const lengthOf = (range: TimelineRange): number => range.endMs - range.startMs, total = work.reduce((sum, item) => sum + lengthOf(item.range), 0);
-    let cut = 0;
-    try {
-      await eachOf(work, SECTIONS_AT_ONCE, async ({ source, range, part, parts }) => {
-        const { width, height, durationMs } = source.metadata!, until = Math.min(durationMs, range.endMs + TAIL_MS);
-        const encoder = await this.deps.encoder(ffmpegPath, width!, height!);
-        const section = await this.withFile(scan.projectId, source.id, async filePath => {
-          const piece = { startMs: range.startMs, endMs: until };
-          if (!encoder) return await this.deps.cutSection(ffmpegPath, filePath, piece, signal);
-          // A graphics card can refuse a video that its test picture did not show.
-          return await this.deps.cutSection(ffmpegPath, filePath, piece, signal, encoder).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PeopleRemovalError) throw error; return this.deps.cutSection(ffmpegPath, filePath, piece, signal); });
-        });
-        discard.push(section.discard);
-        const measured = await this.deps.measure(ffmpegPath, section.path);
-        if (!measured || measured.durationMs < lengthOf(range) - 200) throw new Error(`A piece of ${source.displayName} came out too short.`);
-        const id = randomUUID(), now = new Date().toISOString();
-        const asset: MediaAsset = { id, displayName: pieceName(source.displayName, part, parts), projectRelativePath: `assets/${id}/original.mp4`, kind: 'video', mimeType: 'video/mp4', byteLength: (await stat(section.path)).size, metadata: { durationMs: measured.durationMs, width: measured.width, height: measured.height }, createdAt: now, updatedAt: now };
-        made.set(id, { asset, path: section.path });
-        pieces.get(source.id)!.push({ ...range, asset });
-        cut += lengthOf(range); progress('cutting', cut / total * 90);
-      });
-      for (const list of pieces.values()) list.sort((left, right) => left.startMs - right.startMs);
-      signal.throwIfAborted();
-      progress('saving', 90);
-      const taken = new Set((await this.deps.projects.list()).map(item => item.name)), names = ['People removed', ...Array.from({ length: taken.size + 1 }, (_, index) => `People removed ${index + 2}`)];
-      const child: LocalProjectSnapshot = await this.deps.projects.createEditVersion(scan.projectId, async (projectId, assetId) => {
-        const piece = made.get(assetId);
-        return piece ? await open(piece.path, 'r') : (await this.deps.openAsset(projectId, assetId))?.file ?? null;
-      }, new Date(), source => timelineWithoutPeople(source.timeline, pieces), {
-        signal, name: names.find(name => !taken.has(name))!, onProgress: percent => progress('saving', 90 + percent / 10),
-        // In the order of the footage. The cutting finishes them in any order.
-        extraAssets: [...pieces.values()].flat().map(({ asset }) => ({ asset, sourceProjectId: scan.projectId, sourceAssetId: asset.id })),
-        replaceAssets: new Map([...pieces].map(([assetId, list]) => [assetId, list.map(piece => piece.asset.id)]))
-      });
-      this.deps.onChildSaved?.(child.id);
-      return { projectId: child.id, name: child.name, clips: child.assets.filter(asset => asset.kind !== 'audio').length, leftOut: changed.filter(clip => clip.kept.length === 0).map(clip => assets.get(clip.assetId)!.displayName),
-        cutMs: changed.flatMap(clip => assets.get(clip.assetId)!.kind === 'video' ? clip.cuts : []).reduce((sum, range) => sum + lengthOf(range), 0), keptMs: plan.flatMap(clip => assets.get(clip.assetId)!.kind === 'video' ? clip.kept : []).reduce((sum, range) => sum + lengthOf(range), 0) };
-    } finally { await Promise.allSettled(discard.map(clean => clean())); }
-  }
-}
-
-function pieceName(name: string, part: number, parts: number): string {
-  const plain = name.replace(/\.[^.]+$/u, '').slice(0, 180);
-  return parts > 1 ? `${plain} part ${part + 1}.mp4` : `${plain}.mp4`;
 }
 
 /** The clearest faces, from different moments. */

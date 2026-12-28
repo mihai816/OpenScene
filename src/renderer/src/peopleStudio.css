@@ -9,9 +9,10 @@
 .person-card__more { display: flex; gap: 4px; }
 .person-card__more img { inline-size: 30px; block-size: 30px; border-radius: 50%; object-fit: cover; }
 .person-card:hover:not(:disabled), .people-option:hover:not(:disabled) { border-color: var(--os-ui-border-strong); }
-.person-card[aria-pressed='true'] { border-color: var(--os-ui-danger, #e5484d); box-shadow: 0 0 0 1px var(--os-ui-danger, #e5484d); }
-.person-card[aria-pressed='true'] img { filter: grayscale(1); opacity: 0.55; }
-.person-card[aria-pressed='true'] strong { color: var(--os-ui-danger, #e5484d); }
+.person-card[aria-pressed='true'] { --chosen: var(--os-ui-danger, #e5484d); border-color: var(--chosen); box-shadow: 0 0 0 1px var(--chosen); }
+.person-card[data-mode='only'][aria-pressed='true'] { --chosen: var(--os-ui-ok, #30a46c); }
+.person-card[data-mode='without'][aria-pressed='true'] img { filter: grayscale(1); opacity: 0.55; }
+.person-card[aria-pressed='true'] strong { color: var(--chosen); }
 .person-card:focus-visible, .people-option:focus-visible { outline: 2px solid var(--os-ui-focus-ring); outline-offset: 2px; }
 .person-card:disabled, .people-option:disabled { cursor: default; opacity: 0.65; }
 
@@ -21,7 +22,7 @@
 .people-check { display: flex; align-items: start; gap: var(--os-space-2); font-size: var(--type-control); }
 .people-check span { display: grid; }
 
-.people-bar { position: relative; display: block; block-size: 10px; overflow: hidden; border-radius: 5px; background: var(--os-ui-border-strong); }
+.people-bar { position: relative; display: block; block-size: 10px; overflow: hidden; border-radius: 5px; background: var(--os-ui-ok, #30a46c); }
 .people-bar i { position: absolute; inset-block: 0; min-inline-size: 2px; background: var(--os-ui-danger, #e5484d); }
 .people-videos { display: grid; gap: var(--os-space-2); margin: 0; padding: 0; list-style: none; }
 .people-video { display: grid; gap: var(--os-space-2); min-inline-size: 0; padding: var(--os-space-2); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-md); }
@@ -29,3 +30,4 @@
 .people-video__head strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-video__head small { flex: none; color: var(--os-ui-fg-muted); }
 .people-all summary { cursor: pointer; font-size: var(--type-control); padding-block: var(--os-space-1); }
+.people-studio .people-warning { color: var(--os-ui-warn, #f5a524); }

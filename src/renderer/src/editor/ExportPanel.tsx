@@ -6,6 +6,9 @@ import type { LocalExportJob } from '../../../shared/exportTypes';
 import { DEFAULT_METADATA_PRIVACY_MODE, METADATA_PRIVACY_MODES, metadataPrivacyPlan, metadataPrivacyVerificationSummary, type MetadataPrivacyMode } from '../../../shared/metadataPrivacy';
 import { automaticCaptionTitles, DEFAULT_SUBTITLE_DELIVERY, SUBTITLE_SIDECAR_FORMATS, type SubtitleDelivery, type SubtitleSidecarFormat } from '../../../shared/subtitleDelivery';
 import { exportableAudioTracks } from '../../../shared/exportSound';
+import { leftOutOnTimeline, rangesLength } from '../../../shared/leftOut';
+import { timelineDurationMs } from '../../../shared/timelineLogic';
+import { formatDuration } from '../format';
 import { outputFrameFor, type FramePreference } from '../../../shared/outputFrame';
 import {
   DEFAULT_EXPORT_FRAME,
@@ -67,6 +70,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
 
   /** Left out of the next export only. Everything is kept unless somebody says otherwise. */
   const [excludedAudioTrackIds, setExcludedAudioTrackIds] = useState<readonly string[]>([]);
+  const skippedMs = useMemo(() => project === null ? 0 : rangesLength(leftOutOnTimeline(project.timeline, project.assets)), [project]);
   const audioTracks = useMemo(() => project === null ? [] : exportableAudioTracks(project.timeline), [project]);
   const [audioTracksByJob, setAudioTracksByJob] = useState<ReadonlyMap<string, number>>(() => new Map());
 
@@ -210,6 +214,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
   const triggerLabel = isExporting ? `Exporting ${statusView.progressValue}%` : 'Export';
 
   const settings = <>
+    {project !== null && skippedMs > 0 && <p className="export-panel__skipped" role="note">{t('This export skips {time} that you left out under Remove people. The video becomes {length} long.', { time: formatDuration(skippedMs), length: formatDuration(Math.max(0, timelineDurationMs(project.timeline) - skippedMs)) })}</p>}
     <label className="export-panel__frame" htmlFor="export-frame"> {t("Frame")} <select
         id="export-frame"
         value={framePreference}

@@ -3,10 +3,12 @@ import { AIMessage, type BaseMessage, type ToolMessage } from '@langchain/core/m
 import type { DynamicStructuredTool } from '@langchain/core/tools';
 import { toJsonSchema, Validator } from '@langchain/core/utils/json_schema';
 import { z } from 'zod';
+import { isInternalVisualEvidence } from './agentChatMessageMetadata';
 
 export type CliImage = { readonly mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; readonly data: string };
 const MAX_TEXT = 384 * 1024;
 const MAX_IMAGE_BYTES = 24 * 1024 * 1024;
+const MAX_IMAGES = 64;
 const toolResponse = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message'), text: z.string() }).strict(),
   z.object({ type: z.literal('tool_calls'), text: z.string().optional(), calls: z.array(z.object({
@@ -60,20 +62,58 @@ export function parseCliEditorResponse(text: string, tools: readonly DynamicStru
   return new AIMessage({ content: response.data.text ?? '', tool_calls: calls });
 }
 
+function imageSize(message: BaseMessage): { count: number; bytes: number } {
+  let count = 0, bytes = 0;
+  for (const block of typeof message.content === 'string' ? [] : message.content) {
+    if (typeof block === 'string' || block.type !== 'image_url') continue;
+    const image = block.image_url;
+    const url = typeof image === 'string' ? image : image && typeof image === 'object' && 'url' in image ? image.url : null;
+    count += 1;
+    if (typeof url === 'string') bytes += Buffer.byteLength(url.slice(url.indexOf(',') + 1), 'base64');
+  }
+  return { count, bytes };
+}
+
+/**
+ * Earlier looks at the video whose images no longer fit in one request.
+ *
+ * Every look stays in the conversation and is sent again on each step, so a long
+ * chat always outgrows the limit. The newest looks stay; from the first one that
+ * does not fit, it and everything older go. The newest look and any image that is
+ * not a look are never dropped: if those alone are too much, the request fails.
+ */
+function looksWithoutRoom(messages: readonly BaseMessage[]): ReadonlySet<BaseMessage> {
+  const looks = messages.filter(isInternalVisualEvidence).reverse();
+  let count = 0, bytes = 0;
+  for (const message of messages) {
+    if (isInternalVisualEvidence(message)) continue;
+    const size = imageSize(message);
+    count += size.count; bytes += size.bytes;
+  }
+  const full = looks.findIndex((look, index) => {
+    const size = imageSize(look);
+    count += size.count; bytes += size.bytes;
+    return index > 0 && (count > MAX_IMAGES || bytes > MAX_IMAGE_BYTES);
+  });
+  return new Set(full === -1 ? [] : looks.slice(full));
+}
+
 export function buildCliEditorRequest(messages: readonly BaseMessage[], tools: readonly DynamicStructuredTool[] = []): { text: string; images: CliImage[] } {
   const images: CliImage[] = [];
   let imageBytes = 0;
+  const withoutRoom = looksWithoutRoom(messages);
   const transcript = messages.map(message => {
     const text = typeof message.content === 'string' ? message.content : message.content.map(block => {
       if (typeof block === 'string') return block;
       if (block.type === 'text' && typeof block.text === 'string') return block.text;
       if (block.type !== 'image_url') return '';
+      if (withoutRoom.has(message)) return '[Image not attached: newer images took its place. Watch this time again if you need to see it.]';
       const image = block.image_url;
       const url = typeof image === 'string' ? image : image && typeof image === 'object' && 'url' in image ? image.url : null;
       const match = typeof url === 'string' ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/u.exec(url) : null;
       if (!match) throw new Error('CLI visual evidence must be a supported inline image.');
       imageBytes += Buffer.byteLength(match[2]!, 'base64');
-      if (images.length >= 64 || imageBytes > MAX_IMAGE_BYTES) throw new Error('Too much visual evidence for one CLI request. Inspect a smaller video range.');
+      if (images.length >= MAX_IMAGES || imageBytes > MAX_IMAGE_BYTES) throw new Error('Too much visual evidence for one CLI request. Inspect a smaller video range.');
       images.push({ mediaType: match[1] as CliImage['mediaType'], data: match[2]! });
       return `[Attached image ${images.length}; inspect this image with the preceding source timestamp.]`;
     }).join('\n');

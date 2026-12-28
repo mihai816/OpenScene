@@ -49,6 +49,8 @@ type TimelineIpcServiceDependencies = {
   readonly assets: AssetLibraryStore;
   readonly selectMediaFiles?: (input: ImportProjectAssetsDialogInput) => Promise<NativeFileDialogResult>;
   readonly selectProjectDirectory?: () => Promise<NativeFileDialogResult>;
+  /** What is kept outside the project about it has to go as well. */
+  readonly onProjectsDeleted?: (projectIds: readonly string[]) => Promise<void>;
 };
 
 type ImportProjectAssetsDialogInput = {
@@ -163,7 +165,9 @@ export class TimelineIpcService {
       return fail('INVALID_INPUT', 'The project delete payload was not valid.');
     }
     try {
-      return ok({ deleted: await this.dependencies.projects.delete(input.projectId) });
+      const deleted = await this.dependencies.projects.delete(input.projectId);
+      if (deleted) await this.dependencies.onProjectsDeleted?.([input.projectId]);
+      return ok({ deleted });
     } catch (error: unknown) {
       return safeProjectError(error, 'UNKNOWN_ERROR', 'The project could not be deleted.');
     }
@@ -173,7 +177,9 @@ export class TimelineIpcService {
     const input = parseDeleteProjectEditsInput(payload);
     if (input === null) return fail('INVALID_INPUT', 'The edit delete payload was not valid.');
     try {
-      return ok(await this.dependencies.projects.deleteEdits(input.rootProjectId, input.projectIds));
+      const result = await this.dependencies.projects.deleteEdits(input.rootProjectId, input.projectIds);
+      if (result.deletedIds.length > 0) await this.dependencies.onProjectsDeleted?.(result.deletedIds);
+      return ok(result);
     } catch (error: unknown) {
       return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be deleted.');
     }

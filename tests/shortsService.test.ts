@@ -448,6 +448,46 @@ describe('local multi-shorts service', () => {
   });
 });
 
+describe('shorts from a video with left-out parts', () => {
+  const marked = async (leftOut: readonly { startMs: number; endMs: number }[], options: Parameters<typeof setup>[0] = {}) => {
+    const s = await setup(options);
+    await s.projects.saveLeftOut(s.project.id, new Map([[s.asset.id, leftOut]]));
+    return s;
+  };
+  it('chooses no speech from them, and every copy of the file keeps the marks', async () => {
+    const choose = vi.fn<ShortsSelectionProvider>(async () => ({ candidates: [{ firstEvidenceId: 'b', lastEvidenceId: 'b', reason: 'Second', evidenceIds: ['b'], context: { completeThought: true, notes: '' } }] })), leftOut = [{ startMs: 2_000, endMs: 6_000 }], s = await marked(leftOut, { provider: choose });
+    const job = await settled(s.service, value(await s.service.start(s.request)).id);
+    expect(choose.mock.calls[0]![0].transcript.map(cue => cue.id)).toEqual(['b']);
+    const made = await settled(s.service, value(await s.service.materialize({ jobId: job.id, candidateIds: [job.selection!.candidates[0]!.id] })).id);
+    expect((await s.projects.open(made.items[0]!.resultProjectId!))!.assets[0]!.leftOut).toEqual(leftOut);
+  });
+  it('drops a short that is mostly left out', async () => {
+    const s = await marked([{ startMs: 5_100, endMs: 6_900 }], { provider: async () => ({ candidates: [{ firstEvidenceId: 'a', lastEvidenceId: 'b', reason: 'Both', evidenceIds: ['a', 'b'], context: { completeThought: true, notes: '' } }] }) });
+    const kept = await settled(s.service, value(await s.service.start(s.request)).id), dropped = await settled(s.service, value(await s.service.start({ ...s.request, minDurationMs: 9_000 })).id);
+    expect(kept.selection!.candidates).toHaveLength(1);
+    expect(dropped.selection).toMatchObject({ candidates: [], warnings: expect.arrayContaining([expect.stringContaining('Remove people')]) });
+  });
+  it('cuts by scene only inside what stays', async () => {
+    const s = await marked([{ startMs: 4_000, endMs: 7_000 }], { transcript: false });
+    const service = new ShortsService({ ...s.dependencies, measureSource: async () => ({ durationMs: 12_000, width: 640, height: 360, hasSoundTrack: false }) });
+    const job = await settled(service, value(await service.start({ ...s.request, minDurationMs: 3_000, requestedCount: 2 })).id);
+    expect(job.selection!.candidates.map(clip => [clip.startMs, clip.endMs])).toEqual([[0, 4_000], [7_000, 12_000]]);
+  });
+  it('looks only at what stays, and keeps no left-out footage around a clip', async () => {
+    const leftOut = [{ startMs: 4_000, endMs: 5_000 }], s = await marked(leftOut, { transcript: false }), sections: unknown[] = [];
+    const findCueClips = vi.fn(async () => ({ status: 'completed' as const, warnings: [], candidates: [{ id: 'shorts:cue:1', startMs: 6_000, endMs: 9_000, reason: 'Set', evidenceIds: ['x'], context: { completeThought: true, notes: '' } }] }));
+    const service = new ShortsService({ ...s.dependencies, findCueClips, extractSection: async (_file, section) => { sections.push(section); return { path: s.sourcePath, discard: async () => {} }; } });
+    const job = await settled(service, value(await service.start({ ...s.request, visualCue: 'squats' })).id);
+    expect(findCueClips).toHaveBeenCalledWith(expect.objectContaining({ leftOut }), expect.anything(), expect.anything(), expect.anything());
+    expect(job.recipes![0]!.section!.startMs).toBe(5_000);
+    // The choice changed after the clips were found, and this one is no longer wanted.
+    await s.projects.saveLeftOut(s.project.id, new Map([[s.asset.id, [{ startMs: 7_000, endMs: 8_000 }]]]));
+    const made = await settled(service, value(await service.materialize({ jobId: job.id, candidateIds: ['shorts:cue:1'] })).id);
+    expect(made.items[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('Remove people') });
+    expect(sections).toEqual([]);
+  });
+});
+
 it('refuses automatic shorts before transcription or source rendering when caption rendering is unavailable', async () => {
   const s = await setup();
   s.exports.getFfmpegRuntimeStatus.mockResolvedValue({ ok: true, value: { kind: 'unavailable', reason: 'Caption rendering is unavailable.' } });

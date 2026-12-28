@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { leftOutOnTimeline } from '../../../shared/leftOut';
 import type { LocalProjectSnapshot, TimelineDocument } from '../../../shared/timelineTypes';
 import { clampPlayheadMs, findPlaybackClipAt } from './editorTimelineView';
 
@@ -44,12 +45,15 @@ export function useTimelinePlayback(project: LocalProjectSnapshot | null) {
     if (!isPlaying || project === null) return undefined;
     // Timers run late. Counting ticks would fall behind the media, which would then be pulled back.
     let last = performance.now();
+    // An export leaves these out, so playing jumps over them. Moving the playhead by hand still shows them.
+    const gone = leftOutOnTimeline(project.timeline, project.assets);
     const interval = window.setInterval(() => {
       const now = performance.now(), elapsedMs = Math.min(MAX_STEP_MS, Math.round(now - last));
       last = now;
       setPlayheadMsState((current) => {
         const endMs = clampPlayheadMs(project.timeline, Number.MAX_SAFE_INTEGER);
-        const next = clampPlayheadMs(project.timeline, current + elapsedMs);
+        const reached = current + elapsedMs, skipped = gone.find(range => reached >= range.startMs && reached < range.endMs);
+        const next = clampPlayheadMs(project.timeline, skipped?.endMs ?? reached);
         if (next >= endMs) setIsPlaying(false);
         return next;
       });

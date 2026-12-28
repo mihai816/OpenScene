@@ -74,6 +74,23 @@ describe('one request to one draft', () => {
     await projects.saveTimeline(child.id, { ...child.timeline, titles: [] });
   });
 
+  it('uses nothing that was left out, tells the model nothing about it, and plans again when that changes', async () => {
+    const ids = await importVideos(3), leftOut = [{ startMs: 3_000, endMs: 9_000 }], told: string[] = [];
+    await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, leftOut])));
+    const plan = await planned({ durationSeconds: 6 }, answering(moments => { told.push(...moments.map(moment => moment.id)); return { choices: [{ id: moments[1]!.id, reason: 'The best bit' }] }; }));
+    // Evidence 2 and 3 lie at 5 and 8.3 seconds.
+    expect(told.filter(id => /:f[23]$/u.test(id))).toEqual([]);
+    expect((await service().create({ projectId: project.id, planId: plan.planId }, live())).success).toBe(true);
+    const child = (await projects.open((await versions())[0]!.id))!, used = child.timeline.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips);
+    expect(used.length).toBeGreaterThanOrEqual(3);
+    expect(used.filter(clip => clip.sourceStartMs < 9_000 && clip.sourceEndMs > 3_000)).toEqual([]);
+    const later = await planned({ durationSeconds: 6 });
+    await projects.saveLeftOut(project.id, new Map([[ids[0]!, null]]));
+    expect(await service().create({ projectId: project.id, planId: later.planId }, live())).toMatchObject({ success: false });
+    await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, [{ startMs: 500, endMs: 20_000 }]])));
+    expect(await service().plan({ projectId: project.id, request: 'Make a reel' }, sensible, live())).toMatchObject({ success: false, error: expect.stringContaining('Remove people') });
+  });
+
   it('never makes a second draft, even repeated at once or after a crash that lost the reply', async () => {
     await importVideos(3);
     const { planId } = await planned();

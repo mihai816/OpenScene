@@ -201,6 +201,8 @@ export type MediaAsset = {
   readonly metadata: BrowserAssetMetadata | null;
   /** Absent for user imports and projects written before idempotent result import. */
   readonly resultOrigin?: ResultAssetOrigin;
+  /** Parts nobody should see, in the time of the file, in order. The file itself stays whole. See `leftOut.ts`. */
+  readonly leftOut?: readonly { readonly startMs: number; readonly endMs: number }[];
   readonly createdAt: string;
   readonly updatedAt: string;
 };

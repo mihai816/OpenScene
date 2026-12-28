@@ -44,7 +44,7 @@ const ANALYSIS_FAILED = 'The footage could not be analyzed. Check that Ollama is
 
 /** Content only. A save that changes nothing must not make a plan stale. */
 export function reelRevision(project: LocalProjectSnapshot): string {
-  return createHash('sha256').update(JSON.stringify([project.id, project.timeline, project.assets.map(asset => [asset.id, asset.byteLength, asset.metadata?.durationMs ?? null])])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([project.id, project.timeline, project.assets.map(asset => [asset.id, asset.byteLength, asset.metadata?.durationMs ?? null, ...(asset.leftOut ? [asset.leftOut] : [])])])).digest('hex');
 }
 
 function message(error: unknown, fallback: string): string {
@@ -85,7 +85,8 @@ export class ReelService {
         const index = await this.indexAsset(project.id, asset, model, signal, fraction => onProgress?.('analyzing-footage', 100 * (position + fraction) / videos.length));
         const speech = index.evidence.filter(item => item.kind === 'speech');
         listed.push({ assetId: asset.id, name: asset.displayName, durationMs: index.durationMs, speech: index.speech, coverage: index.coverage,
-          moments: index.evidence.filter(item => item.kind === 'frame').map(item => {
+          ...(asset.leftOut ? { leftOut: asset.leftOut } : {}),
+          moments: index.evidence.filter(item => item.kind === 'frame' && !asset.leftOut?.some(range => item.timeMs >= range.startMs && item.timeMs < range.endMs)).map(item => {
             const said = speech.filter(cue => cue.startMs < item.endMs && cue.endMs > item.startMs).map(cue => cue.text).join(' ').slice(0, 160);
             return { atMs: item.timeMs, seen: item.text.slice(0, 160), interest: item.interest, ...(said ? { said } : {}) };
           }) });
@@ -123,18 +124,21 @@ export class ReelService {
       const segments: ReelSegment[] = [], cited = new Map<string, FootageEvidence>();
       for (const row of target.rows) {
         const index = indexes.get(row.assetId)!, name = panelName(row.row, target.panels);
-        const frames = index.evidence.filter(item => item.kind === 'frame'), speech = index.evidence.filter(item => item.kind === 'speech');
+        // What was left out counts as taken, also when footage has to repeat.
+        const gone = project.assets.find(item => item.id === row.assetId)?.leftOut ?? [], stays = (item: FootageEvidence): boolean => !gone.some(range => item.timeMs >= range.startMs && item.timeMs < range.endMs);
+        const frames = index.evidence.filter(item => item.kind === 'frame' && stays(item)), speech = index.evidence.filter(item => item.kind === 'speech' && !gone.some(range => item.startMs < range.endMs && item.endMs > range.startMs));
         const starts = row.heard ? speech.map(item => item.startMs) : [];
         if (row.heard && !index.hasSoundTrack) warnings.push(`${this.name(project, row.assetId)} has no sound, so this draft is silent.`);
         const picked = await this.select(model, input.request, row.lengths.length, frames, speech, signal);
         if (picked === null) warnings.push(`${name}: the model gave no usable choice, so the most active moments were used.`);
         const reasons = new Map(picked?.map(item => [item.evidence.id, item.reason]));
         const preferred = picked?.map(item => item.evidence) ?? [];
-        let moments = chooseMoments(preferred, frames, row.lengths, index.durationMs, used.get(row.assetId)!, starts);
+        let moments = chooseMoments(preferred, frames, row.lengths, index.durationMs, [...gone, ...used.get(row.assetId)!], starts);
         if (!moments) {
-          moments = chooseMoments(preferred, frames, row.lengths, index.durationMs, [], starts);
+          moments = chooseMoments(preferred, frames, row.lengths, index.durationMs, gone, starts);
           if (moments) warnings.push(`${name}: ${this.name(project, row.assetId)} is too short for all different footage, so part of it repeats.`);
         }
+        if (!moments && gone.length) throw new ReelError(`${name}: too little of ${this.name(project, row.assetId)} is left after what was left out under Remove people. Choose a shorter reel, more moments or another video.`);
         if (!moments) throw new ReelError(`${name}: ${this.name(project, row.assetId)} is ${(index.durationMs / 1000).toFixed(1)} seconds long and the panel needs ${row.lengths.reduce((sum, value) => sum + value, 0) / 1000}. Choose a shorter reel or a longer video.`);
         used.get(row.assetId)!.push(...moments);
         for (const [position, moment] of moments.entries()) {

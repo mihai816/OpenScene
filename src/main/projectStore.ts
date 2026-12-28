@@ -255,8 +255,6 @@ export class ProjectStore {
       readonly signal?: AbortSignal;
       readonly onProgress?: (percent: number) => void;
       readonly extraAssets?: readonly ProjectEditAssetCopy[];
-      /** Media the new edit leaves out, each with the extra assets that take its place in the list. The source project keeps it. */
-      readonly replaceAssets?: ReadonlyMap<string, readonly string[]>;
       readonly beforeEdit?: (source: LocalProjectSnapshot) => void;
       readonly reelPlanId?: string;
       /** Instead of Edit and a number. */
@@ -271,12 +269,7 @@ export class ProjectStore {
         copyOptions?.signal?.throwIfAborted();
         copyOptions?.beforeEdit?.(source);
         const extraAssets = copyOptions?.extraAssets ?? [];
-        const replaced = copyOptions?.replaceAssets, extra = extraAssets.map(copy => copy.asset), placed = new Set([...replaced?.values() ?? []].flat());
-        const assets = [...source.assets.flatMap(asset => replaced?.get(asset.id)?.map(assetId => {
-          const found = extra.find(item => item.id === assetId);
-          if (!found) throw new ProjectStoreError('A replacement file is missing.');
-          return found;
-        }) ?? [asset]), ...extra.filter(asset => !placed.has(asset.id))];
+        const assets = [...source.assets, ...extraAssets.map(copy => copy.asset)];
         if (new Set(assets.map(asset => asset.id)).size !== assets.length || new Set(assets.map(asset => asset.projectRelativePath)).size !== assets.length) throw new ProjectStoreError('Imported media IDs and paths must be unique.');
         if (extraAssets.length) assertAssetImportQuota({ selectedFileBytes: extraAssets.map(copy => copy.asset.byteLength), existingProjectBytes: source.assets.reduce((sum, asset) => sum + asset.byteLength, 0) }, DEFAULT_ASSET_IMPORT_LIMITS);
         const timeline = editTimeline ? editTimeline({ ...source, assets }) : source.timeline;
@@ -557,6 +550,19 @@ export class ProjectStore {
       const assets = current.assets.map((candidate) => candidate.id === updatedAsset.id ? updatedAsset : candidate);
       await this.persist({ ...current, updatedAt: timestamp, assets });
       return updatedAsset;
+    });
+  }
+
+  /** Notes which parts of these files nobody should see. None means that all of a file may be used again. The files are not touched. */
+  async saveLeftOut(projectId: string, leftOut: ReadonlyMap<string, MediaAsset['leftOut'] | null>, check?: (assets: readonly MediaAsset[]) => void, now = new Date()): Promise<LocalProjectSnapshot> {
+    return this.mutateProject(projectId, async () => {
+      const current = await this.requireProject(projectId);
+      check?.(current.assets);
+      return this.persist({ ...current, updatedAt: now.toISOString(), assets: current.assets.map(asset => {
+        if (!leftOut.has(asset.id)) return asset;
+        const { leftOut: _before, ...plain } = asset, ranges = leftOut.get(asset.id);
+        return ranges?.length ? { ...plain, leftOut: ranges } : plain;
+      }) });
     });
   }
 
