@@ -126,14 +126,15 @@ function SourcePlayer({ projectId, asset, active, reviewMode, showTracks, captio
       if (video !== null) { video.muted = !video.muted; setMuted(video.muted); }
     }
   };
-  return reviewMode ? <>
-    <div className="monitor-container">
-      <div className="program-monitor__picture">{picture}</div>
+  // Both layouts wrap the picture alike, so React keeps one video element and playback survives a layout change.
+  const wrapper = (className: string) => reviewMode ? { className } : { style: { display: 'contents' } };
+  return <>
+    <div {...wrapper('monitor-container')}>
+      <div {...wrapper('program-monitor__picture')}>{picture}</div>
     </div>
-    <div className="monitor-controls source-media-preview__review-controls"><ReviewPlaybackTransport {...transport} /></div>
-  </> : <>
-    {picture}
-    <div className="source-media-preview__transport"><PlaybackTransport {...transport} /></div>
-    {showTracks && <SourceTrackTimeline tracks={tracks} durationMs={durationMs} positionMs={positionMs} disabled={disabled} onSeek={seek} />}
+    {reviewMode
+      ? <div className="monitor-controls source-media-preview__review-controls"><ReviewPlaybackTransport {...transport} /></div>
+      : <div className="source-media-preview__transport"><PlaybackTransport {...transport} /></div>}
+    {!reviewMode && showTracks && <SourceTrackTimeline tracks={tracks} durationMs={durationMs} positionMs={positionMs} disabled={disabled} onSeek={seek} />}
   </>;
 }

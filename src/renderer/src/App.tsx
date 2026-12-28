@@ -68,8 +68,7 @@ export function App(): ReactElement {
     });
     return () => { active = false; };
   }, [savedVideo]);
-  const currentPreview = previewSelection?.projectId === projectId ? previewSelection.source : undefined;
-  const sourcePreview = currentPreview === true;
+  const sourcePreview = previewSelection?.projectId === projectId && previewSelection.source;
   const rootEditId = editor.project?.editVersion?.rootProjectId ?? projectId;
   useEffect(() => {
     if (!restoringVideo) writeActiveVideo(projectId === null ? null : { projectId, source: false, view: editorView });
@@ -524,7 +523,7 @@ export function App(): ReactElement {
             {/* The timeline editor reads the length of new files itself. On the other pages nothing else would. */}
             {productionMode !== null && <AssetMetadataProbeHost failuresByAssetId={editor.metadataProbeFailuresByAssetId} onMetadata={editor.updateAssetMetadata} onProbeFailure={editor.reportMetadataProbeFailure}
               project={editor.project} retryRevisionsByAssetId={editor.metadataProbeRetryRevisionsByAssetId} />}
-            {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome preferProgramPreview={currentPreview === false} sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
+            {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
               onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />}
           </section>
           <section
