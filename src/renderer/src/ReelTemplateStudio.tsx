@@ -13,6 +13,7 @@ import { useI18n } from './i18n';
 import { takeSongOver, useInstagramSong } from './editor/instagramSongPreference';
 import { StudioModel, StudioMusic } from './StudioChoices';
 import { useLlmModel } from './LlmProviderContext';
+import { useReelChoice } from './reelChoices';
 import { ReelReviewCard } from './ReelReviewCard';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
 import { useClipUrlWhenNear } from './editor/clipPicture';
@@ -28,12 +29,13 @@ const savedLength = (): number => {
 /** The last reel of each project outlives this page, so leaving and coming back finds it, and the versions to choose from. */
 const latestJobs = new Map<string, string>();
 const deletedVersions = new Set<string>();
+const NONE: ReadonlySet<string> = new Set();
 /** The format is a choice like any other: a template, or whatever fits what was asked for. */
 type Format = ReelTemplateId | typeof REEL_DRAFT;
 /** Reels that are made for the Instagram song of their project, and so take it over. */
 const songJobs = new Set<string>();
-/** What was typed stays while somebody connects a model or Instagram in Settings. */
-const typedWishes = new Map<string, string>();
+/** What each reel was made from, to make the same one with other opening words. */
+const madeFrom = new Map<string, ReelTemplateStartInput>();
 
 /** Each template drawn as its own rhythm: the shots along the bottom, the picture above. */
 const PICTURES: Record<Format, { readonly beats: readonly number[]; readonly big: string; readonly grid?: true }> = {
@@ -137,19 +139,19 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const videos = useMemo(() => (project?.assets ?? []).filter(asset => asset.kind === 'video'), [project?.assets]);
   const labels = useMemo(() => shortNames(videos.map(video => video.displayName)), [videos]);
   const songs = (project?.assets ?? []).filter(asset => asset.kind === 'audio');
-  const [templateId, setTemplateId] = useState<Format>(REEL_DRAFT), own = templateId === REEL_DRAFT;
+  const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', REEL_DRAFT), own = templateId === REEL_DRAFT;
   const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
-  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set()), [onlyClip, setOnlyClip] = useState('');
-  const [wish, setWish] = useState(() => typedWishes.get(projectId) ?? typedWishes.get('') ?? '');
+  const [leftOut, setLeftOut] = useReelChoice(projectId, 'leftOut', NONE), [onlyClip, setOnlyClip] = useReelChoice(projectId, 'onlyClip', '');
+  const [wish, setWish] = useReelChoice(projectId, 'wish', '');
+  const [versions, setVersions] = useReelChoice(projectId, 'versions', 1), [picked, setPicked] = useReelChoice(projectId, 'picked', ''), [removing, setRemoving] = useState<'' | 'ask' | 'busy' | 'failed'>('');
   const [seconds, setSeconds] = useState(savedLength);
   const chooseLength = (value: number): void => { setSeconds(value); try { localStorage.setItem(LENGTH_KEY, String(value)); } catch { /* It still counts for this reel. */ } };
-  const [versions, setVersions] = useState(1), [picked, setPicked] = useState(''), [removing, setRemoving] = useState<'' | 'ask' | 'busy' | 'failed'>('');
-  /** What the last reel was made from, to make the same one with other opening words. */
-  const lastRequest = useRef<ReelTemplateStartInput | null>(null);
   const { song } = useInstagramSong(project?.id);
   const [copied, setCopied] = useState<string | null>(null);
-  const [hook, setHook] = useState(''), [ending, setEnding] = useState(''), [weight, setWeight] = useState('');
-  const [sound, setSound] = useState(''), [look, setLook] = useState('');
+  const [hook, setHook] = useReelChoice(projectId, 'hook', ''), [ending, setEnding] = useReelChoice(projectId, 'ending', ''), [weight, setWeight] = useReelChoice(projectId, 'weight', '');
+  const [keptSound, setSound] = useReelChoice(projectId, 'sound', ''), [look, setLook] = useReelChoice(projectId, 'look', '');
+  // The song may have been taken out of the project while somebody was on another page.
+  const sound = keptSound.startsWith('song:') && !songs.some(item => keptSound === `song:${item.id}`) ? '' : keptSound;
   const [job, setJob] = useState<ReelTemplateJob | null>(null), [starting, setStarting] = useState(false), [error, setError] = useState('');
   const [dropping, setDropping] = useState(false), [adding, setAdding] = useState<'' | 'busy' | 'failed'>('');
   const preview = useSoundPreview();
@@ -238,7 +240,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     try {
       if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
       const response = await window.videoTool.reelTemplateStart(input);
-      if (response.ok) { lastRequest.current = input; latestJobs.set(projectId, response.value.id); if (input.instagramSongId) songJobs.add(response.value.id); setJob(response.value); } else setError(response.error.message);
+      if (response.ok) { madeFrom.set(response.value.id, input); latestJobs.set(projectId, response.value.id); if (input.instagramSongId) songJobs.add(response.value.id); setJob(response.value); } else setError(response.error.message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setStarting(false); }
@@ -303,7 +305,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
             <div className="reel-studio__row"><Button size="sm" title={t('Copies the text and hashtags, to paste them into your post.')} onClick={() => void navigator.clipboard.writeText(`${result.words!.caption}\n${result.words!.hashtags.join(' ')}`).then(() => setCopied(result.projectId), () => setCopied(''))}>{t('Copy post text')}</Button>
               <span role="status">{copied === result.projectId ? t('Copied') : copied === '' ? t('Could not copy. Select the text and press Ctrl+C.') : null}</span></div>
             {!several && result.words.hooks.length > 0 && <><span>{t('Other opening words to try')}</span>
-              <div className="reel-studio__row">{result.words.hooks.map(line => <Button key={line} size="sm" disabled={busy} title={t('Makes the reel again with these words.')} onClick={() => { const { versions: _versions, ...same } = lastRequest.current ?? request(); setHook(line); void make({ ...same, hook: line }); }}>{line.replaceAll('\n', ' ')}</Button>)}</div></>}
+              <div className="reel-studio__row">{result.words.hooks.map(line => <Button key={line} size="sm" disabled={busy} title={t('Makes the reel again with these words.')} onClick={() => { const { versions: _versions, ...same } = madeFrom.get(job!.id) ?? request(); setHook(line); void make({ ...same, hook: line }); }}>{line.replaceAll('\n', ' ')}</Button>)}</div></>}
           </div>}
         </article>}
       </div>
@@ -323,7 +325,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     <section aria-labelledby="reel-step-template">
       <h2 id="reel-step-template"><span aria-hidden="true">1</span>{t('Say what you want and choose a format')}</h2>
       <Textarea rows={3} value={wish} maxLength={REEL_WISH_LIMIT} disabled={busy} aria-label={t('What should the video be about? (optional)')}
-        placeholder={t('Optional. For example: a funny video of our weekend, end with the jump into the water.')} onChange={event => { setWish(event.target.value); typedWishes.set(projectId, event.target.value); }} />
+        placeholder={t('Optional. For example: a funny video of our weekend, end with the jump into the water.')} onChange={event => setWish(event.target.value)} />
       <p>{t(own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
       <div className="reel-templates" role="radiogroup" aria-labelledby="reel-step-template">
         <button type="button" role="radio" className="reel-template" aria-checked={own} disabled={busy} title={t('Everything below still works: clips, words, sound and look.')} onClick={() => choose(REEL_DRAFT)}>

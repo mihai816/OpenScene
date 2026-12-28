@@ -10,10 +10,11 @@ vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => cha
 vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => 'model picker' }));
 vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => ({ providerConfig: { ollamaBaseUrl: 'http://localhost:11434' } }) }));
 const { ReelTemplateStudio } = await import('../src/renderer/src/ReelTemplateStudio');
+const { forgetReelChoices } = await import('../src/renderer/src/reelChoices');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let cleanup = async (): Promise<void> => {};
-afterEach(async () => { await cleanup(); vi.useRealTimers(); localStorage.clear(); });
+afterEach(async () => { await cleanup(); forgetReelChoices(); vi.useRealTimers(); localStorage.clear(); });
 
 const video = (index: number) => ({ id: `v${index}`, projectId: 'gym', kind: 'video', displayName: `curl ${index}.mp4`, metadata: { durationMs: 20_000, width: 1080, height: 1920 } });
 async function mount(assets: readonly unknown[], template = '', start = vi.fn()) {
@@ -123,6 +124,9 @@ it('keeps the choices when the first clips make the project, and starts fresh fo
   expect(picked()).toBe('Rep relay');
   await show({ id: 'other', name: 'Other', assets: [] });
   expect(picked()).toBe('Your own words');
+  // Each project has its own choices, and they are still there.
+  await show({ id: 'new', name: 'New', assets: [video(1)] });
+  expect(picked()).toBe('Rep relay');
   await act(async () => root.unmount());
 });
 
@@ -271,4 +275,46 @@ it('makes the reel as long as asked, in every format, and remembers the choice',
   await act(async () => again.button('Shortest').click());
   await act(async () => again.button('Make reel').click());
   expect(again.start.mock.lastCall![0]).not.toHaveProperty('seconds');
+});
+
+it('keeps every choice when somebody leaves the page and comes back', async () => {
+  const song = { id: 's1', projectId: 'gym', kind: 'audio', displayName: 'song.mp3', metadata: { durationMs: 60_000 } }, clips = [video(1), video(2), video(3)];
+  const choose = (host: HTMLElement, name: string, value: string) => act(async () => { const select = [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!; select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  const first = await mount([...clips, song], 'Rep relay');
+  await first.type(first.host.querySelector('textarea')!, 'Something funny');
+  await act(async () => first.host.querySelector<HTMLButtonElement>('.reel-clip')!.click());
+  await first.type(first.field('Opening words')!, 'My words');
+  await first.type(first.field('Closing words')!, 'The end');
+  await choose(first.host, 'Sound', 'song:s1');
+  await choose(first.host, 'Look', 'vivid');
+  await act(async () => [...first.host.querySelectorAll<HTMLButtonElement>('[aria-label="How many versions"] button')][1]!.click());
+  await cleanup();
+  const wanted = { templateId: 'rep-relay', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', look: 'vivid', versions: 2 };
+  const second = await mount([...clips, song]);
+  await act(async () => second.button('Make 2 versions').click());
+  expect(second.start).toHaveBeenCalledWith(expect.objectContaining({ ...wanted, musicAssetId: 's1' }));
+  await cleanup();
+  // A song that was taken out of the project meanwhile cannot be used.
+  const third = await mount(clips);
+  await act(async () => third.button('Make 2 versions').click());
+  expect(third.start).toHaveBeenCalledWith(expect.objectContaining(wanted));
+  expect(third.start.mock.calls[0]![0]).not.toHaveProperty('musicAssetId');
+});
+
+it('makes the reel again from its own settings after somebody left the page and came back', async () => {
+  const clips = [video(1), video(2), video(3)], first = await mount(clips, 'Who did it best?');
+  await first.type(first.field('Closing words')!, 'The end');
+  await act(async () => first.button('45 s').click());
+  await act(async () => first.button('Make reel').click());
+  await vi.waitFor(() => expect(first.host.textContent).toContain('Your reel is ready'));
+  await cleanup();
+  // The page finds the finished reel again, whatever is chosen on it now.
+  const second = await mount(clips, '', first.start);
+  await vi.waitFor(() => expect(second.host.textContent).toContain('Your reel is ready'));
+  await second.pick('Rep relay');
+  await second.type(second.field('Closing words')!, 'Another end');
+  await act(async () => second.button('90 s').click());
+  await act(async () => second.button('WHO WINS?').click());
+  expect(first.start).toHaveBeenCalledTimes(2);
+  expect(first.start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'who-did-it-best', ending: 'The end', hook: 'WHO WINS?', seconds: 45 }));
 });
