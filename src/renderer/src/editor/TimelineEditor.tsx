@@ -51,7 +51,6 @@ export type EditorViewMode = 'timeline' | 'canvas' | 'shorts';
 
 type TimelineEditorProps = {
   readonly sourcePreview?: boolean;
-  readonly preferProgramPreview?: boolean;
   readonly onSourcePreviewChange?: (source: boolean) => void;
   readonly editorView?: EditorViewMode;
   readonly onEditorViewChange?: (view: EditorViewMode) => void;
@@ -84,13 +83,14 @@ type FloatingPanelRenderInput = {
   readonly panelId: EditorFloatingPanelId;
 };
 
-export function TimelineEditor({ sourcePreview, preferProgramPreview = false, onSourcePreviewChange, editorView: controlledView, onEditorViewChange, active = true, useDesktopChrome = false, editor, onProjectSettings, onOpenSettings, onProjects, onSelectProject }: TimelineEditorProps): ReactElement {
+export function TimelineEditor({ sourcePreview, onSourcePreviewChange, editorView: controlledView, onEditorViewChange, active = true, useDesktopChrome = false, editor, onProjectSettings, onOpenSettings, onProjects, onSelectProject }: TimelineEditorProps): ReactElement {
   const { t } = useI18n();
   const [localView, setLocalView] = useState<EditorViewMode>('shorts');
   const editorView = controlledView ?? localView;
   const [previewChoice, setPreviewChoice] = useState<{ projectId: string | null; source: boolean }>({ projectId: null, source: false });
+  // An empty timeline has nothing to play, so the original video stays in the preview until a clip is placed.
   const inspectingSource = (editor.project?.assets.some(asset => asset.kind === 'video') ?? false) &&
-    ((!preferProgramPreview && !(editor.project?.timeline.tracks.some(track => track.clips.length > 0) ?? false)) || (sourcePreview ?? (previewChoice.projectId === editor.project?.id && previewChoice.source)));
+    (!(editor.project?.timeline.tracks.some(track => track.clips.length > 0) ?? false) || (sourcePreview ?? (previewChoice.projectId === editor.project?.id && previewChoice.source)));
   const setInspectingSource = useCallback((source: boolean) => { setPreviewChoice({ projectId: editor.project?.id ?? null, source }); onSourcePreviewChange?.(source); }, [editor.project?.id, onSourcePreviewChange]);
   const canvasMode = editorView === 'canvas';
   const shortsMode = editorView === 'shorts';
