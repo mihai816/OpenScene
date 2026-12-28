@@ -15,7 +15,7 @@ describe('subtitle delivery surface parity', () => {
     expect(desktop).toContain('Burn approved captions into MP4');
     expect(desktop).toContain('SUBTITLE_SIDECAR_FORMATS');
     expect(main).toContain('timelineForSubtitleDelivery(input.project.timeline, delivery)');
-    expect(main).toContain('writeExportSubtitleSidecar(this.dependencies.exportsRoot, jobId, prepared.sidecar)');
+    expect(main).toContain('writeExportSubtitleSidecar(prepared.outputDirectory, jobId, prepared.sidecar)');
     expect(preload).not.toContain('subtitleOutputPath');
   });
 });

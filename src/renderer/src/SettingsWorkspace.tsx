@@ -1,6 +1,7 @@
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
 import { ClaudeFootageConsent } from './ClaudeFootageConsent';
+import { ExportFolderRow } from './ExportFolderRow';
 import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
 import { useAiDomainModel } from './AiDomainModelContext';
@@ -32,6 +33,7 @@ const SETTINGS_SECTIONS = [
   { id: 'language', group: 'Workspace', title: 'Language', description: 'Display language, Korean, English, 한국어, 영어.' },
   { id: 'appearance', group: 'Workspace', title: 'Appearance', description: 'Theme mode and command desk presets.' },
   { id: 'editor-layout', group: 'Workspace', title: 'Editor Layout', description: 'Show editing tools and resize the timeline preview.' },
+  { id: 'export-folder', group: 'Workspace', title: 'Export folder', description: 'Where exported videos are saved: the project folder or one folder for all projects.' },
   { id: 'local-tools', group: 'System', title: 'Local Tools', description: 'Local runtime readiness for desktop capture, narration, and final export.' },
   { id: 'publishing', group: 'Workspace', title: 'Publishing Accounts', description: 'Connect YouTube, TikTok, or Instagram to deliver exported videos.' },
   { id: 'providers', group: 'AI', title: 'AI Provider Accounts', description: 'Connect OpenAI, Anthropic, other AI providers, and Ollama.' },
@@ -330,6 +332,14 @@ export function SettingsWorkspace({ onReplayFirstRunOnboarding, onBack, activeSe
         );
       case 'editor-layout':
         return <EditorLayoutSettings />;
+      case 'export-folder':
+        return (
+          <>
+            <p className="settings-account-intro">{t('Exported videos are saved in the "exports" folder inside each project. You can choose one folder for all projects instead.')}</p>
+            <ExportFolderRow />
+            <StatusCard tone="neutral">{t('A change applies to the next export. Videos you already exported stay where they are.')}</StatusCard>
+          </>
+        );
       case 'agent-extensions':
         return <AgentExtensionSettings />;
       case 'speech-generation':

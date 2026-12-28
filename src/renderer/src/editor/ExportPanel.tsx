@@ -1,4 +1,5 @@
 import { ExportDelivery } from './ExportDelivery';
+import { ExportFolderRow } from '../ExportFolderRow';
 import { useI18n } from '../i18n';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 
@@ -286,6 +287,7 @@ export function ExportPanel({ editor, dialog, onOpenPublishing }: ExportPanelPro
       <span>Never targets Content Credentials/C2PA, SynthID, required provider labels or visible watermarks.</span>
     </fieldset>
     </details>
+    <ExportFolderRow />
     <div className="export-popover__actions" role="toolbar" aria-label="MP4 export actions">
       <Button variant="primary" onClick={() => void startExport()} disabled={!actionState.canStart || isStarting || deliveryBusy}>{t('Export MP4')}</Button>
       <Button variant="stop" onClick={() => void cancelExport()} disabled={!actionState.canCancel || isCancelling}>{t("Cancel")}</Button>

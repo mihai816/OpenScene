@@ -3627,6 +3627,21 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.export-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--os-space-1) var(--os-space-2);
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.export-folder > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .export-popover__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

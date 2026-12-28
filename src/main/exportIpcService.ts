@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { audioProbeArgs, probeSaysAudible } from '../shared/audibleAssets';
 import type { ApiResponse } from '../shared/models';
 import { EXPORT_DEFAULTS, type LocalExportJob, type LocalFfmpegRuntimeStatus, type StartExportJobInput } from '../shared/exportTypes';
@@ -30,6 +30,7 @@ import { missingFfmpegEncoders } from '../shared/ffmpegExportCapabilities';
 import { discoverFfmpeg, type FfmpegDiscoveryResult } from './ffmpegDiscovery';
 import { startFfmpegExportProcess, type FfmpegExecution, type StartFfmpegExportProcessInput } from './ffmpegExportProcess';
 import { compileFfmpegTimeline, FfmpegTimelineError } from './ffmpegTimelineCompiler';
+import { ExportFolderError, type ExportFolder } from './exportFolder';
 import { ExportJobStore } from './exportJobStore';
 import { ExportOutputError, hashExportOutput, prepareExportOutputPath, readCompletedExport, removeExportOutput, validateExportOutput, writeExportProvenanceSidecar, writeExportSubtitleSidecar } from './exportOutputFiles';
 import { inspectContainerMetadata, type InspectContainerMetadataInput } from './containerMetadataInspection';
@@ -48,7 +49,10 @@ type ExportIpcServiceDependencies = {
   readonly projects: ProjectReader;
   readonly assets: AssetReader;
   readonly jobs: ExportJobStore;
+  /** The app's own folder: working copies, temporary videos, and exports from before a folder could be chosen. */
   readonly exportsRoot: string;
+  /** Where finished videos go. Without it they go to `exportsRoot`. */
+  readonly folder?: Pick<ExportFolder, 'directoryFor' | 'usedDirectories'>;
   readonly discoverFfmpeg?: () => Promise<FfmpegDiscoveryResult>;
   readonly startProcess?: (input: StartFfmpegExportProcessInput) => FfmpegExecution;
   readonly runInBackground?: (task: () => Promise<void>) => void;
@@ -61,8 +65,17 @@ type ExportIpcServiceDependencies = {
   readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
 };
 
+/** Known only to the main process, never part of a request from the window. */
+export type StartExportOptions = {
+  /** The app deletes this video itself, so it stays out of the user's folders. */
+  readonly temporary?: boolean;
+  /** The project whose folder gets the video, when the exported one is not linked to it yet. */
+  readonly ownerProjectId?: string;
+};
+
 type PreparedExport = {
   readonly executablePath: string;
+  readonly outputDirectory: string;
   readonly outputPath: string;
   readonly args: readonly string[];
   readonly durationMs: number;
@@ -90,6 +103,7 @@ type PrepareExportInput = {
   /** The same project without the tracks this file leaves out. */
   readonly project: LocalProjectSnapshot;
   readonly executablePath: string;
+  readonly options: StartExportOptions;
 };
 
 function exportFailureReason(error: unknown): string {
@@ -99,7 +113,7 @@ function exportFailureReason(error: unknown): string {
   if (error instanceof ExportOutputError) {
     return 'The export output could not be written safely.';
   }
-  if (error instanceof ExportAssetStagingError) {
+  if (error instanceof ExportAssetStagingError || error instanceof ExportFolderError) {
     return error.message;
   }
   if (error instanceof MetadataPrivacyVerificationError) {
@@ -114,11 +128,21 @@ export class ExportIpcService {
   private async findJob(jobId: string): Promise<LocalExportJob | null> {
     const current = this.dependencies.jobs.get(jobId) ?? this.recoveredJobs.get(jobId);
     if (current) return current;
-    const restored = await readCompletedExport(this.dependencies.exportsRoot, jobId);
+    const restored = await this.recover(jobId);
     if (!restored) return null;
     this.recoveredJobs.set(jobId, restored.job);
-    this.completedOutputs.set(jobId, restored.outputPath);
     return restored.job;
+  }
+  /** Looks in every folder that videos were saved in. */
+  private async recover(jobId: string): ReturnType<typeof readCompletedExport> {
+    const used = await this.dependencies.folder?.usedDirectories().catch(() => []) ?? [];
+    for (const directory of new Set([this.dependencies.exportsRoot, ...used])) {
+      const restored = await readCompletedExport(directory, jobId);
+      if (!restored) continue;
+      this.completedOutputs.set(jobId, restored.outputPath);
+      return restored;
+    }
+    return null;
   }
   private readonly activeExecutions = new Map<string, FfmpegExecution>();
   private readonly pendingJobs = new Set<string>();
@@ -142,7 +166,7 @@ export class ExportIpcService {
     this.inspectMetadata = dependencies.inspectContainerMetadata ?? inspectContainerMetadata;
   }
 
-  async startExportJob(payload: unknown): Promise<ApiResponse<LocalExportJob>> {
+  async startExportJob(payload: unknown, options: StartExportOptions = {}): Promise<ApiResponse<LocalExportJob>> {
     if (this.shuttingDown) return fail('EXPORT_UNAVAILABLE', 'OpenScene is shutting down.');
     const input = parseStartExportJobInput(payload);
     if (input === null) {
@@ -206,7 +230,8 @@ export class ExportIpcService {
         request: input,
         savedProject,
         project,
-        executablePath: ffmpeg.executablePath
+        executablePath: ffmpeg.executablePath,
+        options
       });
       if (this.dependencies.jobs.get(job.id)?.state.kind !== 'queued') {
         await Promise.all([removeExportOutput(prepared.outputPath), removeExportStaging(prepared.stagingDirectory)]);
@@ -329,7 +354,10 @@ export class ExportIpcService {
   }
 
   private async prepareExport(input: PrepareExportInput): Promise<PreparedExport> {
-    const outputPath = await prepareExportOutputPath(this.dependencies.exportsRoot, input.jobId);
+    const { exportsRoot, folder } = this.dependencies;
+    const outputDirectory = folder === undefined || input.options.temporary
+      ? exportsRoot : await folder.directoryFor(input.options.ownerProjectId ?? input.savedProject.id);
+    const outputPath = await prepareExportOutputPath(outputDirectory, input.jobId, outputDirectory === exportsRoot ? 'private' : 'shared');
     const dimensions = this.outputDimensions(input.request, input.project);
     const frameRate = input.request.frameRate ?? EXPORT_DEFAULTS.frameRate;
     let staged: StagedExportAssets | null = null;
@@ -349,7 +377,7 @@ export class ExportIpcService {
       staged = await stageExportAssets({
         assets: this.dependencies.assets,
         project: input.project,
-        exportsRoot: this.dependencies.exportsRoot,
+        exportsRoot,
         jobId: input.jobId
       });
       assertPreparing();
@@ -394,6 +422,7 @@ export class ExportIpcService {
       }
       return {
         executablePath: input.executablePath,
+        outputDirectory,
         outputPath,
         stagingDirectory: staged.directory,
         stagedAssetPaths: staged.assetPaths,
@@ -511,7 +540,7 @@ export class ExportIpcService {
       if (this.dependencies.jobs.get(jobId)?.state.kind !== 'running') {
         return;
       }
-      const output = await validateExportOutput(this.dependencies.exportsRoot, prepared.outputPath);
+      const output = await validateExportOutput(prepared.outputDirectory, prepared.outputPath);
       const [measurement, metadataPrivacyVerification] = await Promise.all([
         measureExportedFile({ ffmpegPath: prepared.executablePath, filePath: prepared.outputPath }),
         this.verifyDeliveryMetadata(prepared)
@@ -519,7 +548,7 @@ export class ExportIpcService {
       this.assertPrivacyCleanVerified(metadataPrivacyVerification);
       const subtitleOutput = prepared.sidecar === undefined
         ? undefined
-        : await writeExportSubtitleSidecar(this.dependencies.exportsRoot, jobId, prepared.sidecar);
+        : await writeExportSubtitleSidecar(prepared.outputDirectory, jobId, prepared.sidecar);
       subtitleOutputPath = subtitleOutput?.outputPath;
       /*
         Read the file back before calling it done.
@@ -538,7 +567,7 @@ export class ExportIpcService {
         throw new ExportOutputError('The MP4 changed before its provenance sidecar was created.');
       }
       const provenanceOutput = await writeExportProvenanceSidecar(
-        this.dependencies.exportsRoot,
+        prepared.outputDirectory,
         jobId,
         createDeliveryProvenance({
           project: prepared.project,
@@ -590,7 +619,7 @@ export class ExportIpcService {
     if (!path) return;
     await Promise.all([
       removeExportOutput(path),
-      removeExportOutput(join(this.dependencies.exportsRoot, `${jobId}.provenance.json`))
+      removeExportOutput(join(dirname(path), `${jobId}.provenance.json`))
     ]);
     this.completedOutputs.delete(jobId);
   }
@@ -607,12 +636,15 @@ export class ExportIpcService {
       return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video result is not available.');
     }
     try {
-      await validateExportOutput(this.dependencies.exportsRoot, outputPath);
+      await validateExportOutput(dirname(outputPath), outputPath);
       return ok(outputPath);
     } catch (error: unknown) {
       if (!(error instanceof Error)) {
         throw error;
       }
+      // Deleting a project from the app moves its videos.
+      const moved = await this.recover(input.jobId);
+      if (moved) return ok(moved.outputPath);
       return fail('EXPORT_RESULT_UNAVAILABLE', 'The exported video result is not available.');
     }
   }

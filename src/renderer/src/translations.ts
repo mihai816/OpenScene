@@ -1766,5 +1766,17 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Loading song…": { ko: "음악을 불러오는 중…", en: "Loading song…" },
   "Preview ends at {time}": { ko: "미리듣기는 {time}에 끝납니다", en: "Preview ends at {time}" },
   "Heard here from the first frame. Instagram may start the song at another point.": { ko: "여기서는 첫 화면부터 재생됩니다. Instagram에서는 다른 지점에서 시작할 수 있습니다.", en: "Heard here from the first frame. Instagram may start the song at another point." },
+  "Export folder": { ko: "내보내기 폴더", en: "Export folder" },
+  "Save to": { ko: "저장 위치", en: "Save to" },
+  "Save to: the project folder": { ko: "저장 위치: 프로젝트 폴더", en: "Save to: the project folder" },
+  "Save to: {name}, for all projects": { ko: "저장 위치: {name} (모든 프로젝트)", en: "Save to: {name}, for all projects" },
+  "Choose folder…": { ko: "폴더 선택…", en: "Choose folder…" },
+  "Choose one folder where the exported videos of all projects are saved.": { ko: "모든 프로젝트의 내보낸 영상을 저장할 폴더를 선택합니다.", en: "Choose one folder where the exported videos of all projects are saved." },
+  "Use project folder": { ko: "프로젝트 폴더 사용", en: "Use project folder" },
+  "Save each video in the \"exports\" folder inside its project again.": { ko: "다시 각 프로젝트 안의 \"exports\" 폴더에 영상을 저장합니다.", en: "Save each video in the \"exports\" folder inside its project again." },
+  "The export folder could not be changed. Try again.": { ko: "내보내기 폴더를 변경할 수 없습니다. 다시 시도하세요.", en: "The export folder could not be changed. Try again." },
+  "OpenScene cannot save files in this folder. Choose another one.": { ko: "이 폴더에 파일을 저장할 수 없습니다. 다른 폴더를 선택하세요.", en: "OpenScene cannot save files in this folder. Choose another one." },
+  "Exported videos are saved in the \"exports\" folder inside each project. You can choose one folder for all projects instead.": { ko: "내보낸 영상은 각 프로젝트 안의 \"exports\" 폴더에 저장됩니다. 대신 모든 프로젝트에 사용할 폴더를 선택할 수 있습니다.", en: "Exported videos are saved in the \"exports\" folder inside each project. You can choose one folder for all projects instead." },
+  "A change applies to the next export. Videos you already exported stay where they are.": { ko: "변경 사항은 다음 내보내기부터 적용됩니다. 이미 내보낸 영상은 그대로 유지됩니다.", en: "A change applies to the next export. Videos you already exported stay where they are." },
   ...editorGuideTranslations
 };
