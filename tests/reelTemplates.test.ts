@@ -762,3 +762,72 @@ it('keeps the numbers off a face that dips down to where they stand', () => {
   expect([...numbers(0.3)]).toEqual([-330]);
   expect([...numbers(0.75)]).toEqual([330]);
 });
+
+describe('a chosen length', () => {
+  /** Silent gym clips: half a minute each, a few moments worth seeing, and whole sets. */
+  const plenty = (id: string): ClipFacts[] => {
+    const looks = (index: number): ClipFacts['looks'] => [3, 7, 11, 15, 19, 23, 27].map((second, order) => ({ timeMs: second * 1_000 + index * 50, seen: `Moment ${order}`, interest: 4 + (index * 3 + order) % 6, point: { x: 0.5, y: 0.4 }, thing: `thing ${index}` }));
+    if (REEL_TEMPLATES.find(item => item.id === id)!.finds === 'moments') return Array.from({ length: 10 }, (_, index) => ({ assetId: `clip-${index}`, name: `clip ${index}`, durationMs: 30_000, width: 1_080, height: 1_920, looks: looks(index)! }));
+    return people(id === 'count-the-reps' ? 1 : 4).map((clip, index) => ({ ...clip, durationMs: 90_000, motion: motion(reps(id === 'count-the-reps' ? 30 : 14)), style: `Style ${index}`, face: { timeMs: 20_000, lively: 5 + index % 3, at: { x: 0.5, y: 0.3 }, tall: 0.2 } }));
+  };
+  const lengths = [15, 30, 45, 60, 90];
+
+  describe.each(REEL_TEMPLATES.map(template => template.id))('%s', id => {
+    it.each(lengths)('has no gap and real speeds at %i seconds', seconds => {
+      const clips = plenty(id), plan = story(id, clips, { seconds, picked: true }), base = plan.shots.filter(shot => shot.layer === 0).sort((left, right) => left.startMs - right.startMs), usual = story(id, clips, { picked: true });
+      let at = 0;
+      for (const shot of base) { expect(shot.startMs).toBe(at); at = shot.endMs; }
+      expect(at).toBe(plan.durationMs);
+      for (const shot of plan.shots) {
+        const speed = (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs);
+        expect(shot.sourceStartMs).toBeGreaterThanOrEqual(0);
+        expect(shot.sourceEndMs).toBeLessThanOrEqual(clips.find(clip => clip.assetId === shot.assetId)!.durationMs);
+        expect(speed).toBeGreaterThan(0.2);
+        expect(speed).toBeLessThan(2.7);
+      }
+      for (const text of plan.texts) { expect(text.endMs).toBeGreaterThan(text.startMs); expect(text.endMs).toBeLessThanOrEqual(plan.durationMs + 2); }
+      expect(new Set([...plan.shots, ...plan.texts].map(item => item.id)).size).toBe(plan.shots.length + plan.texts.length);
+      expect(plan.durationMs).toBeGreaterThanOrEqual(Math.min(usual.durationMs, seconds * 1000) - 2_100);
+      expect(plan.durationMs).toBeLessThanOrEqual(Math.max(usual.durationMs, seconds * 1000) + 4_500);
+      // It still opens and ends the way it was designed.
+      expect(plan.shots[0]).toMatchObject({ startMs: 0, assetId: usual.shots[0]!.assetId });
+      expect(plan.texts.some(text => text.role === 'hook' && text.startMs === 0)).toBe(true);
+      // Building the timeline is slow for a long reel. The shortest and the longest show whether it can be built.
+      if (seconds === 15 || seconds === 90) { const made = compileStoryboard(plan, 'plan-1234', createInitialTimeline(), clips.map(asset), null); expect(made.success ? '' : made.error).toBe(''); }
+    });
+    it('lasts about half a minute when the footage is there', () => {
+      const { durationMs } = story(id, plenty(id), { seconds: 30, picked: true });
+      expect(Math.abs(durationMs - 30_000)).toBeLessThanOrEqual(4_500);
+    });
+  });
+  it('works at any tempo', () => {
+    const refused: string[] = [];
+    for (const { id } of REEL_TEMPLATES) for (let bpm = 86; bpm < 170; bpm += 9.37) {
+      const clips = plenty(id), made = compileStoryboard(story(id, clips, { bpm, seconds: 45, picked: true }), 'plan-1234', createInitialTimeline(), clips.map(asset), null);
+      if (!made.success) refused.push(`${id} at ${bpm}: ${made.error}`);
+    }
+    expect(refused).toEqual([]);
+  }, 30_000);
+  it('stays shorter instead of showing the same repetition again', () => {
+    const plan = story('who-did-it-best', people(3).map(clip => ({ ...clip, motion: motion(reps(4)) })), { seconds: 90, picked: true });
+    expect(plan.durationMs).toBeLessThan(45_000);
+  });
+  it('keeps the number of a person for the whole turn, and gives the ending away nowhere', () => {
+    const lifts = story('who-did-it-best', plenty('who-did-it-best'), { seconds: 45, picked: true }), numbers = lifts.texts.filter(text => text.role === 'number');
+    expect(numbers.map(text => text.text)).toEqual(['1', '2', '3', '4']);
+    for (const [index, number] of numbers.slice(1).entries()) expect(number.startMs).toBe(numbers[index]!.endMs);
+    const waiting = story('wait-for-it', plenty('wait-for-it'), { seconds: 45 }), payoff = waiting.shots.find(shot => shot.startMs === waiting.dropMs)!;
+    expect(waiting.shots.filter(shot => shot.assetId === payoff.assetId && shot.startMs < waiting.dropMs && shot.sourceEndMs > payoff.sourceStartMs + 100)).toEqual([]);
+    expect(waiting.dropMs).toBeGreaterThan(waiting.durationMs * 0.7);
+  });
+  it('counts more of a long set at its real speed', () => {
+    const plan = story('count-the-reps', plenty('count-the-reps'), { seconds: 45 }), speeds = plan.shots.map(shot => (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs)).sort((left, right) => left - right);
+    expect(plan.texts.filter(text => text.role === 'count').length).toBeGreaterThan(12);
+    expect(speeds[speeds.length >> 1]).toBeLessThan(1.3);
+  });
+  it('is checked before it reaches the app', () => {
+    const good = { projectId: 'p', templateId: 'auto', seconds: 45 };
+    expect(parseReelTemplateStart(good)).toEqual(good);
+    for (const seconds of [5, 91, 30.5, '30', null]) expect(parseReelTemplateStart({ ...good, seconds })).toBeNull();
+  });
+});

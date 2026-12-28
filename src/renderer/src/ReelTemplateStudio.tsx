@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import { beatWav } from '../../shared/beatSynth';
 import { needsModel, REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplate, type ReelTemplateId } from '../../shared/reelTemplates';
-import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
+import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { VISUAL_EFFECT_PRESETS } from '../../shared/visualEffectPresets';
 import { Button, Input, Textarea } from '../components/ui';
@@ -20,6 +20,11 @@ import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './reelTemplateStudio.css';
 
 const STAGES: Record<ReelTemplateStage, string> = { 'analyzing-footage': 'Watching the clips…', planning: 'Planning the cuts…', 'copying-media': 'Building the reel…' };
+/** 0 is as short as the format allows. The choice is kept, because people mostly make videos of about the same length. */
+const LENGTH_KEY = 'openscene-reel-seconds', USUAL_SECONDS = 30;
+const savedLength = (): number => {
+  try { const kept = localStorage.getItem(LENGTH_KEY), value = Number(kept); return kept !== null && (value === 0 || REEL_SECONDS.choices.some(item => item === value)) ? value : USUAL_SECONDS; } catch { return USUAL_SECONDS; }
+};
 /** The last reel of each project outlives this page, so leaving and coming back finds it, and the versions to choose from. */
 const latestJobs = new Map<string, string>();
 const deletedVersions = new Set<string>();
@@ -136,6 +141,8 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set()), [onlyClip, setOnlyClip] = useState('');
   const [wish, setWish] = useState(() => typedWishes.get(projectId) ?? typedWishes.get('') ?? '');
+  const [seconds, setSeconds] = useState(savedLength);
+  const chooseLength = (value: number): void => { setSeconds(value); try { localStorage.setItem(LENGTH_KEY, String(value)); } catch { /* It still counts for this reel. */ } };
   const [versions, setVersions] = useState(1), [picked, setPicked] = useState(''), [removing, setRemoving] = useState<'' | 'ask' | 'busy' | 'failed'>('');
   /** What the last reel was made from, to make the same one with other opening words. */
   const lastRequest = useRef<ReelTemplateStartInput | null>(null);
@@ -219,7 +226,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
     ...(hook.trim() ? { hook: hook.trim() } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
     ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
-    ...(look ? { look } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
+    ...(look ? { look } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
   });
   const make = async (input: ReelTemplateStartInput): Promise<void> => {
     if (busy || !project) return;
@@ -396,6 +403,11 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
       {template && <p>{single && !modelReady ? t('No model is needed. The reps are found from the movement itself.')
         : modelReady ? t(template.finds === 'reps' ? '{model} looks at still pictures from each clip to tell people apart and find their best moments. Everything else happens on this computer.' : '{model} watches still pictures from each clip to find its best moment. Everything else happens on this computer.', { model: localChatRuntime === 'claude-code' ? 'Claude' : selectedModel.label })
         : !needsModel(template) ? t('No model is chosen, so each clip counts as a different person. Choose a model in chat to tell people apart.') : null}</p>}
+      <div className="reel-studio__row" role="radiogroup" aria-label={t('How long')}>
+        <strong>{t('How long')}</strong>
+        {[0, ...REEL_SECONDS.choices].map(value => <Button key={value} size="sm" role="radio" variant={value === seconds ? 'primary' : 'default'} aria-checked={value === seconds} disabled={busy} title={value ? t('Makes a reel of about {count} seconds.', { count: value }) : t('As short as the format allows, mostly 6 to 15 seconds.')} onClick={() => chooseLength(value)}>{value ? t('{count} s', { count: value }) : t('Shortest')}</Button>)}
+        <span>{t(!seconds ? 'As short as the format allows, mostly 6 to 15 seconds.' : single ? 'Counts more of the set, at its real speed. It cannot last longer than the set.' : 'Shows more moments of your clips. When they are not enough, the reel is shorter and says so.')}</span>
+      </div>
       <div className="reel-studio__row" role="radiogroup" aria-label={t('How many versions')}>
         <strong>{t('How many versions')}</strong>
         {Array.from({ length: REEL_VERSIONS }, (_, index) => index + 1).map(count => <Button key={count} size="sm" role="radio" variant={count === versions ? 'primary' : 'default'} aria-checked={count === versions} disabled={busy} title={t(count === 1 ? 'Makes one reel.' : 'Makes several with these settings, so you can watch them and choose.')} onClick={() => setVersions(count)}>{count}</Button>)}

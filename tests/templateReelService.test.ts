@@ -7,7 +7,7 @@ import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { FootageModel } from '../src/main/footageIndex';
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { ProjectStore } from '../src/main/projectStore';
-import { numbered, TemplateReelService, thought } from '../src/main/templateReelService';
+import { lengthNote, numbered, parseGlance, TemplateReelService, thought } from '../src/main/templateReelService';
 import type { Storyboard } from '../src/shared/reelTemplates';
 import { timelineDurationMs } from '../src/shared/timelineLogic';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
@@ -264,6 +264,21 @@ describe('a reel from a template', () => {
       expect(stories[2]!.sound).not.toBe(stories[0]!.sound);
       expect(job.results.map(item => item.summary.includes('A mix.'))).toEqual([true, false, true]);
     });
+    it('is as long as asked, and tries another idea when the first cannot fill it', async () => {
+      await importVideos(8, 40_000);
+      const requests: string[] = [], base = drafting(8, { template: 'count-the-reps', second: 'day-in-seconds', clips: [1, 2, 3, 4, 5, 6, 7, 8], why: 'One set.', sound: 'sunny', unmet: '' }, requests);
+      // Asked for more moments of each clip, it names some.
+      const model = { ...base, handle: { invoke: async (...request: Parameters<typeof base.handle.invoke>) => {
+        const response = await base.handle.invoke(...request), value = JSON.parse(String(response.content)), { items } = (request[1] as unknown as { localOllamaJsonSchema: { properties: { clips?: { items?: { required?: string[] } } } } }).localOllamaJsonSchema.properties.clips ?? {};
+        return items?.required?.includes('more') ? new AIMessage(JSON.stringify({ clips: value.clips.map((clip: object) => ({ ...clip, more: [6, 8, 10] })) })) : response;
+      } } } as unknown as FootageModel;
+      const plan = ok(await service().plan({ projectId: project.id, templateId: 'auto', seconds: 45 }, model, live())), story = await shotsOf(plan.planId);
+      expect(story.template).toBe('day-in-seconds');
+      expect(Math.abs(story.durationMs - 45_000)).toBeLessThan(4_500);
+      expect(plan.summary).not.toContain('You asked for');
+      const short = ok(await service().plan({ projectId: project.id, templateId: 'auto' }, model, live()));
+      expect((await shotsOf(short.planId)).durationMs).toBeLessThan(20_000);
+    }, 30_000);
     it('still makes a draft when the decision cannot be read, and says what it needs without a model', async () => {
       await importVideos(4);
       const plan = ok(await service().plan({ projectId: project.id, templateId: 'auto' }, drafting(4, { template: 'nonsense' }), live()));
@@ -386,4 +401,15 @@ describe('a reel from a template', () => {
     await rm(shared);
     expect((await readFile(original)).byteLength).toBeGreaterThan(0);
   });
+});
+
+it('says why a reel is not as long as asked', () => {
+  expect(lengthNote(undefined, 6_000)).toEqual([]);
+  expect(lengthNote(30, 28_000)).toEqual([]);
+  expect(lengthNote(60, 41_000)[0]).toContain('You asked for 60 seconds. Without repeating anything, these clips are enough for 41');
+  expect(lengthNote(10, 18_000)[0]).toContain('needs 18');
+});
+it('takes more moments of a clip once each and only from pictures that exist', () => {
+  const found = parseGlance(JSON.stringify({ clips: [{ clip: 1, best: 2, also: 3, more: [1, 2, 4, 4, 9, 'x'], seen: 'A lift', interest: 7 }] }), [{ assetId: 'a', timesMs: [100, 200, 300, 400] }])!;
+  expect(found.get('a')!.map(look => [look.timeMs, look.interest])).toEqual([[200, 7], [300, 5], [100, 4.5], [400, 4.5]]);
 });

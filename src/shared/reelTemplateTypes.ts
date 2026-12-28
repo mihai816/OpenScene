@@ -19,6 +19,8 @@ export type TemplateReelInput = {
   /** An imported song. Its own tempo sets the cuts. */
   readonly musicAssetId?: string | undefined;
   readonly look?: string | undefined;
+  /** About how long it should be. Left out, it is as short as its format allows. */
+  readonly seconds?: number | undefined;
   /** A song from Instagram. It sets the tempo and is added when the reel is published, so the reel itself stays without music. */
   readonly instagramSongId?: string | undefined;
   /** The templates of the versions that already exist. The next one is made to differ from them in what was left open. */
@@ -42,15 +44,18 @@ export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-medi
 export const REEL_TEMPLATE_CLIPS = 20, REEL_VERSIONS = 4;
 /** Not a template: the app looks at all the footage and chooses the template, the clips and their order. */
 export const REEL_DRAFT = 'auto', REEL_DRAFT_CLIPS = 60;
+/** The lengths that can be asked for, in seconds. */
+export const REEL_SECONDS = { min: 10, max: 90, choices: [15, 30, 45, 60, 90] } as const;
 export const REEL_TEXT_LIMIT = 80, REEL_WEIGHT_LIMIT = 14, REEL_WISH_LIMIT = 500;
 
 const short = (value: unknown, limit: number): boolean => value === undefined || typeof value === 'string' && value.length <= limit;
 export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'wish', 'instagramSongId', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
   const { projectId, templateId, assetIds, sound, look } = value;
   if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || templateId !== REEL_DRAFT && !reelTemplate(templateId)) return null;
   if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (templateId === REEL_DRAFT ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
   if (value.versions !== undefined && !(Number.isInteger(value.versions) && (value.versions as number) >= 1 && (value.versions as number) <= REEL_VERSIONS)) return null;
+  if (value.seconds !== undefined && !(Number.isInteger(value.seconds) && (value.seconds as number) >= REEL_SECONDS.min && (value.seconds as number) <= REEL_SECONDS.max)) return null;
   if (sound !== undefined && sound !== 'none' && !REEL_SOUNDS.some(item => item.id === sound)) return null;
   if (value.instagramSongId !== undefined && (typeof value.instagramSongId !== 'string' || !/^\d{1,40}$/u.test(value.instagramSongId))) return null;
   if (look !== undefined && !VISUAL_EFFECT_PRESETS.some(item => item.id === look)) return null;

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import { REEL_LIMITS } from '../shared/reelPlan';
 import { REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplateId } from '../shared/reelTemplates';
-import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEXT_LIMIT, REEL_WEIGHT_LIMIT, REEL_WISH_LIMIT } from '../shared/reelTemplateTypes';
+import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEXT_LIMIT, REEL_WEIGHT_LIMIT, REEL_WISH_LIMIT } from '../shared/reelTemplateTypes';
 import { toolProgressReporter } from './agentToolProgress';
 import type { FootageModel } from './footageIndex';
 import type { ReelService } from './reelService';
@@ -113,7 +113,8 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
       ending: z.string().max(REEL_TEXT_LIMIT).optional().describe('Closing words on screen. Empty for none.'),
       weight: z.string().max(REEL_WEIGHT_LIMIT).optional().describe('For count-the-reps: what was lifted, such as "+20 kg". Only when the user said it. Never guess.'),
       sound: z.enum(['none', ...REEL_SOUNDS.map(item => item.id)] as ['none', ...ReelSoundId[]]).optional().describe('A built-in beat, or none when the user will add a song in the app they post to.'),
-      musicAssetId: z.string().min(1).optional().describe('An imported song to cut to.')
+      musicAssetId: z.string().min(1).optional().describe('An imported song to cut to.'),
+      seconds: z.number().int().min(REEL_SECONDS.min).max(REEL_SECONDS.max).optional().describe('About how long the video should be. Pass it whenever the user names a length or says an earlier one was too short or too long. Omit for as short as the format allows, 6 to 15 seconds.')
     }).strict()
   });
   return [...(templates ? [template] : []), moments, plan, create] as unknown as readonly DynamicStructuredTool[];
