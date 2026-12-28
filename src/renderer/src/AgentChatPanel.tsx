@@ -3,7 +3,7 @@ import { useI18n } from './i18n';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactElement } from 'react';
 
 import { contextPressure } from '../../shared/agentChatUsage';
-import { useAgentChat } from './AgentChatContext';
+import { useAgentChat, type AgentChatPermission } from './AgentChatContext';
 import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatMessageView';
 import { AgentChatQuestionCard } from './AgentChatQuestionCard';
 import { AgentTaskPlanCard } from './AgentTaskPlanCard';
@@ -16,7 +16,7 @@ import type { OpenVideoResult } from './VideoResultActions';
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
 import { REEL_TEMPLATES } from '../../shared/reelTemplates';
 import type { MediaAsset } from '../../shared/timelineTypes';
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
 import { projectAssetReference, readDraggedAssetId, TIMELINE_MEDIA_DRAG_TYPE } from './editor/mediaAssetDrag';
 import { AgentChatSlashMenu, matchSlashCommand, SLASH_MENU_ID, slashOptionId, type SlashItem, type SlashMatch } from './AgentChatSlashMenu';
 import { chatDraftMessage, chatSkillLabel, readChatDraft, writeChatDraft } from './agentChatDraft';
@@ -56,6 +56,14 @@ const APPROVAL_LABELS: Readonly<Record<string, string>> = {
   callMcpServerTool: 'Run MCP tool'
 };
 
+/** From the least the agent may do on its own to the most. `mark` is drawn inside the shield. */
+const PERMISSIONS: readonly { readonly id: AgentChatPermission; readonly label: string; readonly description: string; readonly mark: string }[] = [
+  { id: 'plan', label: 'Plan only', description: 'Shows you the edit first. Nothing changes until you press Apply proposal.', mark: 'M9 9h6m-6 4h4' },
+  { id: 'ask', label: 'Ask for approval', description: 'Asks you before each change, export or transcription.', mark: 'M12 8v4m0 4h.01' },
+  { id: 'auto-edit', label: 'Auto-approve edits', description: 'In this chat, edits the project without asking. Exports and other work still ask.', mark: 'm9 12 2 2 4-4' },
+  { id: 'full-access', label: 'Full access', description: 'Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask.', mark: 'm13 7-3 5h4l-3 5' }
+];
+
 const ACTIVITY_LABELS = {
   queued: 'Waiting to transcribe…',
   normalizing: 'Extracting audio…',
@@ -85,8 +93,8 @@ type AgentChatPanelStyle = CSSProperties & {
 export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, onOpenShortsReview, onOpenVideoResult, onDropAsset, projectAssets = [] }: AgentChatPanelProps): ReactElement {
   const { t } = useI18n();
   const {
-    approvalMode,
-    setApprovalMode,
+    permission = 'ask',
+    setPermission,
     editFocus = 'auto',
     focusAreas = [],
     setEditFocus,
@@ -97,8 +105,6 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
     editPlanSteps,
     runPlan,
     dismissPlan,
-    interactionMode,
-    setInteractionMode,
     editDraft,
     hasUnsavedTimeline,
     applyEditDraft,
@@ -133,6 +139,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   // Naming what Auto picked shows at once when it read a request wrongly.
   const shownFocuses = AGENT_FOCUS_CHOICES.filter(focus => (focusAreas as readonly string[]).includes(focus));
   const focusLabel = stepByStep ? t('Step by step') : [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
+  const permissionOption = PERMISSIONS.find(option => option.id === permission)!;
   const draft = useMemo(() => readChatDraft(input), [input]);
   const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make a first draft from all my videos. You choose the moments, the order and the words.');
   /** An idea takes the place of another idea, but never of what somebody wrote. */
@@ -316,7 +323,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
             {isBusy && !activity && !isPlanning && !isCancelling && messages.at(-1)?.role !== 'assistant' && <AgentWaiting key={messages.at(-1)?.id} model={localChatRuntime ? localChatModel?.label ?? '' : selectedModel?.id ? selectedModel.label : ''} local={!localChatRuntime && selectedModel?.providerId === 'local_ollama'} />}
             {isPlanning && <p className="agent-plan__planning" role="status">{t('Planning the steps…')}</p>}
-            {plan && <AgentTaskPlanCard plan={plan} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
+            {plan && <AgentTaskPlanCard plan={plan} planOnly={permission === 'plan'} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
               onOpen={onOpenVideoResult && (projectId => onOpenVideoResult(projectId, 'timeline'))} />}
 
             {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
@@ -536,39 +543,28 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               emptyLabel={t(isMention ? (projectAssets.length === 0 ? 'No files in this project.' : 'No matching project files.') : 'No matching commands.')}
               onActive={setActiveIndex} onChoose={chooseSlashItem} />}
             <div className="agent-chat-prompt-card__toolbar">
-              <Button type="button" variant={interactionMode === 'proposal-only' ? 'default' : 'ghost'} size="sm"
-                aria-pressed={interactionMode === 'proposal-only'}
-                onClick={() => setInteractionMode(interactionMode === 'proposal-only' ? 'project-tools' : 'proposal-only')}>
-                {t('Proposal only')}
-              </Button>
-              {!localChatRuntime && <DropdownMenu>
+              <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger" data-guide="approval"
-                    disabled={isBusy || pendingApproval !== null} aria-label={t('Agent permissions')}>
+                  <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger" data-guide="approval" data-permission={permission}
+                    aria-label={t('Agent permissions: {permission}', { permission: t(permissionOption.label) })}
+                    title={t('Choose what the agent may do without asking you')}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 21s7-3.5 7-10V5l-7-2-7 2v6c0 6.5 7 10 7 10Z" /><path d="m9 12 2 2 4-4" />
+                      <path d="M12 21s7-3.5 7-10V5l-7-2-7 2v6c0 6.5 7 10 7 10Z" /><path d={permissionOption.mark} />
                     </svg>
-                    <span>{t(approvalMode === 'full-access' ? 'Full access' : approvalMode === 'auto-edit' ? 'Auto-approve edits' : 'Ask for approval')}</span>
+                    <span>{t(permissionOption.label)}</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" sideOffset={6} className="agent-chat-permission-menu">
-                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode === 'ask'}
-                    onSelect={() => setApprovalMode('ask')}>
-                    <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
-                    <span>{t('Ask for approval')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode === 'auto-edit'}
-                    onSelect={() => setApprovalMode('auto-edit')}>
-                    <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
-                    <span>{t('Auto-approve edits')}<small>{t('Timeline and node edits in this project')}</small></span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="agent-chat-permission-option" role="menuitemradio" aria-checked={approvalMode === 'full-access'}
-                    onSelect={() => setApprovalMode('full-access')}>
-                    <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
-                    <span>{t('Full access')}<small>{t('Edits, transcription and exports run without asking, in every chat. Paid and external tools still ask.')}</small></span>
-                  </DropdownMenuItem>
+                  {queueing && <DropdownMenuLabel className="agent-chat-permission-note">{t('Applies from your next message')}</DropdownMenuLabel>}
+                  {PERMISSIONS.map(option => (
+                    <DropdownMenuItem key={option.id} className="agent-chat-permission-option" role="menuitemradio" aria-checked={permission === option.id}
+                      onSelect={() => setPermission(option.id)}>
+                      <span className="agent-chat-permission-option__check" aria-hidden="true">✓</span>
+                      <span>{t(option.label)}<small>{t(option.description)}</small></span>
+                    </DropdownMenuItem>
+                  ))}
                 </DropdownMenuContent>
-              </DropdownMenu>}
+              </DropdownMenu>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="agent-chat-permission-trigger agent-chat-focus-trigger" data-guide="focus"

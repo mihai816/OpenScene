@@ -170,6 +170,29 @@
   block-size: clamp(0px, calc(var(--editor-height-cap) - 2 * var(--chat-preview-padding)), 420px);
 }
 
+/* Once the divider is dragged, its position decides the height instead. */
+.desktop-shell__content--natural[data-preview-sized="true"] :is(.desktop-shell__workspace, .editor-view--natural) {
+  --editor-height-cap: min(100cqh * var(--chat-preview-share), 100cqh - var(--os-shell-chat-min-height) - 1px);
+}
+
+.desktop-shell__content--natural[data-preview-sized="true"] .editor-view--natural .program-monitor[data-review-mode="true"] {
+  block-size: max(0px, calc(var(--editor-height-cap) - 2 * var(--chat-preview-padding)));
+}
+
+.chat-preview-splitter {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 var(--os-space-2);
+  margin-block: calc(-0.5 * var(--os-space-2));
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.chat-preview-splitter:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ring) 40%, transparent);
+  outline: none;
+}
+
 .desktop-shell__content--natural .program-monitor[data-review-mode="true"] .program-monitor__picture {
   overflow: hidden;
   border-radius: var(--os-ui-radius-md);

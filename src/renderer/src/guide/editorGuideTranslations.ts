@@ -49,7 +49,7 @@ const GUIDE_COPY: readonly (readonly [string, string])[] = [
   ['On the timeline, change only {start} to {end}: lower the volume by half. Leave everything else as it is.', '타임라인에서 {start}부터 {end}까지만 바꿔 줘: 볼륨을 절반으로 낮춰 줘. 나머지는 그대로 둬.'],
   ['Check before you approve', '승인하기 전에 확인하기'],
   ['The agent asks before it changes anything. Open the request details to see which clips it will touch. If it is not what you meant, deny it and say why.', '에이전트는 변경하기 전에 먼저 묻습니다. 요청 상세를 열어 어떤 클립이 바뀌는지 확인하세요. 의도와 다르면 거절하고 이유를 알려 주세요.'],
-  ['Turn on Proposal only to see a plan before any edit is made.', 'Proposal only를 켜면 편집하기 전에 계획을 먼저 볼 수 있습니다.'],
+  ['This menu sets how much the agent does on its own. Choose Plan only to see each edit before it is made.', '이 메뉴에서 에이전트가 스스로 할 수 있는 범위를 정합니다. 계획만을 선택하면 편집하기 전에 내용을 먼저 볼 수 있습니다.'],
   ['Go back instead of patching', '덧고치지 말고 되돌아가기'],
   ['Each agent edit is saved as a new version in its own tab, and the earlier ones stay as they were. If a result is wrong, open the last good version and ask again from there.', '에이전트의 편집은 매번 새 버전으로 별도 탭에 저장되고 이전 버전은 그대로 남습니다. 결과가 잘못되면 마지막으로 좋았던 버전을 열고 거기에서 다시 요청하세요.'],
   ['Name the version in your message, for example “start again from Edit 1”.', '메시지에 버전 이름을 적으세요. 예: “편집 1에서 다시 시작해 줘”.'],

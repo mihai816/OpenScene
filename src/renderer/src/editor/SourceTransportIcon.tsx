@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 
-type TransportIcon = 'start' | 'back' | 'play' | 'pause' | 'forward' | 'end' | 'sound' | 'muted';
+type TransportIcon = 'start' | 'back' | 'play' | 'pause' | 'forward' | 'end' | 'sound' | 'muted' | 'fullScreen' | 'exitFullScreen';
 const speaker = <path d="M3 9h4l5-4v14l-5-4H3z" />;
 const five = <path d="M14 9h-4v3h2.2a2.2 2.2 0 1 1-2.1 2.9" />;
 const icons: Record<TransportIcon, ReactNode> = {
@@ -11,7 +11,9 @@ const icons: Record<TransportIcon, ReactNode> = {
   forward: <><path d="M19.5 7.5A8 8 0 1 0 20 14M20 3v5h-5" />{five}</>,
   end: <><path d="M19 5v14" /><path d="m6 5 9 7-9 7z" fill="currentColor" stroke="none" /></>,
   sound: <>{speaker}<path d="M16 8a5 5 0 0 1 0 8m3-11a9 9 0 0 1 0 14" /></>,
-  muted: <>{speaker}<path d="m17 9 5 6m0-6-5 6" /></>
+  muted: <>{speaker}<path d="m17 9 5 6m0-6-5 6" /></>,
+  fullScreen: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
+  exitFullScreen: <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
 };
 
 export function SourceTransportIcon({ name }: { readonly name: TransportIcon }): ReactElement {

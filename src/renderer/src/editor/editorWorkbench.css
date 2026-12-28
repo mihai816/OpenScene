@@ -54,13 +54,18 @@
   grid-template-rows: 0 minmax(0, var(--editor-program-percent, 58fr)) 0 minmax(var(--editor-timeline-min-height, 150px), var(--editor-timeline-percent, 42fr));
 }
 
-.desktop-shell .os-editor-workbench--unified > .editor-program-splitter {
+/* The narrow stacked layout hides every divider, but the desktop workbench stays a
+   grid at those widths, so its preview divider has to stay too. */
+.desktop-shell .os-editor-workbench--unified:not(.os-editor-workbench--canvas):not(.os-editor-workbench--shorts) > .editor-program-splitter {
+  display: block;
   position: relative;
   z-index: 1;
   transform: translateY(-50%);
 }
 
 .desktop-shell .os-editor-workbench--unified .editor-program-region:has(> .editor-view--precision) {
+  /* Above its row's height the playback controls would slide under the timeline. */
+  min-block-size: 0;
   padding-block-end: 0;
 }
 
@@ -152,6 +157,21 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@container (max-width: 560px) {
+  .program-monitor[data-review-mode="false"] .playback-transport__full-screen > span { display: none; }
+}
+
+:is(.program-monitor, .source-media-preview):fullscreen {
+  padding: var(--os-space-3);
+  background: var(--os-ui-canvas);
+}
+.source-media-preview:not(.source-media-preview--review):fullscreen { display: flex; flex-direction: column; }
+.editor-view .source-media-preview:not(.source-media-preview--review):fullscreen video {
+  flex: 1 1 0;
+  min-block-size: 0;
+  inline-size: 100%;
+  max-block-size: none;
+}
 
 .program-monitor__picture {
   min-inline-size: 0;
@@ -172,6 +192,7 @@
 }
 .program-monitor__dissolve { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #000; pointer-events: none; }
 .program-monitor .editor-preview-frame > :is(video, img),
+.program-monitor__player > video,
 .program-monitor__dissolve > :is(video, img) {
   position: absolute;
   inset: 0;

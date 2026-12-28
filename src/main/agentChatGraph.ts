@@ -363,7 +363,8 @@ const PROPOSAL_ONLY_PROMPT =
   'Use the whole saved timeline to determine those bounds, with 0 <= startMs < endMs <= saved timeline duration. ' +
   'Use startMs 0 to keep from the beginning and the saved timeline duration as endMs to keep through the end. ' +
   'For other edits use documented operations when appropriate. Never include operations or imports in a ranges payload. ' +
-  'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied.';
+  'If a target or timing is unclear, ask the user before proposing a payload. State that the proposal has not been applied. ' +
+  'You cannot apply it yourself. If the user asks you to, show the payload again and say that they can press Apply proposal, or, if Plan only is chosen under the message box, pick another permission there.';
 
 /** The model cannot stay inside a length it was never told. */
 function savedTimelineLimit(durationMs: unknown): string {

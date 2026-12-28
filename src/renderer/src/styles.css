@@ -2530,6 +2530,7 @@ button {
 
 .editor-program-splitter {
   grid-area: splitter;
+  position: relative;
   align-self: stretch;
   min-height: var(--space-2);
   border: none;
@@ -2543,6 +2544,26 @@ button {
 .editor-program-splitter:focus-visible {
   background: color-mix(in srgb, var(--ring) 40%, transparent);
   outline: none;
+}
+
+/* A grip that is always there, so the divider can be found without hovering over it. */
+.editor-program-splitter::after,
+.chat-preview-splitter::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 48px;
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--os-ui-fg-muted);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.editor-program-splitter:is(:hover, :focus-visible)::after,
+.chat-preview-splitter:is(:hover, :focus-visible)::after {
+  background: var(--os-ui-fg);
 }
 
 .editor-vertical-splitter {
@@ -6296,6 +6317,10 @@ button {
 
 .agent-chat-prompt-card__toolbar .agent-chat-permission-trigger:has(+ .agent-chat-focus-trigger) { margin-inline-end: 0; }
 .agent-chat-prompt-card__toolbar .agent-chat-focus-trigger[data-scoped] { color: var(--os-ui-fg); }
+
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="plan"] { color: var(--os-ui-fg); }
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="full-access"] { color: var(--os-ui-warn); }
+.agent-chat-permission-note { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
 
 .agent-chat-permission-trigger > svg {
   inline-size: var(--os-ui-icon-size);

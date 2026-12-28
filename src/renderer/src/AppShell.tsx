@@ -15,8 +15,8 @@ import { ApplicationMenuProvider } from './ApplicationMenuContext';
 import { ApplicationMenuBar } from './ApplicationMenuBar';
 import { ExportPanel } from './editor/ExportPanel';
 import { TimelineEditorLeftDock } from './editor/TimelineEditorLeftDock';
-import { EditorLeftDockSplitter } from './editor/TimelineEditorLayoutControls';
-import { clampEditorLeftDockWidth, toggleEditorLeftDock } from './editor/editorLayoutPreferences';
+import { ChatPreviewSplitter, EditorLeftDockSplitter } from './editor/TimelineEditorLayoutControls';
+import { clampEditorLeftDockWidth, setEditorChatPreviewPercent, toggleEditorLeftDock } from './editor/editorLayoutPreferences';
 import { CompactInspectorHostProvider, isCompactInspectorLayout } from './editor/compactInspectorHost';
 import { useEditorLayoutPreference } from './editor/useEditorLayoutPreference';
 import type { EditorResourceTabId } from './editor/dockTabs';
@@ -76,6 +76,8 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
   const editorActive = activePage.id === 'edit' && !productionLayout;
   const guide = useEditorGuide();
   const naturalVisible = inlineAgentChat && isWorkspacePageId(activePage.id);
+  const chatPreviewVisible = naturalVisible && editorActive;
+  const chatPreviewPercent = chatPreviewVisible ? layoutPreference.chatPreviewPercent : undefined;
   const guideView: GuideView | null = !editorActive ? null : naturalVisible ? 'chat' : nodeEditor ? 'canvas' : 'timeline';
   const precisionEditorActive = editorActive && !naturalVisible && !nodeEditor && exportEditor !== undefined;
   const inspectorInRightSidebar = precisionEditorActive && compactWorkspace && layoutPreference.inspectorPlacement !== 'floating';
@@ -243,12 +245,16 @@ function AppShellContent({ activePage, children, sidebar, onPageChange, onOpenSe
         </div>}
         </div>
       </aside>
-      <div className={`desktop-shell__content${naturalVisible ? productionLayout ? ' desktop-shell__content--production' : ' desktop-shell__content--natural' : ''}`}>
+      <div className={`desktop-shell__content${naturalVisible ? productionLayout ? ' desktop-shell__content--production' : ' desktop-shell__content--natural' : ''}`}
+        data-preview-sized={chatPreviewPercent !== undefined}
+        style={chatPreviewPercent === undefined ? undefined : { '--chat-preview-share': chatPreviewPercent / 100 } as CSSProperties}>
         <div ref={workspaceRef} className="desktop-shell__workspace" aria-busy={isBusy} inert={isBusy}>
           <CompactInspectorHostProvider value={compactInspectorHost}>
             {children}
           </CompactInspectorHostProvider>
         </div>
+        {chatPreviewVisible && <ChatPreviewSplitter percent={chatPreviewPercent}
+          onPercentChange={percent => updateLayoutPreference(current => setEditorChatPreviewPercent(current, percent))} />}
         <div className="desktop-shell__chat" hidden={!naturalVisible}>
           <AgentChatPanel inline projectAssets={exportEditor?.project?.assets ?? []} onOpenSettings={() => onPageChange('settings')}
             onOpenShortsReview={onOpenShortsReview} {...(onOpenVideoResult ? { onOpenVideoResult } : {})} onDropAsset={insertAssetReference} />
