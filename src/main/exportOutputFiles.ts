@@ -69,13 +69,14 @@ export async function readCompletedExport(rootDirectory: string, jobId: string):
   } catch { return null; }
 }
 
-export async function prepareExportOutputPath(rootDirectory: string, jobId: string): Promise<string> {
+/** `shared` is for folders of the user: who may open those is not for the app to change. */
+export async function prepareExportOutputPath(rootDirectory: string, jobId: string, access: 'private' | 'shared' = 'private'): Promise<string> {
   if (!isAbsolute(rootDirectory) || !isOpaqueId(jobId)) {
     throw new ExportOutputError('Export output configuration was not safe.');
   }
-  await mkdir(rootDirectory, { recursive: true, mode: 0o700 });
+  await mkdir(rootDirectory, { recursive: true, ...(access === 'private' ? { mode: 0o700 } : {}) });
   const rootRealPath = await secureRootPath(rootDirectory);
-  await chmod(rootDirectory, 0o700);
+  if (access === 'private') await chmod(rootDirectory, 0o700);
   const outputPath = resolve(rootRealPath, `${jobId}.mp4`);
   if (!isInsideDirectory(rootRealPath, outputPath)) {
     throw new ExportOutputError('Export output path escaped its configured root.');

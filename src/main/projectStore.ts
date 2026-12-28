@@ -82,7 +82,8 @@ export class ProjectStore {
   private readonly rootDirectory: string;
   private readonly locations: ProjectLocationRegistry | null;
 
-  constructor(rootDirectory: string, locations: ProjectLocationRegistry | null = null) {
+  /** `beforeDelete` runs before a project folder is deleted from the app's storage. If it fails, the project stays. */
+  constructor(rootDirectory: string, locations: ProjectLocationRegistry | null = null, private readonly beforeDelete?: (directory: string) => Promise<void>) {
     this.rootDirectory = resolve(rootDirectory);
     this.locations = locations;
   }
@@ -600,8 +601,10 @@ export class ProjectStore {
       if (current === null) {
         return false;
       }
+      const directory = projectDirectory(this.rootDirectory, current.id);
+      await this.beforeDelete?.(directory);
       // Windows can hold a just-closed media file for a moment.
-      await rm(projectDirectory(this.rootDirectory, current.id), { recursive: true, maxRetries: 5, retryDelay: 100 });
+      await rm(directory, { recursive: true, maxRetries: 5, retryDelay: 100 });
       return true;
     });
   }

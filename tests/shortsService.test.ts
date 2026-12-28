@@ -179,7 +179,9 @@ describe('local multi-shorts service', () => {
       expect(await readFile(join(folder, 'short.mp4'))).toEqual(await readFile(s.sourcePath));
     }
     expect(await reopened.open(parent.id)).toEqual(before);
-    expect(s.exports.startExportJob).toHaveBeenNthCalledWith(1, expect.objectContaining({ projectId: parent.id }));
+    // The working copy stays in the app. The finished shorts go to the project they were made from.
+    expect(s.exports.startExportJob).toHaveBeenNthCalledWith(1, expect.objectContaining({ projectId: parent.id }), { temporary: true });
+    for (const call of [2, 3]) expect(s.exports.startExportJob).toHaveBeenNthCalledWith(call, expect.anything(), { ownerProjectId: parent.id });
     expect(s.exports.startExportJob).toHaveBeenCalledTimes(3);
     expect(s.transcription.start).toHaveBeenCalledWith(expect.objectContaining({ projectId: expect.not.stringMatching(parent.id), assetId: expect.not.stringMatching(video.id) }));
     expect(s.exports.discardTemporaryOutput).toHaveBeenCalledWith('export-1');

@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { chmod, mkdtemp, open, realpath, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
@@ -67,6 +67,7 @@ async function copyOpenedAsset(source: OpenedAssetPlaybackSource, destinationPat
 }
 
 export async function stageExportAssets(input: StageExportAssetsInput): Promise<StagedExportAssets> {
+  await mkdir(input.exportsRoot, { recursive: true, mode: 0o700 });
   const rootRealPath = await realpath(input.exportsRoot);
   const directory = await mkdtemp(join(rootRealPath, `.stage-${input.jobId}-`));
   await chmod(directory, 0o700);

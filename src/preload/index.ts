@@ -4,6 +4,7 @@ import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type Configu
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
+import { EXPORT_FOLDER_CHANNELS, type ExportFolderStatus } from '../shared/exportFolder';
 import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../shared/musicFolder';
 import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
@@ -108,6 +109,11 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   saveExportFile(input: { readonly jobId: string; readonly name: string }): Promise<ApiResponse<{ saved: boolean }>>;
   listInstagramSounds(input: ListInstagramSounds): Promise<ApiResponse<InstagramSoundListing>>;
   previewInstagramSound(input: PreviewInstagramSound): Promise<ApiResponse<InstagramSoundPreview>>;
+  getExportFolder(): Promise<ApiResponse<ExportFolderStatus>>;
+  /** Asks for a folder. Every project then saves its exported videos there. */
+  chooseExportFolder(): Promise<ApiResponse<ExportFolderStatus>>;
+  /** Back to each project's own folder. */
+  resetExportFolder(): Promise<ApiResponse<ExportFolderStatus>>;
   getMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
   chooseMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
   refreshMusicFolder(): Promise<ApiResponse<MusicFolderStatus>>;
@@ -306,6 +312,9 @@ const videoTool: VideoToolApi = {
   saveExportFile: input => ipcRenderer.invoke(PUBLISH_CHANNELS.saveFile, input),
   listInstagramSounds: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.list, input),
   previewInstagramSound: input => ipcRenderer.invoke(INSTAGRAM_SOUND_CHANNELS.preview, input),
+  getExportFolder: () => ipcRenderer.invoke(EXPORT_FOLDER_CHANNELS.get),
+  chooseExportFolder: () => ipcRenderer.invoke(EXPORT_FOLDER_CHANNELS.choose),
+  resetExportFolder: () => ipcRenderer.invoke(EXPORT_FOLDER_CHANNELS.reset),
   getMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.get),
   chooseMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.choose),
   refreshMusicFolder: () => ipcRenderer.invoke(MUSIC_FOLDER_CHANNELS.refresh),

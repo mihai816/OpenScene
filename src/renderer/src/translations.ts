@@ -1816,5 +1816,17 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "It works on one video at a time and waits while a game or another program keeps your computer busy.": { ko: "한 번에 영상 하나씩 처리하며, 게임이나 다른 프로그램으로 컴퓨터가 바쁠 때는 기다립니다.", en: "It works on one video at a time and waits while a game or another program keeps your computer busy." },
   "The model took too long to answer. Choose a faster one in Settings, or try again.": { ko: "모델의 응답이 너무 오래 걸렸습니다. 설정에서 더 빠른 모델을 고르거나 다시 시도하세요.", en: "The model took too long to answer. Choose a faster one in Settings, or try again." },
   "Ollama did not answer. Start it, then try again, or choose another model for clip notes in Settings.": { ko: "Ollama가 응답하지 않습니다. 실행한 뒤 다시 시도하거나 설정에서 클립 메모에 쓸 다른 모델을 고르세요.", en: "Ollama did not answer. Start it, then try again, or choose another model for clip notes in Settings." },
+  "Export folder": { ko: "내보내기 폴더", en: "Export folder" },
+  "Save to": { ko: "저장 위치", en: "Save to" },
+  "Save to: the project folder": { ko: "저장 위치: 프로젝트 폴더", en: "Save to: the project folder" },
+  "Save to: {name}, for all projects": { ko: "저장 위치: {name} (모든 프로젝트)", en: "Save to: {name}, for all projects" },
+  "Choose folder…": { ko: "폴더 선택…", en: "Choose folder…" },
+  "Choose one folder where the exported videos of all projects are saved.": { ko: "모든 프로젝트의 내보낸 영상을 저장할 폴더를 선택합니다.", en: "Choose one folder where the exported videos of all projects are saved." },
+  "Use project folder": { ko: "프로젝트 폴더 사용", en: "Use project folder" },
+  "Save each video in the \"exports\" folder inside its project again.": { ko: "다시 각 프로젝트 안의 \"exports\" 폴더에 영상을 저장합니다.", en: "Save each video in the \"exports\" folder inside its project again." },
+  "The export folder could not be changed. Try again.": { ko: "내보내기 폴더를 변경할 수 없습니다. 다시 시도하세요.", en: "The export folder could not be changed. Try again." },
+  "OpenScene cannot save files in this folder. Choose another one.": { ko: "이 폴더에 파일을 저장할 수 없습니다. 다른 폴더를 선택하세요.", en: "OpenScene cannot save files in this folder. Choose another one." },
+  "Exported videos are saved in the \"exports\" folder inside each project. You can choose one folder for all projects instead.": { ko: "내보낸 영상은 각 프로젝트 안의 \"exports\" 폴더에 저장됩니다. 대신 모든 프로젝트에 사용할 폴더를 선택할 수 있습니다.", en: "Exported videos are saved in the \"exports\" folder inside each project. You can choose one folder for all projects instead." },
+  "A change applies to the next export. Videos you already exported stay where they are.": { ko: "변경 사항은 다음 내보내기부터 적용됩니다. 이미 내보낸 영상은 그대로 유지됩니다.", en: "A change applies to the next export. Videos you already exported stay where they are." },
   ...editorGuideTranslations
 };

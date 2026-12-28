@@ -15,7 +15,7 @@ import { DEFAULT_CLIP_EFFECTS, type MediaAsset, type TimelineDocument } from '..
 import { isPlainRecord, hasAllowedKeys } from '../shared/timelineValidationPrimitives';
 import type { ProjectStore } from './projectStore';
 import type { AssetLibraryStore } from './assetLibraryStore';
-import type { ExportIpcService } from './exportIpcService';
+import type { ExportIpcService, StartExportOptions } from './exportIpcService';
 import type { TranscriptionService } from './transcriptionService';
 import { fail, ok } from './ipcResponses';
 import { hashExportOutput } from './exportOutputFiles';
@@ -160,7 +160,7 @@ export class ShortsService {
           try {
             const measured = await this.deps.measureSource(project.id, asset.id);
             const { width, height } = project.editVersion?.kind === 'shorts' ? { width: 1080, height: 1920 } : measured;
-            const rendered = await this.render(job.id, project.id, width, height, signal, false);
+            const rendered = await this.render(job.id, project.id, width, height, signal, { temporary: true }, false);
             temporaryExportId = rendered.jobId;
             const staging = await this.deps.projects.create({ name: 'AutoClip source' });
             temporaryProjectId = staging.id;
@@ -197,12 +197,12 @@ export class ShortsService {
     return ok(job);
   }
 
-  private async render(shortsJobId: string, projectId: string, width: number, height: number, signal: AbortSignal, burnAutomaticCaptions = true): Promise<{ jobId: string; path: string }> {
+  private async render(shortsJobId: string, projectId: string, width: number, height: number, signal: AbortSignal, options: StartExportOptions, burnAutomaticCaptions = true): Promise<{ jobId: string; path: string }> {
     signal.throwIfAborted();
     const even = (size: number): number => Math.max(2, Math.floor(size / 2) * 2);
     const scale = Math.min(1, 1920 / Math.max(width, height));
     const started = await this.deps.exports.startExportJob({ projectId, width: even(width * scale), height: even(height * scale), frameRate: 30,
-      subtitleDelivery: { burnAutomaticCaptions, sidecarFormat: 'none' } });
+      subtitleDelivery: { burnAutomaticCaptions, sidecarFormat: 'none' } }, options);
     if (!started.ok) throw new Error(started.error.message);
     const jobId = started.value.id;
     try {
@@ -424,7 +424,7 @@ export class ShortsService {
     for (const [index, candidateId] of candidateIds.entries()) {
       if (signal.aborted) break;
       const recipe = job.recipes!.find(item => item.candidate.id === candidateId)!;
-      let resultProjectId: string | undefined;
+      let resultProjectId: string | undefined, exportJobId: string | undefined;
       try {
         const projectId = timelineSource?.projectId ?? job.sourceProjectId;
         const assetId = timelineSource?.assetId ?? job.sourceAssetId;
@@ -459,10 +459,9 @@ export class ShortsService {
           if (!section && sourceAsset.leftOut) await this.deps.projects.saveLeftOut(project.id, new Map([[imported.id, sourceAsset.leftOut]]));
           const timeline = buildShortsTimeline(asset, placed, song && await this.copySong(job.sourceProjectId, song, project.id));
           signal.throwIfAborted();
-          let exportJobId: string | undefined;
           if (timelineSource) {
             await this.deps.projects.saveTimeline(project.id, timeline);
-            const rendered = await this.render(job.id, project.id, recipe.output.width, recipe.output.height, signal);
+            const rendered = await this.render(job.id, project.id, recipe.output.width, recipe.output.height, signal, { ownerProjectId: job.sourceProjectId });
             exportJobId = rendered.jobId;
             signal.throwIfAborted();
             await copyFile(rendered.path, join(await this.deps.projects.resolveDirectory(project.id), 'short.mp4'), constants.COPYFILE_EXCL);
@@ -474,6 +473,8 @@ export class ShortsService {
           this.deps.onChildSaved?.(project.id);
         } finally { await source.file.close(); }
       } catch (error) {
+        // The short was not kept, so its video must not stay in the user's folder.
+        if (resultProjectId && exportJobId) await this.deps.exports.discardTemporaryOutput(exportJobId).catch(() => undefined);
         if (resultProjectId) await this.deps.projects.delete(resultProjectId);
         await this.item(job.id, candidateId, { status: signal.aborted ? 'cancelled' : 'failed', error: signal.aborted ? 'Cancelled.' : error instanceof Error && !('code' in error) ? error.message : 'The shorts files could not be saved in the project folder.' });
       }

@@ -65,10 +65,12 @@ import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
 import { AudioDetachService } from './audioDetachService';
 import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
+import { ExportFolder, ExportFolderError } from './exportFolder';
 import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
 import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS } from '../shared/publishing';
+import { EXPORT_FOLDER_CHANNELS } from '../shared/exportFolder';
 import { MUSIC_FOLDER_CHANNELS } from '../shared/musicFolder';
 import { MusicFolder, useMusicFolderSong } from './musicFolder';
 import { instagramSongTempo } from './instagramSongTempo';
@@ -160,7 +162,9 @@ if (developmentUserData) app.setPath('userData', developmentUserData);
 const sourceCatalog = new SourceCatalog();
 const recordingStore = new RecordingFileStore(resolveRecordingsDirectory());
 const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'), 'project-locations.json'));
-const projectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations);
+const projectStore: ProjectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations, directory => exportFolder.keepExports(directory));
+const appExports = join(app.getPath('userData'), 'exports');
+const exportFolder = new ExportFolder({ directory: app.getPath('userData'), appExports, projects: projectStore });
 const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);
@@ -249,7 +253,8 @@ const exportIpcService = new ExportIpcService({
   projects: projectStore,
   assets: assetLibraryStore,
   jobs: exportJobStore,
-  exportsRoot: join(app.getPath('userData'), 'exports'),
+  exportsRoot: appExports,
+  folder: exportFolder,
   openPath: (path) => shell.openPath(path),
   revealPath: (path) => shell.showItemInFolder(path)
 });
@@ -653,6 +658,18 @@ async function installIpcHandlers(): Promise<void> {
       ? instagramSounds[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
   }
   instagramSounds.startDailyChecks();
+  for (const action of ['get', 'choose', 'reset'] as const) {
+    ipcMain.handle(EXPORT_FOLDER_CHANNELS[action], async event => {
+      if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted export folder request.');
+      try {
+        if (action === 'choose' && reaAnalysisWindow) {
+          const chosen = await dialog.showOpenDialog(reaAnalysisWindow, { title: 'Choose where to save exported videos', defaultPath: app.getPath('videos'), properties: ['openDirectory', 'createDirectory'] });
+          if (!chosen.canceled && chosen.filePaths[0]) await exportFolder.choose(chosen.filePaths[0]);
+        } else if (action === 'reset') await exportFolder.reset();
+        return ok(await exportFolder.status());
+      } catch (error) { return fail('UNKNOWN_ERROR', error instanceof ExportFolderError ? error.message : 'The export folder could not be changed. Try again.'); }
+    });
+  }
   for (const action of ['get', 'choose', 'refresh', 'forget'] as const) {
     ipcMain.handle(MUSIC_FOLDER_CHANNELS[action], async event => {
       if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
