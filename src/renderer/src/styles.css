@@ -6318,6 +6318,10 @@ button {
 .agent-chat-prompt-card__toolbar .agent-chat-permission-trigger:has(+ .agent-chat-focus-trigger) { margin-inline-end: 0; }
 .agent-chat-prompt-card__toolbar .agent-chat-focus-trigger[data-scoped] { color: var(--os-ui-fg); }
 
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="plan"] { color: var(--os-ui-fg); }
+.agent-chat-prompt-card__toolbar .agent-chat-permission-trigger[data-permission="full-access"] { color: var(--os-ui-warn); }
+.agent-chat-permission-note { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); }
+
 .agent-chat-permission-trigger > svg {
   inline-size: var(--os-ui-icon-size);
   block-size: var(--os-ui-icon-size);
