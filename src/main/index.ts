@@ -213,6 +213,7 @@ const llmPromptRouter = new LlmPromptRouter({
 });
 const timelineIpcService = new TimelineIpcService({
   projects: projectStore,
+  onProjectsDeleted: async ids => { for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
   assets: assetLibraryStore,
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
@@ -957,6 +958,7 @@ app.setAboutPanelOptions({
 app.whenReady().then(async () => {
   await jevConfigStore.load();
   await footageSharing.load();
+  void peopleRemoval.tidyOnce();
   await musicFolder.load();
   await subjectTracking.load();
   await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));

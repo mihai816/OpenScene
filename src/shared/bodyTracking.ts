@@ -69,6 +69,8 @@ const SURE_FACES = 0.8, AGREEING = 0.75;
 const KNOWN_CLOTHES = 0.3;
 /** Clothes are compared with what everybody in the clip looks like. The same clothes end up near 1, other ones near 0. */
 const DOUBT_CLOTHES = 0.5, CLOTHES_SAY = 1.5, CLEARLY_THEIRS = 0.7, AHEAD = 0.2;
+/** Clothes as they are, without that comparison. It says nothing about somebody who is alone in a clip, because they are what everybody looks like. */
+const STILL_THEM = 0.93, SAME_ALONE = 0.96;
 /** Without a face only somebody close to the camera is told by their clothes, and not from a glimpse. */
 const CLOSE = 0.4, GLIMPSE_LOOKS = 4;
 /** A face seen this shortly before or after shows that the head is in the picture. */
@@ -89,7 +91,8 @@ const against = (colours: Float64Array, usual: Float64Array): Float64Array => {
 
 /** Cut a track where the clothes change at once. */
 function sameWearer(track: BodyTrack, usual: Float64Array): readonly BodyTrack[] {
-  const { bodies } = track, change = bodies.map((_, at) => at < SIDE_LOOKS || at > bodies.length - SIDE_LOOKS ? 1 : alike(against(mean(bodies.slice(at - SIDE_LOOKS, at)), usual), against(mean(bodies.slice(at, at + SIDE_LOOKS)), usual))), parts: BodyTrack[] = [];
+  const turned = (before: Float64Array, after: Float64Array): number => alike(before, after) >= STILL_THEM ? 1 : alike(against(before, usual), against(after, usual));
+  const { bodies } = track, change = bodies.map((_, at) => at < SIDE_LOOKS || at > bodies.length - SIDE_LOOKS ? 1 : turned(mean(bodies.slice(at - SIDE_LOOKS, at)), mean(bodies.slice(at, at + SIDE_LOOKS)))), parts: BodyTrack[] = [];
   let from = 0;
   for (let at = 0; at < bodies.length; at += 1) {
     if (change[at]! >= TAKEN_OVER || at - from < SIDE_LOOKS || change.slice(at - SIDE_LOOKS, at + SIDE_LOOKS + 1).some(value => value < change[at]!)) continue;
@@ -123,14 +126,15 @@ export function staysOf(found: readonly BodyTrack[], faces: readonly NamedFace[]
     }
   }
 
-  type Wearer = { readonly track: BodyTrack; readonly clothes: Float64Array; readonly say: ReadonlyMap<number, number>; readonly total: number };
+  type Wearer = { readonly track: BodyTrack; readonly clothes: Float64Array; readonly plain: Float64Array; readonly say: ReadonlyMap<number, number>; readonly total: number };
   const wearers = tracks.map((track): Wearer => {
     const say = new Map<number, number>();
     for (const { named: { person }, weight } of votes.get(track) ?? []) if (person !== null) say.set(person, (say.get(person) ?? 0) + weight);
-    return { track, clothes: against(mean(track.bodies), usual), say, total: [...say.values()].reduce((sum, weight) => sum + weight, 0) };
-  }), owned = new Map<Wearer, number>(), worn = new Map<number, Float64Array[]>();
-  const own = (wearer: Wearer, person: number): void => { owned.set(wearer, person); if (wearer.track.bodies.length >= GLIMPSE_LOOKS && wearer.total >= KNOWN_CLOTHES) worn.set(person, [...worn.get(person) ?? [], wearer.clothes]); };
-  const wears = (wearer: Wearer, person: number): number | null => { const known = worn.get(person); return known ? Math.max(...known.map(clothes => alike(clothes, wearer.clothes))) : null; };
+    const plain = mean(track.bodies);
+    return { track, plain, clothes: against(plain, usual), say, total: [...say.values()].reduce((sum, weight) => sum + weight, 0) };
+  }), owned = new Map<Wearer, number>(), worn = new Map<number, Wearer[]>();
+  const own = (wearer: Wearer, person: number): void => { owned.set(wearer, person); if (wearer.track.bodies.length >= GLIMPSE_LOOKS && wearer.total >= KNOWN_CLOTHES) worn.set(person, [...worn.get(person) ?? [], wearer]); };
+  const wears = (wearer: Wearer, person: number): number | null => { const known = worn.get(person); return known ? Math.max(...known.map(other => worn.size === 1 && alike(other.plain, wearer.plain) >= SAME_ALONE ? 1 : alike(other.clothes, wearer.clothes))) : null; };
   const named = wearers.filter(wearer => wearer.total > 0).sort((left, right) => right.total - left.total), clear = named.filter(({ say, total }) => total >= SURE_FACES && Math.max(...say.values()) >= AGREEING * total);
   for (const wearer of clear) own(wearer, [...wearer.say].sort((left, right) => right[1] - left[1])[0]![0]);
   for (const wearer of named) if (!owned.has(wearer)) {

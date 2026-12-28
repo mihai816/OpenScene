@@ -55,7 +55,8 @@ export const FRESH_CHOICE: PeopleChoice = { mode: 'without', clips: [], people: 
 export type ClipRemoval = { readonly assetId: string; readonly cuts: readonly TimelineRange[]; readonly kept: readonly TimelineRange[] };
 
 export type PeopleProjectInput = { readonly projectId: string };
-export type PeopleApplyInput = { readonly projectId: string; readonly scanId: string; readonly choice: PeopleChoice };
+/** `unsearched` names the files the user was told about that came after the search, so nobody was looked for in them. */
+export type PeopleApplyInput = { readonly projectId: string; readonly scanId: string; readonly choice: PeopleChoice; readonly unsearched: readonly string[] };
 /** What was found before, and what was chosen then. */
 export type PeopleMemory = { readonly scan: PeopleScan; readonly choice: PeopleChoice };
 /** The files of the project with their new marks. */
@@ -84,9 +85,9 @@ export function parsePeopleChoice(choice: unknown): PeopleChoice | null {
 }
 export const choosesNobody = (choice: PeopleChoice): boolean => choice.mode === 'only' ? choice.people.length === 0 : choice.clips.every(clip => clip.people.length === 0);
 export function parsePeopleApplyInput(value: unknown): PeopleApplyInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'scanId', 'choice']) || !isId(value.projectId) || !isId(value.scanId)) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'scanId', 'choice', 'unsearched']) || !isId(value.projectId) || !isId(value.scanId) || !Array.isArray(value.unsearched) || !value.unsearched.every(isId)) return null;
   const choice = parsePeopleChoice(value.choice);
-  return choice && !choosesNobody(choice) ? { projectId: value.projectId, scanId: value.scanId, choice } : null;
+  return choice && !choosesNobody(choice) ? { projectId: value.projectId, scanId: value.scanId, choice, unsearched: value.unsearched } : null;
 }
 
 /** When somebody is seen in a clip, as far as the choice says it counts, with `room` around it. */
@@ -109,14 +110,14 @@ function without(ranges: readonly TimelineRange[], end: number): readonly Timeli
 export function planPeople(scan: Pick<PeopleScan, 'clips' | 'people'>, choice: PeopleChoice): readonly ClipRemoval[] {
   const chosen = new Map(choice.clips.map(clip => [clip.assetId, clip.people]));
   return scan.clips.map(({ assetId, durationMs }, index): ClipRemoval => {
-    const end = durationMs === null ? 1 : Math.floor(durationMs), seen = (people: readonly FoundPerson[], ...sizes: readonly number[]): readonly TimelineRange[] => people.flatMap(person => seenIn(person, index, choice, true, sizes[0], sizes[1]));
+    const end = durationMs === null ? 1 : Math.floor(durationMs), seen = (people: readonly FoundPerson[]): readonly TimelineRange[] => people.flatMap(person => seenIn(person, index, choice, true));
     let cuts: readonly TimelineRange[];
     if (choice.mode === 'without') {
       const gone = seen(scan.people.filter(person => chosen.get(assetId)?.includes(person.id)));
       cuts = durationMs === null ? gone.length ? [{ startMs: 0, endMs: end }] : [] : without(gone, end);
     } else {
       // They may be small in the picture or not quite certain. The settings are about the others.
-      const wanted = scan.people.filter(person => choice.people.includes(person.id)).flatMap(person => seenIn(person, index, { ...choice, background: true, doubtful: false }, false)), others = choice.withOthers ? [] : seen(scan.people.filter(person => !choice.people.includes(person.id)), OTHERS_FACE, OTHERS_BODY);
+      const wanted = scan.people.filter(person => choice.people.includes(person.id)).flatMap(person => seenIn(person, index, { ...choice, background: true, doubtful: false }, false)), others = choice.withOthers ? [] : scan.people.filter(person => !choice.people.includes(person.id)).flatMap(person => seenIn(person, index, { ...choice, background: false }, true, OTHERS_FACE, OTHERS_BODY));
       if (durationMs === null) cuts = wanted.length && !others.length ? [] : [{ startMs: 0, endMs: end }];
       else {
         const theirs = joinRanges(within(wanted, end), SHORTEST_BETWEEN_MS);

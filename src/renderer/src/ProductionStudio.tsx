@@ -232,7 +232,7 @@ export function ProductionStudio(props: StudioProps): ReactElement {
       <h1>{t(TITLES[props.mode])}</h1>
       {project && <span>{project.name}</span>}
     </header>
-    {props.mode === 'people' ? <PeopleStudio key={page.number} editor={props.editor} disabled={chatBusy || !!pendingApproval} onOpenResult={props.onOpenResult} onMakeReel={props.onMakeReel} /> : props.mode === 'reelTemplates' ? <ReelTemplateStudio key={page.number} editor={props.editor} onOpenResult={props.onOpenResult} /> : !project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
+    {props.mode === 'people' ? <PeopleStudio key={page.number} editor={props.editor} disabled={chatBusy || !!pendingApproval} onMakeReel={props.onMakeReel} /> : props.mode === 'reelTemplates' ? <ReelTemplateStudio key={page.number} editor={props.editor} onOpenResult={props.onOpenResult} /> : !project ? <p>{t('Open or create a project to start.')}</p> : props.mode === 'shortStudio'
       ? <><ManyVideosHint about="This page cuts one long video into several short ones." onOpenReels={props.onOpenReels} /><ShortsStudio key={project.id} {...props} /></>
       : <><ManyVideosHint about="This page creates new pictures and video with AI." onOpenReels={props.onOpenReels} /><ShotStudio key={project.id} editor={props.editor} onOpenResult={props.onOpenResult} onOpenGenerationSettings={props.onOpenGenerationSettings} /></>}
   </section>;

@@ -393,7 +393,9 @@ export class OpenVideoMcpServer {
             mimeType: asset.mimeType,
             durationMs: asset.metadata?.durationMs,
             width: asset.metadata?.width,
-            height: asset.metadata?.height
+            height: asset.metadata?.height,
+            // Parts of the file the user chose to leave out. The timeline still holds them, playing and exporting skip them.
+            ...(asset.leftOut ? { leftOut: asset.leftOut } : {})
           })),
           // The frame an export renders into, and whether output.set chose it.
           output: { ...frame, setBy: project.timeline.output === undefined ? 'leading-clip' : 'project' },
@@ -550,6 +552,7 @@ export class OpenVideoMcpServer {
           `${frames.map((frame) => formatFrameTimestamp(frame.timeMs)).join(', ')}. ` +
           'The frames are attached to the conversation as images in chronological order.' +
           (range === null ? '' : ` Inspected ${range.startMs}–${range.endMs} ms of ${durationMs} ms.`) +
+          (asset.leftOut ? ` The user left these parts out, so do not use them: ${asset.leftOut.slice(0, 60).map(part => `${part.startMs}–${part.endMs} ms`).join(', ')}.` : '') +
           (unseen.length === 0 ? '' : ` NOT inspected: ${unseen.map(([from, to]) => `${from}–${to} ms`).join(' and ')}. ` +
             'If these frames do not clearly show what the user asked about, watch the rest before editing. Do not guess.') +
           (spread ? ` That window is too long for one frame per second, so these are spread evenly over ${startMs}–${requestedEndMs} ms, about ${((requestedEndMs - startMs) / frames.length / 1000).toFixed(1)} seconds apart. ` +
@@ -1459,7 +1462,7 @@ export class OpenVideoMcpServer {
       };
       // Past a couple of hundred the strongest changes are the ones worth reading about.
       const strongest = [...cuts].sort((left, right) => right.score - left.score).slice(0, 200).sort((left, right) => left.atMs - right.atMs);
-      return { success: true, projectId: project.id, assetId: asset.id, durationMs: asset.metadata?.durationMs, cutCount: cuts.length,
+      return { success: true, projectId: project.id, assetId: asset.id, durationMs: asset.metadata?.durationMs, ...(asset.leftOut ? { leftOut: asset.leftOut } : {}), cutCount: cuts.length,
         cuts: strongest.map((cut) => ({ ...cut, ...placed(cut.atMs) })),
         sound: sound === null ? null : { ...sound, loudMoments: sound.loudMoments.map((moment) => ({ ...moment, ...placed(moment.atMs) })) } };
     } catch (error) {

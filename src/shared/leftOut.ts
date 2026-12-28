@@ -1,7 +1,7 @@
 import { retainTimelineRanges, type TimelineRange } from './retainTimelineRanges';
 import { clipTimelineEndMs, timelineTimeMsAt } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
-import type { MediaAsset, TimelineDocument } from './timelineTypes';
+import type { MediaAsset, TimelineClip, TimelineDocument } from './timelineTypes';
 
 /**
  * Parts of a video that nobody should see, kept as times beside the untouched file.
@@ -47,18 +47,20 @@ export const rangesLength = (ranges: readonly TimelineRange[]): number => ranges
 export const usableRanges = (asset: Pick<MediaAsset, 'leftOut' | 'metadata'>): readonly TimelineRange[] => outsideRanges(asset.leftOut ?? [], Math.floor(asset.metadata?.durationMs ?? 0));
 export const touchesLeftOut = (asset: Pick<MediaAsset, 'leftOut'> | undefined, startMs: number, endMs: number): boolean => asset?.leftOut?.some(range => range.startMs < endMs && range.endMs > startMs) ?? false;
 
-/** Where a timeline plays something that was left out, in the time of the timeline. */
+/** Where a clip plays something that was left out, in the time of the timeline. */
+export function leftOutInClip(clip: TimelineClip, asset: Pick<MediaAsset, 'kind' | 'leftOut'>): readonly TimelineRange[] {
+  const from = clip.timelineStartMs, to = clipTimelineEndMs(clip);
+  if (!asset.leftOut?.length || asset.kind === 'audio') return [];
+  if (asset.kind === 'image') return [{ startMs: Math.floor(from), endMs: Math.ceil(to) }];
+  // Whole milliseconds, outwards, so nothing of it shows.
+  return asset.leftOut.filter(range => range.startMs < clip.sourceEndMs && range.endMs > clip.sourceStartMs)
+    .map(range => ({ startMs: Math.floor(Math.max(from, timelineTimeMsAt(clip, Math.max(clip.sourceStartMs, range.startMs)))), endMs: Math.ceil(Math.min(to, timelineTimeMsAt(clip, Math.min(clip.sourceEndMs, range.endMs)))) }));
+}
+/** The same for all video tracks of a timeline together. */
 export function leftOutOnTimeline(timeline: TimelineDocument, assets: readonly MediaAsset[]): readonly TimelineRange[] {
-  const marked = new Map(assets.filter(asset => asset.leftOut?.length && asset.kind !== 'audio').map(asset => [asset.id, asset]));
+  const marked = new Map(assets.filter(asset => asset.leftOut?.length).map(asset => [asset.id, asset]));
   if (marked.size === 0) return [];
-  return joinRanges(timeline.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips.flatMap(clip => {
-    const asset = marked.get(clip.assetId), from = clip.timelineStartMs, to = clipTimelineEndMs(clip);
-    if (!asset) return [];
-    if (asset.kind === 'image') return [{ startMs: Math.floor(from), endMs: Math.ceil(to) }];
-    // Whole milliseconds, outwards, so nothing of it shows.
-    return asset.leftOut!.filter(range => range.startMs < clip.sourceEndMs && range.endMs > clip.sourceStartMs)
-      .map(range => ({ startMs: Math.floor(Math.max(from, timelineTimeMsAt(clip, Math.max(clip.sourceStartMs, range.startMs)))), endMs: Math.ceil(Math.min(to, timelineTimeMsAt(clip, Math.min(clip.sourceEndMs, range.endMs)))) }));
-  })), SHORTEST_MS);
+  return joinRanges(timeline.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips.flatMap(clip => { const asset = marked.get(clip.assetId); return asset ? leftOutInClip(clip, asset) : []; })), SHORTEST_MS);
 }
 
 /**

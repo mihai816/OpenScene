@@ -1,5 +1,7 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { ShortsCandidate, ShortsSelectionResult } from '../shared/shortsCandidateSelection';
+import { outsideRanges, rangesLength } from '../shared/leftOut';
+import type { TimelineRange } from '../shared/retainTimelineRanges';
 import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import { CUE_CLIP_LIMITS, cueClipRange, cueCropFocus, findCueRuns, planCueLooks, planEdgeLooks, rankCueRuns, type CueFrame, type CueRange, type CueRun, type SubjectPlace } from '../shared/visualCue';
 import type { FootageModel, measureActivity } from './footageIndex';
@@ -23,6 +25,8 @@ export type FindCueClipsInput = {
   readonly durationMs: number;
   readonly width: number;
   readonly height: number;
+  /** Parts nobody should see. They are not looked at, and no clip reaches into one. */
+  readonly leftOut?: readonly TimelineRange[] | undefined;
   readonly cue: string;
   /** Leaves out the subject's place, which only matters for filling the frame. */
   readonly wholePicture?: boolean | undefined;
@@ -89,6 +93,8 @@ export async function findCueClips(input: FindCueClipsInput, deps: FindCueClipsD
   const { filePath, durationMs } = input;
   const bounds = { minMs: input.minDurationMs ?? Math.min(CUE_CLIP_LIMITS.minDurationMs, input.maxDurationMs ?? Infinity), maxMs: input.maxDurationMs ?? Math.max(CUE_CLIP_LIMITS.maxDurationMs, input.minDurationMs ?? 0) };
   const count = Math.min(input.requestedCount ?? CUE_CLIP_LIMITS.maxCount, CUE_CLIP_LIMITS.maxCount);
+  const usable = outsideRanges(input.leftOut ?? [], durationMs).filter(part => part.endMs - part.startMs >= bounds.minMs || !input.leftOut?.length);
+  if (usable.length === 0) return { status: 'insufficient-evidence', candidates: [], warnings: ['Nothing long enough is left of this video after what was left out under Remove people.'] };
   const activity = await deps.measureActivity(deps.ffmpegPath, filePath, durationMs, signal);
   onProgress?.(0.1);
 
@@ -127,11 +133,20 @@ export async function findCueClips(input: FindCueClipsInput, deps: FindCueClipsD
     return looks;
   };
 
-  let frames = await look(planCueLooks(durationMs, activity), fraction => onProgress?.(0.1 + 0.65 * fraction));
+  // The usable parts are looked at as if they were one recording, but a stretch never goes on from one part into the next.
+  let before = 0;
+  const parts = usable.map(part => { const offset = part.startMs - before; before += part.endMs - part.startMs; return { ...part, offset }; });
+  const partAt = (timeMs: number) => parts.find(part => timeMs >= part.startMs && timeMs < part.endMs);
+  const runsIn = (seen: readonly CueFrame[]): readonly CueRun[] => parts.flatMap(part => findCueRuns(seen.filter(frame => frame.timeMs >= part.startMs && frame.timeMs < part.endMs), part.endMs).map(run => ({ ...run, before: Math.max(part.startMs, run.before) })));
+  const rangeOf = (run: CueRun, floorMs = 0): CueRange | null => { const part = partAt(run.startMs)!; return cueClipRange(run, part.endMs, bounds, activity.filter(sample => sample.timeMs >= part.startMs && sample.timeMs < part.endMs), Math.max(part.startMs, floorMs)); };
+  const moving = activity.flatMap(sample => { const part = partAt(sample.timeMs); return part ? [{ ...sample, timeMs: sample.timeMs - part.offset }] : []; });
+  const spread = planCueLooks(rangesLength(usable), moving).map(timeMs => timeMs + parts.find(part => timeMs + part.offset < part.endMs)!.offset);
+
+  let frames = await look(spread, fraction => onProgress?.(0.1 + 0.65 * fraction));
   if (asked === 0) throw new VisualCueError('No pictures could be read from this video. Check that it plays, or import it again.');
   if (answered * 2 < asked) throw new VisualCueError('The model could not describe most of this video. Check that it is running or signed in, or choose another one that can see images, such as the local qwen3.5.');
 
-  const found = rankCueRuns(findCueRuns(frames, durationMs), activity);
+  const found = rankCueRuns(runsIn(frames), activity);
   const clips: { readonly run: CueRun; readonly range: CueRange; readonly places: readonly SubjectPlace[] }[] = [];
   const left: CueRun[] = [], doubted: CueRun[] = [];
   for (const [position, first] of found.entries()) {
@@ -143,12 +158,12 @@ export async function findCueClips(input: FindCueClipsInput, deps: FindCueClipsD
       if (times.length === 0) break;
       const known = new Set(frames.map(frame => frame.timeMs));
       frames = [...frames, ...await look(times.filter(time => !known.has(time)))];
-      run = findCueRuns(frames, durationMs).find(item => item.startMs <= middle && item.endMs >= middle);
+      run = runsIn(frames).find(item => item.startMs <= middle && item.endMs >= middle);
     }
     onProgress?.(0.75 + 0.2 * (position + 1) / Math.max(1, Math.min(count, found.length)));
     // Closer looks can show that two stretches were one.
     if (!run || (run.frames.length === 1 && run.after - run.before < UNCONFIRMED_MS) || clips.some(clip => clip.run.startMs <= run.endMs && clip.run.endMs >= run.startMs)) continue;
-    const range = cueClipRange(run, durationMs, bounds, activity);
+    const range = rangeOf(run);
     if (!range) continue;
     const again = await lookAgain(run.frames.filter(frame => frame.timeMs >= range.startMs && frame.timeMs <= range.endMs));
     // A model can describe something that is not there. It rarely does so twice.
@@ -159,7 +174,7 @@ export async function findCueClips(input: FindCueClipsInput, deps: FindCueClipsD
 
   const candidates: ShortsCandidate[] = [];
   for (const { run, places } of clips) {
-    const range = cueClipRange(run, durationMs, bounds, activity, candidates.at(-1)?.endMs ?? 0);
+    const range = rangeOf(run, candidates.at(-1)?.endMs ?? 0);
     if (!range) continue;
     const { startMs, endMs } = range, kept = run.frames.filter(frame => frame.timeMs >= startMs && frame.timeMs <= endMs);
     const focus = input.wholePicture ? null : cueCropFocus(places, input, OUTPUT);

@@ -1,19 +1,18 @@
-import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import type { Face } from '../src/main/faceReader';
 import { PeopleRemovalService } from '../src/main/peopleRemovalService';
 import { ProjectStore } from '../src/main/projectStore';
-import type { PeopleScan } from '../src/shared/peopleRemoval';
+import { FRESH_CHOICE, type PeopleChoice, type PeopleScan } from '../src/shared/peopleRemoval';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
-let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, saved: string[];
+let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'openscene-people-'));
   projects = new ProjectStore(join(root, 'projects')); library = new AssetLibraryStore(join(root, 'projects'), projects);
-  project = await projects.create({ name: 'Gym' }); saved = [];
+  project = await projects.create({ name: 'Gym' });
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
@@ -31,91 +30,117 @@ async function importVideos(count: number, durationMs = 20_000): Promise<string[
   return ids;
 }
 
-type Seen = { readonly person: number; readonly from: number; readonly to: number };
-/** Clip by clip, who is seen when, in seconds. The first pixel tells the pool which clip and look it is given. */
+type Seen = { readonly person: number; readonly from: number; readonly to: number; /** The face turns away for the rest of the time. */ readonly faceTo?: number };
+/** Clip by clip, who is there when, in seconds. The first pixel tells the pool which clip and look it is given. */
 function service(seen: readonly (readonly Seen[])[], more: Partial<ConstructorParameters<typeof PeopleRemovalService>[0]> = {}) {
-  const pool = { size: 2, close: vi.fn(async () => {}), read: vi.fn(async (frame: { readonly pixels: Uint8Array }): Promise<readonly Face[]> => {
-    const [clip, look] = [frame.pixels[0]!, frame.pixels[1]!];
-    return (seen[clip] ?? []).filter(item => look / 4 >= item.from && look / 4 <= item.to).map(({ person }) => { const identity = new Float32Array(8); identity[person] = 1; return { x: person * 0.2, y: 0.1, width: 0.1, height: 0.2, clear: 1, identity }; });
+  const pool = { size: 2, close: vi.fn(async () => {}), read: vi.fn(async (frame: { readonly pixels: Uint8Array }, closely: boolean) => {
+    const [clip, look] = [frame.pixels[0]!, frame.pixels[1]!], there = (seen[clip] ?? []).filter(item => look / 4 >= item.from && look / 4 <= item.to), of = (person: number) => { const values = new Float32Array(8); values[person] = 1; return values; };
+    return { faces: there.filter(item => look / 4 <= (item.faceTo ?? item.to)).map(({ person }) => ({ x: person * 0.3 - 0.2, y: 0.15, width: 0.1, height: 0.2, clear: 1, identity: of(person) })),
+      bodies: closely ? there.map(({ person }) => ({ x: person * 0.3 - 0.28, y: 0.1, width: 0.25, height: 0.85, score: 0.9, colours: of(person) })) : null };
   }) };
-  const cutSection = vi.fn(async (_ffmpeg: string, _file: string, section: { readonly startMs: number; readonly endMs: number }) => {
-    const directory = await mkdtemp(join(root, 'section-')), path = join(directory, `${section.endMs - section.startMs}.mp4`);
-    await writeFile(path, Buffer.concat([HEADER, Buffer.from(String(section.startMs))]));
-    return { path, discard: () => rm(directory, { recursive: true, force: true }) };
-  });
   const people = new PeopleRemovalService({
-    projects, openAsset: (projectId, assetId) => library.openPlaybackSource(projectId, assetId), ffmpegPath: async () => 'ffmpeg', openPool: () => pool, cutSection, encoder: async () => null, onChildSaved: id => { saved.push(id); },
+    directory: join(root, 'people'), projects, openAsset: (projectId, assetId) => library.openPlaybackSource(projectId, assetId), ffmpegPath: async () => 'ffmpeg', openPool: () => pool,
     readFrames: async ({ filePath }, onFrame) => { const clip = (await readFile(filePath)).at(-1)!; for (let look = 0; look < 80; look += 1) await onFrame({ width: 2, height: 1, pixels: new Uint8Array([clip, look, 0, 0, 0, 0]) }, look); return 80; },
-    readPicture: async () => 'data:image/jpeg;base64,AA==', measure: async (_ffmpeg, path) => ({ durationMs: Number(/(\d+)\.mp4$/u.exec(path)![1]), width: 1920, height: 1080 }), ...more
+    readPicture: async () => 'data:image/jpeg;base64,AA==', ...more
   });
-  return { people, pool, cutSection };
+  return { people, pool };
 }
+const search = async (people: PeopleRemovalService) => people.settled(people.startScan({ projectId: project.id }).id);
 /** The same people out of every clip. */
-const choice = (scan: PeopleScan, ...people: string[]) => ({ clips: scan.clips.map(({ assetId }) => ({ assetId, people })), background: true, doubtful: true });
+const without = (scan: PeopleScan, ...people: string[]): PeopleChoice => ({ ...FRESH_CHOICE, clips: scan.clips.map(({ assetId }) => ({ assetId, people })) });
+const marks = async (projectId = project.id) => (await projects.open(projectId))!.assets.map(asset => asset.leftOut?.map(range => [range.startMs, range.endMs]) ?? null);
 
-it('finds everybody, cuts one of them out and keeps the original', async () => {
-  const [first, second, third] = await importVideos(3);
-  const { people, pool } = service([[{ person: 1, from: 0, to: 20 }, { person: 2, from: 8, to: 10 }], [{ person: 2, from: 0, to: 20 }], [{ person: 1, from: 0, to: 5 }]]);
-  const found = await people.settled(people.startScan({ projectId: project.id }).id);
-  expect(found).toMatchObject({ state: 'done', scan: { people: [{ id: 'person-1' }, { id: 'person-2', pictures: ['data:image/jpeg;base64,AA==', 'data:image/jpeg;base64,AA=='] }] } });
-  // What makes a face recognisable never leaves the search.
-  expect(JSON.stringify(found)).not.toMatch(/identity|clear/u);
-  expect(pool.close).toHaveBeenCalledOnce();
-  const removed = await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-2') })!.id);
-  expect(removed).toMatchObject({ state: 'done', result: { name: 'People removed', clips: 3, leftOut: ['set 1.mp4'], cutMs: 2_700 + 20_000 } });
-  const child = (await projects.open(removed.result!.projectId))!;
-  expect(child.assets.map(asset => asset.displayName)).toEqual(['set 0 part 1.mp4', 'set 0 part 2.mp4', 'set 2.mp4']);
-  expect(child.assets.map(asset => asset.metadata!.durationMs)).toEqual([7_700, 9_650, 20_000]);
-  expect(child.assets.at(-1)!.id).toBe(third);
-  for (const asset of child.assets) expect((await stat(join(await projects.resolveDirectory(child.id), asset.projectRelativePath))).size).toBe(asset.byteLength);
-  expect((await projects.open(project.id))!.assets.map(asset => asset.id)).toEqual([first, second, third]);
-  expect(saved).toEqual([child.id]);
-  // Another round gets a name of its own.
-  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-2') })!.id)).result!.name).toBe('People removed 2');
-});
-
-it('takes somebody out of one clip and somebody else out of another', async () => {
-  const [first, second, third] = await importVideos(3);
-  const { people } = service([[{ person: 1, from: 0, to: 4 }, { person: 2, from: 10, to: 12 }], [{ person: 1, from: 0, to: 4 }, { person: 2, from: 10, to: 12 }], [{ person: 1, from: 0, to: 4 }]]);
-  const found = await people.settled(people.startScan({ projectId: project.id }).id);
-  // Everybody has a picture from each clip they are in.
-  expect(found.scan!.people.map(person => person.looks.map(look => look.clip))).toEqual([[0, 1, 2], [0, 1]]);
-  const removed = await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: { clips: [{ assetId: first!, people: ['person-1'] }, { assetId: second!, people: ['person-2'] }], background: true, doubtful: true } })!.id);
-  const child = (await projects.open(removed.result!.projectId))!;
-  expect(child.assets.map(asset => [asset.displayName, asset.metadata!.durationMs])).toEqual([['set 0.mp4', 15_650], ['set 1 part 1.mp4', 9_700], ['set 1 part 2.mp4', 7_650], ['set 2.mp4', 20_000]]);
-  expect(child.assets.at(-1)!.id).toBe(third);
-});
-
-it('says why when nothing can be done, and saves nothing', async () => {
-  const { people } = service([[{ person: 1, from: 0, to: 20 }]]);
-  const scan = () => people.settled(people.startScan({ projectId: project.id }).id);
-  expect(await scan()).toMatchObject({ state: 'failed', error: 'Import at least one video first.' });
-  await importVideos(1);
-  const found = await scan(), remove = async (...ids: string[]) => (await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, ...ids) })!.id)).error;
-  expect(await remove('person-1')).toContain('so nothing would be left');
-  expect(await remove('nobody')).toBe('With these settings there is nothing to cut.');
-  await importVideos(1);
-  expect(await remove('person-1')).toContain('Find the people again first');
-  expect(people.startRemoval({ scanId: 'gone', choice: choice(found.scan!, 'person-1') })).toBeNull();
-  expect((await projects.list()).filter(item => item.editVersion)).toEqual([]);
-});
-
-it('never leaves out a file it could not look at without saying so', async () => {
+it('marks the whole stay of somebody and leaves every file as it is', async () => {
   await importVideos(2);
-  const { people, pool } = service([[], []], { readFrames: async () => { throw new Error('broken'); } });
-  expect(await people.settled(people.startScan({ projectId: project.id }).id)).toMatchObject({ state: 'failed', error: expect.stringMatching(/^set \d\.mp4 could not be read/u) });
+  const { people, pool } = service([[{ person: 1, from: 0, to: 20 }, { person: 2, from: 8, to: 13, faceTo: 9 }], [{ person: 1, from: 0, to: 5 }]]);
+  const found = await search(people), { scan } = found.memory!;
+  expect(scan.people.map(person => [person.id, person.pictures.length > 0, person.looks.map(look => look.clip)])).toEqual([['person-1', true, [0, 1]], ['person-2', true, [0]]]);
   expect(pool.close).toHaveBeenCalledOnce();
+  const before = (await projects.open(project.id))!;
+  const applied = await people.apply({ projectId: project.id, scanId: scan.id, choice: without(scan, 'person-2'), unsearched: [] });
+  // Their face shows for a second, they stay for five.
+  expect(await marks()).toEqual([[[7_000, 14_000]], null]);
+  expect(applied).toMatchObject({ projectId: project.id, cutMs: 7_000, keptMs: 33_000 });
+  const after = (await projects.open(project.id))!;
+  expect(after.assets.map(({ leftOut: _leftOut, ...asset }) => asset)).toEqual(before.assets);
+  expect(after.timeline).toEqual(before.timeline);
+  expect(await projects.list()).toHaveLength(1);
 });
 
-it('uses the usual encoder when the graphics card refuses, and removes its temporary files', async () => {
+it('remembers people and choice for later, without what makes a face recognisable', async () => {
   await importVideos(1);
-  const { people, cutSection } = service([[{ person: 1, from: 0, to: 4 }]], { encoder: async () => ['-c:v', 'h264_nvenc'] }), usual = cutSection.getMockImplementation()!;
-  cutSection.mockImplementation(async (...args) => { if ((args as unknown[]).length > 4) throw new Error('no session'); return usual(...args); });
-  const found = await people.settled(people.startScan({ projectId: project.id }).id);
-  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-1') })!.id)).state).toBe('done');
-  expect(cutSection).toHaveBeenCalledTimes(2);
-  const made = await (cutSection.mock.results[1]!.value as ReturnType<typeof usual>);
-  await expect(stat(made.path)).rejects.toThrow();
+  const { people } = service([[{ person: 1, from: 0, to: 6 }, { person: 2, from: 12, to: 18 }]]), { scan } = (await search(people)).memory!;
+  await people.apply({ projectId: project.id, scanId: scan.id, choice: without(scan, 'person-1'), unsearched: [] });
+  const [file] = await readdir(join(root, 'people'));
+  expect(await readFile(join(root, 'people', file!), 'utf8')).not.toMatch(/identity|clear|colours/u);
+  // The app was closed in between. No new search is needed for another choice.
+  const later = service([]).people, memory = (await later.memory({ projectId: project.id }))!;
+  expect(memory).toEqual({ scan, choice: without(scan, 'person-1') });
+  await later.apply({ projectId: project.id, scanId: scan.id, choice: { ...FRESH_CHOICE, mode: 'only', people: ['person-1'] }, unsearched: [] });
+  expect(await marks()).toEqual([[[6_400, 20_000]]]);
+  expect((await later.clear({ projectId: project.id })).cutMs).toBe(0);
+  expect(await marks()).toEqual([null]);
+  expect(await later.memory({ projectId: project.id })).not.toBeNull();
+});
+
+it('gives an edit the marks and the people of the project it was made from', async () => {
+  await importVideos(1);
+  const { people } = service([[{ person: 1, from: 0, to: 6 }, { person: 2, from: 12, to: 18 }]]), { scan } = (await search(people)).memory!;
+  await people.apply({ projectId: project.id, scanId: scan.id, choice: without(scan, 'person-1'), unsearched: [] });
+  const child = await projects.createEditVersion(project.id, async (projectId, assetId) => (await library.openPlaybackSource(projectId, assetId))?.file ?? null);
+  expect(await marks(child.id)).toEqual([[[0, 7_000]]]);
+  expect((await people.memory({ projectId: child.id }))!.scan.id).toBe(scan.id);
+  await people.apply({ projectId: child.id, scanId: scan.id, choice: without(scan, 'person-2'), unsearched: [] });
+  expect(await marks(child.id)).toEqual([[[11_000, 20_000]]]);
+  expect(await marks()).toEqual([[[0, 7_000]]]);
+});
+
+it('says why when nothing can be done, and marks nothing', async () => {
+  const { people } = service([[{ person: 1, from: 0, to: 20 }]]);
+  expect(await search(people)).toMatchObject({ state: 'failed', error: 'Import at least one video first.' });
+  await importVideos(1);
+  const { scan } = (await search(people)).memory!, apply = (more: object = {}) => people.apply({ projectId: project.id, scanId: scan.id, choice: without(scan, 'person-1'), unsearched: [], ...more });
+  await expect(apply()).rejects.toThrow('Nothing of your footage would be left');
+  await expect(apply({ scanId: 'gone' })).rejects.toThrow('Find the people again first');
+  expect(await marks()).toEqual([null]);
+});
+
+it('never leaves the user believing that a file was searched when it was not', async () => {
+  await importVideos(1);
+  const { people } = service([[{ person: 1, from: 0, to: 6 }]]), { scan } = (await search(people)).memory!;
+  const [late] = await importVideos(1), apply = (unsearched: readonly string[]) => people.apply({ projectId: project.id, scanId: scan.id, choice: without(scan, 'person-1'), unsearched });
+  await expect(apply([])).rejects.toThrow('came after the search');
+  expect(await marks()).toEqual([null, null]);
+  await apply([late!]);
+  expect(await marks()).toEqual([[[0, 7_000]], null]);
+
+  const broken = service([[], []], { readFrames: async () => { throw new Error('broken'); } });
+  expect(await search(broken.people)).toMatchObject({ state: 'failed', error: expect.stringMatching(/^set \d\.mp4 could not be read/u) });
+  expect(broken.pool.close).toHaveBeenCalledOnce();
+});
+
+it('deletes the pictures of people with their project, also in the middle of a search', async () => {
+  await importVideos(1);
+  const { people } = service([[{ person: 1, from: 0, to: 6 }]]), files = () => readdir(join(root, 'people')).catch(() => []);
+  await search(people);
+  expect(await files()).toHaveLength(1);
+  const running = people.startScan({ projectId: project.id });
+  await projects.delete(project.id);
+  await people.forget(project.id);
+  expect(people.get(running.id)).toBeNull();
+  expect(await files()).toEqual([]);
+  // What an earlier start of the app left behind goes too.
+  await mkdir(join(root, 'people'), { recursive: true });
+  await writeFile(join(root, 'people', `${project.id}.json`), '{}');
+  await service([]).people.tidyOnce();
+  expect(await files()).toEqual([]);
+});
+
+it('keeps what it knows about a project on a drive that is not connected', async () => {
+  await mkdir(join(root, 'people'), { recursive: true });
+  await writeFile(join(root, 'people', 'far-away.json'), '{}');
+  await service([], { projects: { open: async () => null, resolveDirectory: async () => join(root, 'unplugged', 'project'), saveLeftOut: projects.saveLeftOut.bind(projects) } }).people.tidyOnce();
+  expect((await stat(join(root, 'people', 'far-away.json'))).size).toBe(2);
 });
 
 it('stops when asked, one search for each project at a time', async () => {

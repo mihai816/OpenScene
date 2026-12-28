@@ -68,6 +68,25 @@ describe('a reel from a template', () => {
     expect(['Why Did I Come', 'Who Added Weight', 'Are We Done', 'Did You See That', 'Is It Over?'].map(thought)).toEqual(['Why Did I Come?', 'Who Added Weight?', 'Are We Done?', 'Did You See That?', 'Is It Over?']);
     expect(['What A Set', 'Did It', 'Send Help', ''].map(thought)).toEqual(['What A Set', 'Did It', 'Send Help', '']);
   });
+  it('works on the stretches that stay, reads only those, and puts the shots back at their place in the file', async () => {
+    const ids = await importVideos(3, 40_000), leftOut = [{ startMs: 0, endMs: 10_000 }, { startMs: 22_000, endMs: 23_000 }, { startMs: 35_000, endMs: 40_000 }], stays = (from: number, to: number) => (from >= 10_000 && to <= 22_000) || (from >= 23_000 && to <= 35_000);
+    await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, leftOut])));
+    const pictures: number[] = [], parts: unknown[] = [];
+    const reels = service({ readFrames: async (_ffmpeg, _file, _signal, part) => { parts.push(part); return lifting(); }, extractFrames: async input => { pictures.push(...input.timestampsMs); return input.timestampsMs.map(timeMs => ({ timeMs, jpegBase64: 'AA==' })); },
+      extractSheet: async input => { pictures.push(...input.timestampsMs); return { jpegBase64: 'AA==', timesMs: input.timestampsMs }; }, readSharpness: async (_ffmpeg, _file, timeMs) => { pictures.push(timeMs); return { fromMs: Math.max(0, timeMs - 500), values: [1, 1] }; } });
+    for (const [templateId, model] of [['who-did-it-best', null], ['day-in-seconds', seeing(6)]] as const) {
+      const plan = ok(await reels.plan({ projectId: project.id, templateId, assetIds: ids }, model, live())), { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
+      expect(story.shots.length).toBeGreaterThan(2);
+      expect(story.shots.filter(shot => !ids.includes(shot.assetId) || !stays(shot.sourceStartMs, shot.sourceEndMs))).toEqual([]);
+      const made = ok(await reels.create({ projectId: project.id, planId: plan.planId }, live()));
+      const child = (await projects.open(made.projectId))!;
+      expect(child.timeline.tracks.filter(track => track.kind === 'video').flatMap(track => track.clips).filter(clip => ids.includes(clip.assetId) && !stays(clip.sourceStartMs, clip.sourceEndMs))).toEqual([]);
+    }
+    expect(pictures.filter(timeMs => !stays(timeMs, timeMs))).toEqual([]);
+    expect(parts).toContainEqual({ fromMs: 23_000, durationMs: 12_000 });
+    await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, [{ startMs: 1_000, endMs: 40_000 }]])));
+    expect(await reels.plan({ projectId: project.id, templateId: 'who-did-it-best' }, null, live())).toMatchObject({ success: false, error: expect.stringContaining('Remove people') });
+  });
   it('asks only about the clip whose set is counted, so no words name someone else\'s weight', async () => {
     await importVideos(3);
     let asked = 0;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { placePeople, type BodyLook } from '../shared/bodyTracking';
 import { groupPeople, trackFaces, type FaceLook, type FaceTrack } from '../shared/peopleGrouping';
 import { carryChoice, FRESH_CHOICE, LOOKS_PER_SECOND, parsePeopleChoice, PEOPLE_SCAN_CLIPS, PEOPLE_SHOWN, planLengths, planPeople, scanOfFiles, type FaceStretch, type FoundPerson, type PeopleApplied, type PeopleApplyInput, type PeopleJob, type PeopleMemory, type PeopleProjectInput, type PeopleScan } from '../shared/peopleRemoval';
@@ -17,7 +17,7 @@ type OpenedSource = { readonly filePath: string; readonly file: FileHandle };
 type Dependencies = {
   /** What was found in each project, so the choice can be changed later without another search. */
   readonly directory: string;
-  readonly projects: Pick<ProjectStore, 'open' | 'saveLeftOut'>;
+  readonly projects: Pick<ProjectStore, 'open' | 'resolveDirectory' | 'saveLeftOut'>;
   readonly openAsset: (projectId: string, assetId: string) => Promise<OpenedSource | null>;
   readonly ffmpegPath: () => Promise<string>;
   readonly openPool: () => FacePool;
@@ -86,7 +86,7 @@ export class PeopleRemovalService {
 
   /** What was found and chosen before in this project, or in the one it was made from. */
   async memory({ projectId }: PeopleProjectInput): Promise<PeopleMemory | null> {
-    await (this.tidied ??= this.tidy().catch(() => undefined));
+    await this.tidyOnce();
     const project = await this.deps.projects.open(projectId);
     if (!project) return null;
     for (const id of new Set([projectId, project.editVersion?.parentProjectId, project.editVersion?.rootProjectId])) {
@@ -99,12 +99,16 @@ export class PeopleRemovalService {
   }
 
   /** Notes with each video which parts to leave out. The same rules drew them on the page. */
-  async apply({ projectId, scanId, choice }: PeopleApplyInput): Promise<PeopleApplied> {
+  async apply({ projectId, scanId, choice, unsearched }: PeopleApplyInput): Promise<PeopleApplied> {
     const known = await this.memory({ projectId });
     if (known?.scan.id !== scanId) throw new PeopleRemovalError('Find the people again first.');
     const { scan } = known, plan = planPeople(scan, choice);
     if (plan.every(clip => clip.kept.length === 0)) throw new PeopleRemovalError('Nothing of your footage would be left. Choose other people, or change the settings.');
-    const project = await this.deps.projects.saveLeftOut(projectId, new Map(plan.map(clip => [clip.assetId, clip.cuts])));
+    const project = await this.deps.projects.saveLeftOut(projectId, new Map(plan.map(clip => [clip.assetId, clip.cuts])), assets => {
+      // Somebody could be in a file nobody was looked for in. The user has to know about each of those.
+      const searched = new Set([...scan.clips.map(clip => clip.assetId), ...unsearched]), unknown = assets.filter(asset => asset.kind !== 'audio' && !searched.has(asset.id));
+      if (unknown.length > 0) throw new PeopleRemovalError(`${unknown.map(asset => asset.displayName).slice(0, 3).join(', ')} came after the search, so nobody was looked for in it. Search again first.`);
+    });
     await this.save(projectId, { scan, choice });
     return { projectId, assets: project.assets, ...planLengths(scan, plan) };
   }
@@ -115,6 +119,15 @@ export class PeopleRemovalService {
     if (!before) throw new PeopleRemovalError('Open the project first.');
     const { assets } = await this.deps.projects.saveLeftOut(projectId, new Map(before.assets.map(asset => [asset.id, null])));
     return { projectId, assets, cutMs: 0, keptMs: assets.reduce((sum, asset) => sum + (asset.kind === 'video' ? asset.metadata?.durationMs ?? 0 : 0), 0) };
+  }
+
+  /** The project was deleted, so nothing about the people in it stays. */
+  async forget(projectId: string): Promise<void> {
+    const running = [...this.jobs.values()].filter(entry => entry.job.projectId === projectId);
+    for (const { abort } of running) abort.abort(new Error('Cancelled.'));
+    await Promise.allSettled(running.map(entry => entry.done));
+    for (const [id, entry] of this.jobs) if (entry.job.projectId === projectId) this.jobs.delete(id);
+    if (PROJECT_ID.test(projectId)) await rm(this.file(projectId), { force: true });
   }
 
   private file(projectId: string): string { return join(this.deps.directory, `${projectId}.json`); }
@@ -131,11 +144,17 @@ export class PeopleRemovalService {
     const file = this.file(projectId), temporary = `${file}.${randomUUID()}.tmp`;
     try { await writeFile(temporary, JSON.stringify({ version: MEMORY_VERSION, ...memory }), { mode: 0o600 }); await replaceFile(temporary, file); } finally { await rm(temporary, { force: true }); }
   }
-  /** Pictures of people from a project that was deleted have no use. Once for each start of the app. */
+  /** Pictures of people from a project that is gone have no use. Runs once, when the app starts. */
+  tidyOnce(): Promise<void> { return this.tidied ??= this.tidy().catch(() => undefined); }
   private async tidy(): Promise<void> {
     for (const name of await readdir(this.deps.directory).catch(() => [])) {
-      if (name.endsWith('.tmp') || (name.endsWith('.json') && await this.deps.projects.open(name.slice(0, -5)).catch(() => undefined) === null)) await rm(join(this.deps.directory, name), { force: true });
+      if (name.endsWith('.tmp') || (name.endsWith('.json') && await this.isGone(name.slice(0, -5)).catch(() => false))) await rm(join(this.deps.directory, name), { force: true });
     }
+  }
+
+  /** A project on a drive that is not connected is not gone. */
+  private async isGone(projectId: string): Promise<boolean> {
+    return await this.deps.projects.open(projectId) === null && await stat(dirname(await this.deps.projects.resolveDirectory(projectId))).then(() => true, () => false);
   }
 
   private async withFile<T>(projectId: string, assetId: string, use: (filePath: string) => Promise<T>): Promise<T> {
@@ -219,6 +238,8 @@ export class PeopleRemovalService {
     const scan: PeopleScan = { id: randomUUID(), people: found, clips: all.map(asset => ({ assetId: asset.id, name: asset.displayName, durationMs: asset.kind === 'video' ? asset.metadata!.durationMs : null })),
       notes: [...(people.length > PEOPLE_SHOWN ? [`Only the ${PEOPLE_SHOWN} people seen the longest are shown.`] : []), ...(strangers > 0 ? ['Some faces are too small, blurred or turned away to compare with anybody. They are not shown here and stay in the video.'] : [])] };
     const before = await this.memory({ projectId }), memory: PeopleMemory = { scan, choice: before ? carryChoice(before, scan) : FRESH_CHOICE };
+    signal.throwIfAborted();
+    if (!await this.deps.projects.open(projectId)) throw new PeopleRemovalError('This project was deleted.');
     await this.save(projectId, memory);
     return memory;
   }

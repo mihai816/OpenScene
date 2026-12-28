@@ -554,9 +554,10 @@ export class ProjectStore {
   }
 
   /** Notes which parts of these files nobody should see. None means that all of a file may be used again. The files are not touched. */
-  async saveLeftOut(projectId: string, leftOut: ReadonlyMap<string, MediaAsset['leftOut'] | null>, now = new Date()): Promise<LocalProjectSnapshot> {
+  async saveLeftOut(projectId: string, leftOut: ReadonlyMap<string, MediaAsset['leftOut'] | null>, check?: (assets: readonly MediaAsset[]) => void, now = new Date()): Promise<LocalProjectSnapshot> {
     return this.mutateProject(projectId, async () => {
       const current = await this.requireProject(projectId);
+      check?.(current.assets);
       return this.persist({ ...current, updatedAt: now.toISOString(), assets: current.assets.map(asset => {
         if (!leftOut.has(asset.id)) return asset;
         const { leftOut: _before, ...plain } = asset, ranges = leftOut.get(asset.id);
