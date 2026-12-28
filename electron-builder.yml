@@ -28,6 +28,10 @@ files:
   - node_modules/onnxruntime-web/dist/ort.node.min.js
   - node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs
   - node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm
+  # And of the fast one, only the files for the system being built. Keep this here: a list of exclusions under
+  # mac, win or linux makes electron-builder pack the whole checkout.
+  - '!node_modules/onnxruntime-node/bin/**'
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/**
 extraResources:
   # Finds and compares faces for Remove people, with the licences of both networks.
   - from: resources/face-models
@@ -51,8 +55,6 @@ extraResources:
   - from: external/autoclip/LICENSE
     to: licenses/AutoClip-LICENSE.txt
 mac:
-  files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{win32,linux}/**'
   category: public.app-category.video
   icon: build/icon.png
   target:
@@ -69,9 +71,6 @@ mac:
   # Gatekeeper may block opening; release notes disclose the per-app decision.
   notarize: false
 win:
-  files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**'
-    - '!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**'
   extraResources:
     - from: .native/windows-supervisor
       to: native
@@ -116,8 +115,6 @@ nsis:
   # the disagreement rather than papering over either side of it.
   artifactName: OpenScene-Setup-${version}.${ext}
 linux:
-  files:
-    - '!node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**'
   icon: build/icon.png
   # The deb package name, the binary, and the artifact filename all default to
   # package.json's `name`, so an install reads video-window-recorder while
