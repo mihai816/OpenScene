@@ -51,14 +51,30 @@ export async function readColourFrames(input: ColourFramesInput, onFrame: (frame
       return { frames, ok: await ended };
     } finally { clearTimeout(silence); signal.removeEventListener('abort', stop); stop(); }
   };
-  // Throwing away and shrinking frames on an NVIDIA card is more than twice as fast. A computer without one, or a video turned
-  // on its side, fails before the first frame, and then the next way is tried.
-  for (const decoder of perSecond === undefined ? ['processor'] as const : ['nvidia', 'auto', 'processor'] as const) {
+  // Throwing away and shrinking frames on an NVIDIA card is more than twice as fast. Without one it fails before the first frame,
+  // and then the next way is tried. A video that a phone stored on its side would stay on its side there, without any error.
+  const decoders = perSecond === undefined ? ['processor'] as const : await isStoredTurned(ffmpegPath, filePath, signal) ? ['auto', 'processor'] as const : ['nvidia', 'auto', 'processor'] as const;
+  for (const decoder of decoders) {
     const { frames, ok } = await read(decoder);
     signal.throwIfAborted();
     if (frames > 0) { if (!ok) throw new Error('FFmpeg stopped in the middle of this file.'); return frames; }
   }
   throw new Error('FFmpeg could not read this file.');
+}
+
+/** Whether the picture has to be turned or mirrored for watching. FFmpeg names that among the properties of the file. Unknown counts as turned. */
+export async function isStoredTurned(ffmpegPath: string, filePath: string, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  return await new Promise(resolve => {
+    const child = localProcesses.launch(() => spawn(ffmpegPath, ['-nostdin', '-hide_banner', '-protocol_whitelist', 'file', '-i', filePath], { shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }));
+    let said = '';
+    const stop = (): void => { child.kill('SIGKILL'); }, timer = setTimeout(stop, 15_000);
+    const answer = (turned: boolean): void => { clearTimeout(timer); signal.removeEventListener('abort', stop); resolve(turned); };
+    signal.addEventListener('abort', stop, { once: true });
+    child.stderr.on('data', (chunk: Buffer) => { if (said.length < 200_000) said += chunk.toString('utf8'); });
+    child.once('error', () => answer(true));
+    child.once('close', () => answer(!/Video:/u.test(said) || /display ?matrix/iu.test(said)));
+  });
 }
 
 /** A square around a face, as a small JPEG. */
