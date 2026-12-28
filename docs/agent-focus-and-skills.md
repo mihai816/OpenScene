@@ -13,7 +13,7 @@ One menu under the message box sets how much the agent does on its own. It is sh
 | Auto-approve edits | Edits to the open project run without asking. Other work still asks | This chat |
 | Full access | Edits, transcription and exports run without asking. Paid and external tools still ask | Every chat, until another permission is chosen |
 
-Choosing Plan only also ends full access. A change made while the agent is working applies from the next message.
+Choosing Plan only also ends full access. A change made while the agent is working applies from the next message you write. Queued messages and running steps never gain access from it, but a stricter choice holds for them too: under Plan only, the step in progress ends and no other starts.
 
 ## Focus
 

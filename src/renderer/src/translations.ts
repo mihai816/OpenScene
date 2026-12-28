@@ -451,6 +451,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Each step saves a new version without asking again. Your current version is kept. Paid and external tools still ask.": { ko: "각 단계는 다시 묻지 않고 새 버전을 저장합니다. 현재 버전은 유지됩니다. 유료 및 외부 도구는 계속 승인을 요청합니다.", en: "Each step saves a new version without asking again. Your current version is kept. Paid and external tools still ask." },
   "Add step": { ko: "단계 추가", en: "Add step" },
   "Run the remaining steps": { ko: "남은 단계 실행", en: "Run the remaining steps" },
+  "Plan only is on, so the steps cannot run. Choose another permission below to run them.": { ko: "계획만이 켜져 있어 단계를 실행할 수 없습니다. 실행하려면 아래에서 다른 권한을 선택하세요.", en: "Plan only is on, so the steps cannot run. Choose another permission below to run them." },
   "Run steps": { ko: "단계 실행", en: "Run steps" },
   "Stopped.": { ko: "중지했습니다.", en: "Stopped." },
   "No editing steps were found in that request. Describe the changes you want, or set Focus to Everything.": { ko: "요청에서 편집 단계를 찾지 못했습니다. 원하는 변경을 설명하거나 작업 범위를 전체로 설정하세요.", en: "No editing steps were found in that request. Describe the changes you want, or set Focus to Everything." },

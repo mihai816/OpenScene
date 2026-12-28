@@ -321,7 +321,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
 
             {isBusy && !activity && !isPlanning && !isCancelling && messages.at(-1)?.role !== 'assistant' && <AgentWaiting key={messages.at(-1)?.id} model={localChatRuntime ? localChatModel?.label ?? '' : selectedModel?.id ? selectedModel.label : ''} local={!localChatRuntime && selectedModel?.providerId === 'local_ollama'} />}
             {isPlanning && <p className="agent-plan__planning" role="status">{t('Planning the steps…')}</p>}
-            {plan && <AgentTaskPlanCard plan={plan} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
+            {plan && <AgentTaskPlanCard plan={plan} planOnly={permission === 'plan'} disabled={isBusy || isCancelling || pendingApproval !== null || !modelReady} onEdit={editPlanSteps} onRun={runPlan} onDismiss={dismissPlan}
               onOpen={onOpenVideoResult && (projectId => onOpenVideoResult(projectId, 'timeline'))} />}
 
             {pendingApproval && !isBusy && !isCancelling && !activity && (() => {
