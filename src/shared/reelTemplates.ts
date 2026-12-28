@@ -126,7 +126,7 @@ export type Storyboard = {
   /** When the music steps back for the sound of the clip. */ readonly hush?: { readonly fromMs: number; readonly toMs: number };
   readonly shots: readonly ReelShot[]; readonly texts: readonly ReelText[]; readonly warnings: readonly string[];
 };
-export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined };
+export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined; /** How long the reel should be. Left out, it is as short as its format allows. */ readonly seconds?: number | undefined };
 /** How much light a dark clip needs so its neighbours do not make it look dead. A bright one stays as it is. */
 export function liftFor(clip: ClipFacts): number {
   const scene = clip.motion?.scene;
@@ -247,13 +247,22 @@ function followed(shot: ReelShot, sharp: ReelLook['sharp']): NonNullable<ReelSho
   return found.some(({ x }) => Math.abs(x - shot.point.x) > 0.02) ? found : undefined;
 }
 
+/** One more piece of footage that a format can take when a longer reel was asked for. */
+type Extra = { readonly beats: number; /** A moment can be held for longer when there are few of them. A repetition takes the time it takes. */ readonly stretchy?: true; /** Its place among the others that go in at the same spot. */ readonly order: number; readonly put: (fromBeat: number, beats: number) => void };
+/**
+ * Where a format can take more. Before someone's best moment and after a thing was introduced, the number and the
+ * label stay for the whole turn. In between, nothing on the screen is about what is added.
+ */
+type Slot = { readonly at: number; readonly side: 'before' | 'after' | 'between'; readonly extras: () => readonly Extra[] };
+
 class Board {
+  readonly slots: Slot[] = [];
   readonly shots: ReelShot[] = [];
   readonly texts: ReelText[] = [];
   readonly accents: number[] = [];
   readonly warnings: string[] = [];
   hush: { readonly fromMs: number; readonly toMs: number } | undefined;
-  constructor(readonly beat: number) {}
+  constructor(readonly beat: number, /** The length that was asked for, in beats. */ readonly goal?: number) {}
   at(beats: number): number { return Math.round(beats * this.beat); }
   /** A moment the music marks: a new person, a reveal. */
   accent(beats: number): void { this.accents.push(this.at(beats)); }
@@ -281,9 +290,81 @@ class Board {
   say(role: ReelTextRole, text: string, fromBeat: number, toBeat: number, place?: { readonly x: number; readonly y: number; readonly width?: number; readonly height?: number }): void {
     if (text.trim()) this.texts.push({ id: `t${this.texts.length + 1}`, role, text: role === 'hook' && !place?.width ? hookLines(text.trim()) : text.trim(), startMs: this.at(fromBeat), endMs: this.at(toBeat), ...place });
   }
-  story(template: ReelTemplate, beats: number, dropBeat: number, sound: ReelSoundId, bpm: number, look: string): StoryResult {
-    return { success: true, story: { template: template.id as ReelTemplateId, durationMs: this.at(beats), sound, bpm, dropMs: this.at(dropBeat), look, accents: this.accents, ...(this.hush ? { hush: this.hush } : {}), shots: this.shots, texts: this.texts, warnings: this.warnings } };
+  /** Whether a good part of this stretch is on screen somewhere already. */
+  shown(clip: ClipFacts, fromMs: number, toMs: number): boolean {
+    return this.shots.some(shot => shot.assetId === clip.assetId && Math.min(toMs, shot.sourceEndMs) - Math.max(fromMs, shot.sourceStartMs) > (toMs - fromMs) * 0.3);
   }
+  /** Turns take from what is left one after another, so nobody gets much more time than the others. Whole bars, so the music runs on. */
+  private choose(wanted: number): readonly (readonly { readonly extra: Extra; readonly beats: number }[])[] {
+    const stock = this.slots.map(slot => slot.extras()), rounds = Math.max(0, ...stock.map(extras => extras.length));
+    let chosen: { extra: Extra; beats: number }[][] = [];
+    for (const hold of [4, 6, 8]) {
+      chosen = stock.map(() => []);
+      let left = wanted, last: { extra: Extra; beats: number } | undefined;
+      for (let round = 0; round < rounds && left > 0; round += 1) for (const [index, extras] of stock.entries()) {
+        const extra = extras[round];
+        if (!extra || left <= 0) continue;
+        chosen[index]!.push(last = { extra, beats: extra.stretchy ? hold : extra.beats });
+        left -= last.beats;
+      }
+      if (last && left === -2 && last.beats > 4) last.beats -= 2; else if (last && Math.abs(left) % 4 === 2) last.beats += 2;
+      if (left <= 0) break;
+    }
+    return chosen;
+  }
+  /** Makes room at each spot and fills it. The opening, the big moment and the ending stay as they were designed. Returns by how much the reel became longer. */
+  private grow(beats: number, dropMs: number): { readonly dropMs: number; readonly byMs: number } {
+    const wanted = this.goal === undefined ? 0 : Math.round((this.goal - beats) / 4) * 4;
+    if (wanted <= 0) return { dropMs, byMs: 0 };
+    const chosen = this.choose(wanted);
+    let byMs = 0;
+    // From the end to the start, so the places that are still to come do not move.
+    for (const { slot, extras } of this.slots.map((slot, index) => ({ slot, extras: chosen[index]! })).sort((left, right) => right.slot.at - left.slot.at)) {
+      const added = extras.reduce((sum, item) => sum + item.beats, 0), at = this.at(slot.at), by = this.at(slot.at + added) - at, stays = slot.side === 'before';
+      if (added === 0) continue;
+      const later = (ms: number): number => ms > at || ms === at && !stays ? ms + by : ms;
+      for (const [index, shot] of this.shots.entries()) if (shot.startMs >= at) this.shots[index] = { ...shot, startMs: shot.startMs + by, endMs: shot.endMs + by };
+      const texts = this.texts.splice(0).flatMap((text): ReelText[] => {
+        const turn = text.role === 'number' || text.role === 'label' || text.role === 'vote';
+        if (turn && (slot.side === 'before' && text.startMs === at || slot.side === 'after' && text.endMs === at)) return [{ ...text, endMs: text.endMs + by }];
+        if (text.endMs <= at) return [text];
+        if (text.startMs >= at) return [{ ...text, startMs: text.startMs + by, endMs: text.endMs + by }];
+        // Words that would stand there all the time come back when they matter again.
+        return [{ ...text, endMs: at }, { ...text, id: `${text.id}b`, startMs: at + by, endMs: text.endMs + by }];
+      });
+      this.texts.push(...texts);
+      this.accents.splice(0, this.accents.length, ...this.accents.map(later));
+      if (this.hush && this.hush.fromMs >= at) this.hush = { fromMs: this.hush.fromMs + by, toMs: this.hush.toMs + by };
+      dropMs = later(dropMs);
+      byMs += by;
+      let from = slot.at;
+      for (const { extra, beats: own } of [...extras].sort((left, right) => left.extra.order - right.extra.order)) { extra.put(from, own); from += own; }
+    }
+    return { dropMs, byMs };
+  }
+  story(template: ReelTemplate, beats: number, dropBeat: number, sound: ReelSoundId, bpm: number, look: string): StoryResult {
+    const { dropMs, byMs } = this.grow(beats, this.at(dropBeat));
+    return { success: true, story: { template: template.id as ReelTemplateId, durationMs: this.at(beats) + byMs, sound, bpm, dropMs, look, accents: this.accents, ...(this.hush ? { hush: this.hush } : {}), shots: this.shots, texts: this.texts, warnings: this.warnings } };
+  }
+}
+
+/** The length that was asked for, in beats. */
+const goalOf = (choices: TemplateChoices, bpm: number): number | undefined => choices.seconds === undefined ? undefined : choices.seconds * bpm / 60;
+
+/** Other repetitions that nobody saw yet, at about their real pace. People who share the screen do theirs in step. */
+function moreReps(board: Board, people: readonly Lifter[], extra: (index: number) => Partial<Omit<ReelShot, 'id' | 'assetId'>>, label?: (rep: Rep, fromBeat: number, toBeat: number) => void): readonly Extra[] {
+  const spare = people.map(({ clip, reps }) => { const odd = new Set(oddOnes(reps).flatMap((is, index) => is ? [reps[index]!] : [])); return bestReps(reps).filter(rep => !odd.has(rep) && (rep.passing ?? 0) < 1 && !board.shown(clip, rep.startMs, rep.endMs)); });
+  return Array.from({ length: Math.min(...spare.map(reps => reps.length)) }, (_, index): Extra => {
+    const own = spare.map(reps => reps[index]!), longest = Math.max(...own.map(length));
+    return { beats: Math.max(4, Math.min(8, Math.round(longest / board.beat / 2) * 2)), order: people.length > 1 ? index : own[0]!.startMs, put: (from, beats) => {
+      const forMs = beats * board.beat;
+      for (const [place, { clip, point }] of people.entries()) {
+        const rep = own[place]!, up = people.length > 1 ? forMs / 2 : forMs * (rep.turnMs - rep.startMs) / length(rep);
+        board.put(clip, [{ fromMs: rep.startMs, toMs: rep.turnMs, forMs: up }, { fromMs: rep.turnMs, toMs: rep.endMs, forMs: forMs - up }], from, { point, heard: 0.4, ...extra(place), reason: 'Another repetition, for a longer reel' });
+      }
+      label?.(own[0]!, from, from + beats);
+    } };
+  });
 }
 
 /** One clip for each person. Without names every clip counts as someone else. */
@@ -450,6 +531,7 @@ function headToHead(template: ReelTemplate, people: readonly Lifter[], choices: 
     // The same test for both needs one line, and between them there is room to make it large.
     if (test) board.say('vote', test.toUpperCase(), from, from + own, seam(rows));
     board.accent(from);
+    board.slots.push({ at: from, side: 'before', extras: () => moreReps(board, round, row) });
   }
   board.say('hook', hookLines(fill(choices.hook ?? asked ?? template.hooks[0]!, count)), 0, opening, rows === 2 ? { x: 25, y: -145, width: 780, height: 270 } : { x: -15, y: Math.round(Math.floor(rows / 2) * high - 960), width: 860, height: 370 });
   board.accent(vote);
@@ -461,7 +543,7 @@ function headToHead(template: ReelTemplate, people: readonly Lifter[], choices: 
 const tested = (choices: TemplateChoices, people: readonly Lifter[]): string | undefined => choices.suggested && sharedTest(people) ? hookLines(choices.suggested.toUpperCase()) : undefined;
 
 function whoDidItBest(template: ReelTemplate, lifters: readonly Lifter[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const found = onePerPerson(lifters, template.minClips, mostTogether(lifters, template.maxClips)), count = found.length, board = new Board(60_000 / bpm);
+  const found = onePerPerson(lifters, template.minClips, mostTogether(lifters, template.maxClips)), count = found.length, board = new Board(60_000 / bpm, goalOf(choices, bpm));
   // The heaviest comes last, so it builds up to something. Otherwise the order stays as it is.
   const people = allWeighed(found) ? [...found].sort((left, right) => kilos(left.clip.load!) - kilos(right.clip.load!)) : found;
   if (count < template.minClips) return refuse(`This template needs ${template.minClips} different people doing the same move. Only ${count} could be used. Add more clips of the same exercise, or try "Count the reps" with one clip.`);
@@ -486,6 +568,7 @@ function whoDidItBest(template: ReelTemplate, lifters: readonly Lifter[], choice
     // Opening words that already name the test need no reminder, and a weight says something new. It stands below the number when that is high up. Down at the hips it would cover the weight in the very moment people should judge.
     const under = weighed ? clip.load! : asked ? undefined : clip.style;
     if (under) board.say('label', evenLines(under.toUpperCase(), windowed || spot.y > 0 ? 24 : 8), from, from + own, windowed ? ABOVE_LABEL : spot.y > 0 ? STYLE_PLACE : { x: spot.x > 0 ? 250 : -330, y: spot.y + 210, width: 320, height: 180 });
+    board.slots.push({ at: from, side: 'before', extras: () => windowed ? windowedReps(board, people[index]!) : moreReps(board, [people[index]!], () => ({})) });
   }
   const vote = start + count * each + extra;
   board.accent(vote);
@@ -493,6 +576,12 @@ function whoDidItBest(template: ReelTemplate, lifters: readonly Lifter[], choice
   together(board, people.map(person => weighed ? { ...person, clip: { ...person.clip, style: person.clip.load! } } : unnamed(person)), vote, votingWords(template, choices, count), TOGETHER_BEATS, true);
   return board.story(template, vote + TOGETHER_BEATS, start, sound, bpm, choices.look ?? 'muscle-pop');
 }
+
+/** A wide clip among upright ones keeps its window. */
+const windowedReps = (board: Board, person: Lifter): readonly Extra[] => moreReps(board, [person], () => ({})).map((extra, index, all) => ({ ...extra, put: (from, beats) => {
+  const rep = person.reps.find(item => item.startMs === all[index]!.order)!;
+  board.show(person.clip, { point: person.point, span: LIFT_SPAN }, { fromMs: rep.startMs, toMs: rep.endMs, forMs: beats * board.beat }, from, { heard: 0.4, reason: 'Another repetition, for a longer reel' });
+} }));
 
 /** Over the soft part above a wide window, so words never cover the picture. */
 const ABOVE_WINDOW = { x: -15, y: -580, width: 860, height: 270 } as const, ABOVE_NUMBER = { x: 0, y: -640, width: 300, height: 170 } as const, ABOVE_LABEL = { x: -15, y: -502, width: 860, height: 116 } as const;
@@ -565,7 +654,7 @@ function whichOneAreYou(template: ReelTemplate, lifters: readonly Lifter[], choi
   // The face matters here, not the weight that moves.
   const named = lifters.filter(lifter => lifter.clip.style).map(lifter => ({ ...lifter, close: closer(lifter.clip.face?.tall), point: aim(lifter.clip.face?.at ?? lifter.point, closer(lifter.clip.face?.tall)) })), lively = (item: Lifter): number => item.clip.face?.lively ?? 0, everyone = onePerPerson(named, template.minClips, template.maxClips);
   // Four faces fill one screen and leave each of them time. The liveliest stay, and the best one comes last.
-  const best = new Set([...everyone].sort((left, right) => lively(right) - lively(left)).slice(0, 4)), people = everyone.filter(item => best.has(item)).sort((left, right) => lively(left) - lively(right)), count = people.length, board = new Board(60_000 / bpm), { beat } = board;
+  const best = new Set([...everyone].sort((left, right) => lively(right) - lively(left)).slice(0, 4)), people = everyone.filter(item => best.has(item)).sort((left, right) => lively(left) - lively(right)), count = people.length, board = new Board(60_000 / bpm, goalOf(choices, bpm)), { beat } = board;
   if (count < template.minClips) return refuse(named.length === 0 ? 'This template needs a model that can see faces. Choose one in the model menu, or try "Who did it best?".' : `This template needs ${template.minClips} different people. Only ${count} could be used.`);
   const spot = besideFaces(people, beat), star = people.at(-1)!, starMs = faceMs(star.clip, star.reps);
   // The liveliest face opens the video, and the slow ending leads right back into it.
@@ -588,6 +677,8 @@ function whichOneAreYou(template: ReelTemplate, lifters: readonly Lifter[], choi
     board.say('number', String(index + 1), at, at + each, spot);
     board.say('name', evenLines(clip.style!.toUpperCase(), 13), at, at + each, NAME_PLACE);
     board.accent(at + 1);
+    // The work first and then the face it leads to. The name waits for that face.
+    board.slots.push({ at, side: 'before', extras: () => moreReps(board, [{ ...item, point: clip.motion?.focus ?? MIDDLE }], () => ({})) });
     at += each;
   }
   if (next) {
@@ -626,7 +717,7 @@ function firstRepLastRep(template: ReelTemplate, lifters: readonly Lifter[], cho
     const late = [face, face?.next].find(moment => moment && repAt(reps, moment.timeMs) >= 4), last = late ?? { timeMs: reps.at(-1)!.turnMs, ...(face?.at ? { at: face.at } : {}), ...(face?.tall ? { tall: face.tall } : {}) };
     return [{ ...lifter, late: last, rep: repAt(reps, last.timeMs), fun: late ? face!.lively : 2 }];
   });
-  const found = onePerPerson(pairs, template.minClips, template.maxClips), board = new Board(60_000 / bpm), { beat } = board;
+  const found = onePerPerson(pairs, template.minClips, template.maxClips), board = new Board(60_000 / bpm, goalOf(choices, bpm)), { beat } = board;
   if (found.length < template.minClips) return refuse(`This template needs ${template.minClips} different people with at least four repetitions each. Only ${found.length} could be used.`);
   const people = [...found].sort((left, right) => left.fun - right.fun).slice(-4), count = people.length, star = people.at(-1)!;
   /** Half speed. `share` says how far into the shot the face says most. */
@@ -648,6 +739,8 @@ function firstRepLastRep(template: ReelTemplate, lifters: readonly Lifter[], cho
     board.put(clip, [slow(clip, late.timeMs, held, person === star ? 0.35 : 0.5)], at + calm, { point: aim(late.at ?? point, zoom), zoom, hit: 'jolt', heard: 0.8, reason: `Repetition ${rep}, slowed down` });
     board.say('count', `REP ${rep}`, at + calm, at + calm + held, NAME_PLACE);
     board.accent(at + calm);
+    // What happened in between, counted up to the one that hurts.
+    board.slots.push({ at: at + calm, side: 'between', extras: () => moreReps(board, [{ ...person, reps: person.reps.slice(1, Math.max(1, rep - 1)) }], () => ({}), (shown, from, to) => board.say('name', `REP ${repAt(person.reps, shown.startMs)}`, from, to, NAME_PLACE)) });
     at += calm + held;
   }
   board.accent(at);
@@ -660,20 +753,23 @@ function firstRepLastRep(template: ReelTemplate, lifters: readonly Lifter[], cho
 const shownFace = (clip: ClipFacts, reps: readonly Rep[], like: Rep): Rep | undefined => clip.face && reps.find(rep => rep.startMs <= clip.face!.timeMs && rep.endMs >= clip.face!.timeMs && sameTop(rep, like));
 
 function repRelay(template: ReelTemplate, lifters: readonly Lifter[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const everyone = onePerPerson(lifters, template.minClips, mostTogether(lifters, template.maxClips)), count = everyone.length, board = new Board(60_000 / bpm);
+  const everyone = onePerPerson(lifters, template.minClips, mostTogether(lifters, template.maxClips)), count = everyone.length, board = new Board(60_000 / bpm, goalOf(choices, bpm));
   if (count < template.minClips) return refuse(`This template needs at least ${template.minClips} people doing the same move from the same camera position. Only ${count} could be used.`);
   // One turn each to meet everyone, then a run that is four times as fast. A slower second round would only repeat the first. The movement keeps one steady pace of four beats a rep. It opens at the hardest point, where the grid also ends.
   // The liveliest face is the best thing in it, so half of the fast run makes room for that at the end.
   const joker = [...everyone].sort((left, right) => (right.clip.face?.lively ?? 0) - (left.clip.face?.lively ?? 0))[0]!, laughs = (joker.clip.face?.lively ?? 0) >= 6 ? 3 : 0, quick = laughs ? 4 : 8;
   // That person comes last and keeps their name a secret until then. It gives people a reason to stay, and the name appears with the face it is about.
   const people = laughs ? [...everyone.filter(item => item !== joker), { ...joker, clip: { ...joker.clip, ...(joker.clip.style ? { style: '???' } : {}) } }] : everyone;
-  const turns = [...Array<number>(count % 2 === 0 ? count : count + 1).fill(2), ...Array<number>(quick).fill(0.5)], spot = numberSpot(people, NUMBER_SPOTS.filter(place => place.y < 0));
+  // A longer relay goes round more often, as long as everyone still has a repetition that was not shown.
+  const once = count % 2 === 0 ? count : count + 1, usual = once * 2 + quick / 2 + TOGETHER_BEATS + (laughs ? laughs - 1 : 0), fresh = Math.min(...people.map(({ reps }) => { const best = bestReps(reps); return best.filter(rep => sameTop(rep, best[0]!)).length; }));
+  const more = Math.max(0, Math.min(Math.round(((board.goal ?? 0) - usual) / 4) * 2, Math.floor((count * fresh - once) / 2) * 2)), rounds = Math.ceil((once + more) / count);
+  const turns = [...Array<number>(once + more).fill(2), ...Array<number>(quick).fill(0.5)], spot = numberSpot(people, NUMBER_SPOTS.filter(place => place.y < 0));
   // Four known words need one person. Own words may be longer, and without labels nothing waits for the space.
   const asking = choices.hook || !people.some(item => item.clip.style) ? 4 : 2;
   let at = 0, who = 0;
   for (const beats of turns) {
     // When arms take turns, only the reps that look like the best one keep the illusion of one movement.
-    const { clip, reps, point } = people[who % count]!, best = bestReps(reps), alike = best.filter(rep => sameTop(rep, best[0]!)).slice(0, 3), round = Math.floor(who / count), rep = (round === 0 ? shownFace(clip, reps, best[0]!) : undefined) ?? alike[round % alike.length]!, phase = (at + 2) % 4 / 4;
+    const { clip, reps, point } = people[who % count]!, best = bestReps(reps), alike = best.filter(rep => sameTop(rep, best[0]!)).slice(0, Math.max(3, more ? rounds : 0)), round = Math.floor(who / count), rep = (round === 0 ? shownFace(clip, reps, best[0]!) : undefined) ?? alike[round % alike.length]!, phase = (at + 2) % 4 / 4;
     // Half a beat is too short to see a slow part of a rep, so the fast run is only the way up, over and over.
     const part = beats < 1 ? partOfRep(rep, 0.25, 0.5, beats * board.beat) : partOfRep(rep, phase, phase + beats / 4, beats * board.beat);
     const windowed = board.show(clip, { point, span: LIFT_SPAN }, part, at, { point, zoom: 1 + Math.min(0.2, round * 0.05), heard: at < 4 ? 0.5 : 0, reason: 'The same rep goes on with someone else' });
@@ -717,6 +813,19 @@ function longestSet(reps: readonly Rep[]): readonly Rep[] {
 /** Faster than this and people see that it was sped up. */
 const NATURAL = 1.9;
 
+/** Whole beats for a rep at this many times its real speed. */
+const paceOf = (rep: Rep, speed: number, beat: number): number => Math.max(2, Math.min(10, Math.round(length(rep) / speed / beat)));
+/** How many of the last reps to count, and how fast, to come closest to a length. Real speed is best and leaving reps out comes before speeding them up. */
+function countFor(all: readonly Rep[], goal: number, beat: number): { readonly set: readonly Rep[]; readonly pace: number } {
+  let best = { set: all, pace: 1 }, least = Infinity;
+  for (const [index, pace] of [1, 1.2, 1.4, 1.65, NATURAL].entries()) for (let count = Math.min(4, all.length); count <= all.length; count += 1) {
+    // The first and the last rep take about fourteen beats together.
+    const set = all.slice(-count), beats = set.slice(1, -1).reduce((sum, rep) => sum + paceOf(rep, pace, beat), 14), cost = Math.max(0, Math.abs(beats - goal) - 3) + index * 2;
+    if (cost < least) { best = { set, pace }; least = cost; }
+  }
+  return best;
+}
+
 function countTheReps(template: ReelTemplate, lifters: readonly Lifter[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
   const counted = lifters.map(lifter => {
     // Getting on or off is no rep. In a clip where no two reps look alike, that likeness says nothing, so all of them stay.
@@ -724,9 +833,9 @@ function countTheReps(template: ReelTemplate, lifters: readonly Lifter[], choice
     return { ...lifter, reps: longestSet(clean).length >= 4 ? clean : kept };
   });
   // Reps that look like each other and that nobody walks through say more than many reps.
-  const worth = ({ reps }: Lifter): number => { const set = longestSet(reps).slice(-12); return set.reduce((sum, rep) => sum + (rep.usual ?? 1) - Math.min(1, rep.passing ?? 0) * 0.8, 0) + (set.length >= 4 ? 10 : 0); };
+  const goal = goalOf(choices, bpm), most = goal === undefined ? 12 : 60, worth = ({ reps }: Lifter): number => { const set = longestSet(reps).slice(-most); return set.reduce((sum, rep) => sum + (rep.usual ?? 1) - Math.min(1, rep.passing ?? 0) * 0.8, 0) + (set.length >= 4 ? 10 : 0); };
   const lifter = [...counted].sort((left, right) => worth(right) - worth(left))[0];
-  const set = lifter ? longestSet(lifter.reps).slice(-12) : [], board = new Board(60_000 / bpm);
+  const whole = lifter ? longestSet(lifter.reps).slice(-most) : [], board = new Board(60_000 / bpm), { set, pace } = goal === undefined ? { set: whole, pace: undefined } : countFor(whole, goal, board.beat);
   if (!lifter || set.length < 4) return refuse('This template needs a clip with at least four repetitions in a row. Choose a clip of a whole set.');
   // Every number lands at the hardest point, when the rep counts. The last one is the payoff, so it comes no sooner.
   // Together they fill whole bars, and the last ones take longer and longer.
@@ -735,21 +844,21 @@ function countTheReps(template: ReelTemplate, lifters: readonly Lifter[], choice
   const slow = (ending.endMs - ending.startMs) * 0.9 >= 8 * board.beat * SPEED.min ? { beats: 8, top: 4, rise: 0.375, words: 3 } : { beats: 6, top: 3, rise: 0.4, words: 2 };
   // Every rep is shown from hang to hang. A cut inside one looks like a half rep, and then nobody believes the count.
   // A long set has no time for that much rest, so its reps go by faster.
-  const middle = set.slice(1, -1), most = middle.length * 4 <= 20 ? 4 : middle.length * 3 <= 20 ? 3 : 2;
+  const middle = set.slice(1, -1), longest = middle.length * 4 <= 20 ? 4 : middle.length * 3 <= 20 ? 3 : 2;
   /** The number lands on a beat, so an uneven rep is longer on the side that took longer. */
   const upBeats = (rep: Rep, beats: number): number => beats % 2 === 0 ? beats / 2 : (beats + (rep.turnMs - rep.startMs > rep.endMs - rep.turnMs ? 1 : -1)) / 2;
   const speed = (rep: Rep, beats: number): number => Math.max((rep.turnMs - rep.startMs) / upBeats(rep, beats), (rep.endMs - rep.turnMs) / (beats - upBeats(rep, beats))) / board.beat;
-  const paces = middle.map((rep, index) => index === middle.length - 1 ? 4 : [2, 3].find(beats => beats <= most && speed(rep, beats) <= NATURAL) ?? most);
+  const paces = middle.map((rep, index) => pace ? Math.max(index === middle.length - 1 ? 4 : 2, paceOf(rep, pace, board.beat)) : index === middle.length - 1 ? 4 : [2, 3].find(beats => beats <= longest && speed(rep, beats) <= NATURAL) ?? longest);
   // The first one has the opening words to carry and makes the whole fill bars.
   const rest = paces.reduce((sum, beats) => sum + beats, slow.beats), first = [5, 6, 7, 4].find(beats => (beats + rest) % 4 === 0)!;
   let at = 0;
   for (const [index, rep] of set.entries()) {
     const left = set.length - index, beats = left === 1 ? slow.beats : index === 0 ? first : paces[index - 1]!, zoom = left === 1 ? 1.15 : left % 2 === 0 || index === 0 ? 1 : 1.1;
     const up = index === 0 ? Math.ceil(beats / 2) : upBeats(rep, beats), down = beats - up;
-    const whole = [{ fromMs: Math.max(rep.startMs, rep.turnMs - up * board.beat * SPEED.max), toMs: rep.turnMs, forMs: up * board.beat }, { fromMs: rep.turnMs, toMs: Math.min(rep.endMs, rep.turnMs + down * board.beat * SPEED.max), forMs: down * board.beat }];
+    const shown = [{ fromMs: Math.max(rep.startMs, rep.turnMs - up * board.beat * SPEED.max), toMs: rep.turnMs, forMs: up * board.beat }, { fromMs: rep.turnMs, toMs: Math.min(rep.endMs, rep.turnMs + down * board.beat * SPEED.max), forMs: down * board.beat }];
     // Slowed down, the still start of a rep would look like a frozen picture.
     const late = { ...rep, startMs: rep.startMs + (rep.turnMs - rep.startMs) * 0.2 };
-    board.put(lifter.clip, left === 1 ? velocityRep(late, beats * board.beat, { rise: slow.rise, hang: slow.beats === 8 ? 0.25 : 0.2 }) : whole, at, { point: { x: lifter.point.x, y: Math.min(lifter.point.y, 0.5 / zoom) }, zoom, heard: left <= 2 ? 0.8 : 0.3, ...(left === 1 ? { hit: 'push' as const } : {}), reason: left === 1 ? 'The last rep, slowed down' : `Rep ${index + 1}` });
+    board.put(lifter.clip, left === 1 ? velocityRep(late, beats * board.beat, { rise: slow.rise, hang: slow.beats === 8 ? 0.25 : 0.2 }) : shown, at, { point: { x: lifter.point.x, y: Math.min(lifter.point.y, 0.5 / zoom) }, zoom, heard: left <= 2 ? 0.8 : 0.3, ...(left === 1 ? { hit: 'push' as const } : {}), reason: left === 1 ? 'The last rep, slowed down' : `Rep ${index + 1}` });
     tops.push(at + (left === 1 ? slow.top : up));
     at += beats;
   }
@@ -815,11 +924,21 @@ export function settle(clip: ClipFacts, look: ReelLook, lengthMs: number, /** Ho
   return best;
 }
 
+/** Moments that nobody saw yet, best first, each away from the others. */
+function moreLooks(board: Board, found: readonly Moment[], order: (moment: Moment) => number): readonly Extra[] {
+  const spare: Moment[] = [];
+  for (const { clip, look } of found) if (!board.shown(clip, look.timeMs - 700, look.timeMs + 700) && spare.every(other => other.clip !== clip || Math.abs(other.look.timeMs - look.timeMs) >= 1_800)) spare.push({ clip, look });
+  return spare.map((moment): Extra => ({ beats: 4, stretchy: true, order: order(moment), put: (from, beats) => {
+    const { clip, look } = moment;
+    board.show(clip, look, { ...settle(clip, look, beats * board.beat), forMs: beats * board.beat }, from, { hit: 'push', heard: 0.6, reason: `Another moment, for a longer reel: ${look.seen}` });
+  } }));
+}
+
 /** From this level a clip's own sound is someone laughing, talking or something falling, not a quiet room. */
 const HEARD_DB = -26;
 
 function waitForIt(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const board = new Board(60_000 / bpm), all = moments(clips);
+  const board = new Board(60_000 / bpm, goalOf(choices, bpm)), all = moments(clips);
   const best = [...all].sort((left, right) => right.look.interest - left.look.interest || right.look.timeMs / right.clip.durationMs - left.look.timeMs / left.clip.durationMs)[0];
   if (!best || best.clip.durationMs < 4_000) return refuse('No clear moment to build up to was found. Choose a clip with a reveal, a reaction or a surprise in it.');
   // What else there is comes first and raises the stakes. After the best moment it would only be a disappointment.
@@ -840,10 +959,12 @@ function waitForIt(template: ReelTemplate, clips: readonly ClipFacts[], choices:
   // A glimpse of the reaction first: a face stops people, they see who it is about, and the ending leads back into it. What caused it stays open.
   const teaser = others.length > 0 && still > 0 && clip.width > clip.height * 1.2, opens = teaser ? 1 : 0;
   // The first of the others carries the opening words, so it stays a beat longer.
-  const start = others.length ? opens + others.length * 2 + 1 : 0, longest = start ? 8 - start : 6, buildBeats = start && lead / board.beat >= longest ? longest : Math.min(longest, Math.floor(lead / board.beat / 2) * 2), build = buildBeats * board.beat, drop = start + buildBeats;
+  const start = others.length ? opens + others.length * 2 + 1 : 0, longest = start ? 8 - start : 6, buildBeats = start && lead / board.beat >= longest ? longest : Math.min(longest, Math.floor(lead / board.beat / 2) * 2), build = buildBeats * board.beat;
   if (buildBeats < 2) return refuse('The best moment is at the very start of its clip, so there is nothing to build up to. Choose a clip that starts earlier.');
   // What causes it makes the best build-up. The seconds right before are often only a camera on its way.
   const cause = clip.looks?.find(other => other !== look && other.timeMs < lead - 300);
+  // A longer reel first takes more of what really happened before. Without other clips that is all there is to take.
+  const spareMs = cause ? lead - cause.timeMs - build * STAY : lead - build, run = board.goal === undefined ? 0 : Math.max(0, Math.min(Math.floor((board.goal - start - buildBeats - 4) / 2), start ? 4 : Infinity, Math.floor(spareMs / board.beat / 2)) * 2), drop = start + buildBeats + run, runUp = run * board.beat;
   // Pictures that follow each other keep one size, the one in which all of them are whole.
   const spans = [...others.map(other => other.look.span ?? 0.7), (cause ?? look).span ?? 0.7], span = start ? Math.max(...spans) : undefined, even = (seen: ReelLook): ReelLook => span === undefined ? seen : { ...seen, span };
   if (teaser) board.show(clip, fresh, { ...around(clip, still, board.beat * STAY), forMs: board.beat }, 0, { zoom: 1.08, heard: 0.6, reason: 'A glimpse of the reaction, to start with a face' });
@@ -851,7 +972,14 @@ function waitForIt(template: ReelTemplate, clips: readonly ClipFacts[], choices:
     const beats = index ? 2 : 3;
     board.show(other.clip, even(other.look), { ...settle(other.clip, other.look, beats * board.beat * STAY), forMs: beats * board.beat }, index ? opens + 3 : opens, { zoom: 1, hit: 'push', heard: 0.6, reason: other.look.seen });
   }
-  const windowed = board.show(clip, even(cause ?? look), { ...(cause ? settle(clip, cause, build * STAY) : { fromMs: lead - build, toMs: lead }), forMs: build }, start, { zoom: start ? 1 : 0.85, hit: 'push', heard: 0.9, reason: 'The build-up, with the ending held back' });
+  const windowed = board.show(clip, even(cause ?? look), { ...(cause ? settle(clip, cause, build * STAY) : { fromMs: lead - build - runUp, toMs: lead }), forMs: cause ? build : build + runUp }, start, { zoom: start ? 1 : 0.85, hit: 'push', heard: 0.9, reason: 'The build-up, with the ending held back' });
+  if (cause && run) board.show(clip, even(look), { fromMs: lead - runUp, toMs: lead, forMs: runUp }, start + buildBeats, { zoom: start ? 1 : 0.85, heard: 0.9, reason: 'What happens right before it, with the ending held back' });
+  if (start) {
+    // Everything else the clips have raises the stakes, the best of it last. Nothing may give the ending away.
+    const known = (moment: Moment): boolean => moment.clip === clip ? moment.look.timeMs > lead - build - runUp - 1_500 : look.thing !== undefined && moment.look.thing === look.thing;
+    const rest = all.filter(moment => !known(moment)).sort((left, right) => right.look.interest - left.look.interest), rank = (moment: Moment): number => -rest.findIndex(other => other.look === moment.look);
+    board.slots.push({ at: start, side: 'between', extras: () => moreLooks(board, rest, rank) });
+  }
   // Someone who opened the video gets one unbroken take that slows down. Going back to what was just seen would look like a mistake.
   const eased = 2 * board.beat * 0.7, unbroken = teaser && from + eased + slow <= clip.durationMs;
   if (unbroken) board.show(clip, look, [{ fromMs: from, toMs: from + eased, forMs: 2 * board.beat }, { fromMs: from + eased, toMs: from + eased + slow, forMs: 2 * board.beat }], drop, { zooms: [1.08, 1.2], hit: 'jolt', heard: 1, reason: look.seen });
@@ -863,7 +991,8 @@ function waitForIt(template: ReelTemplate, clips: readonly ClipFacts[], choices:
   const at = drop + 4, above = windowed ? ABOVE : undefined, counting = start > 0 && above !== undefined, tease = choices.suggested && !choices.hook ? counting ? drop : start || (buildBeats >= 4 ? buildBeats / 2 : 0) : 0;
   // Over a wide window the words go above it, so they never cover what everyone waits for.
   if (tease) board.say('hook', choices.suggested!.toUpperCase(), 0, tease, above);
-  if (tease < drop) board.say('hook', choices.hook ?? template.hooks[0]!, tease, drop, above);
+  // Words that stand over a long build-up all the time hide it, so they leave and come back.
+  if (tease < drop) for (const [from, to] of drop - tease > 12 ? [[tease, tease + 6], [drop - 4, drop]] as const : [[tease, drop]] as const) board.say('hook', choices.hook ?? template.hooks[0]!, from, to, above);
   // Counting up tells people that something is coming, and gives them a number to answer with.
   if (counting) for (const [index, from] of [opens, ...others.length > 1 ? [opens + 3] : [], start].entries()) board.say('number', String(index + 1), from, index === others.length ? drop : index || others.length === 1 ? start : opens + 3, { x: -430, y: -330, width: 180, height: 170 });
   // A question gets its answer. It is the last one: that comes from the same clip as the reaction.
@@ -890,7 +1019,7 @@ export function thingsToChoose(template: ReelTemplate, clips: readonly ClipFacts
 const STAY = 0.5;
 
 function pickOne(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const items = thingsToChoose(template, clips), count = items.length, board = new Board(60_000 / bpm);
+  const items = thingsToChoose(template, clips), count = items.length, board = new Board(60_000 / bpm, goalOf(choices, bpm));
   if (count < template.minClips) return refuse(`This template needs at least ${template.minClips} clips to choose from. Only ${count} could be used.`);
   // Everything was in view once already, so two beats are enough to read it.
   const each = 2, vote = count + count * each, verdict = Math.ceil((vote + 3) / 4) * 4, end = verdict + 4;
@@ -908,6 +1037,9 @@ function pickOne(template: ReelTemplate, clips: readonly ClipFacts[], choices: T
     board.accent(from);
     board.say('number', String(index + 1), from, from + each, windowed ? look.label ? ABOVE_NUMBER : { x: 0, y: -560 } : { x: -330, y: -430 });
     if (look.label) board.say('label', look.label.toUpperCase(), from, from + each, windowed ? ABOVE_LABEL : undefined);
+    // The same thing from more sides, also in other clips that show it.
+    const same = moments(clips).filter(item => !item.look.reaction && (item.clip === clip || look.thing !== undefined && item.look.thing?.toLowerCase() === look.thing.toLowerCase())).sort((left, right) => right.look.interest - left.look.interest);
+    board.slots.push({ at: from + each, side: 'after', extras: () => moreLooks(board, same, item => (item.clip === clip ? 0 : 1e9) + item.look.timeMs) });
   }
   board.accent(vote);
   // Tiles must share one shape. The one most clips have loses the least.
@@ -942,11 +1074,30 @@ function pickOne(template: ReelTemplate, clips: readonly ClipFacts[], choices: T
   return board.story(template, end, count, sound, bpm, choices.look ?? 'vivid');
 }
 
+/**
+ * Fills a longer day. Every clip gets its best moment before any gets a second one, dull ones only come in when the rest
+ * is not enough, and livelier ones stay longer. Nothing stays longer than eight beats or runs into the next moment of its clip.
+ */
+function fillDay(found: readonly (Moment & { readonly turn: number })[], beats: number, beat: number): readonly { readonly moment: Moment; readonly beats: number }[] {
+  const ideal = beats * beat > 40_000 ? 4 : 3, most = 8, order = [...found].sort((left, right) => left.turn - right.turn || right.look.interest - left.look.interest), good = order.filter(item => item.look.interest > 3), pool = good.length * 6 >= beats ? good : [...good, ...order.filter(item => item.look.interest <= 3)];
+  const taken: Moment[] = [];
+  for (const item of pool) if (taken.length < Math.ceil(beats / ideal) && taken.every(other => other.clip !== item.clip || Math.abs(other.look.timeMs - item.look.timeMs) >= 3 * beat)) taken.push(item);
+  // In the order of the clips, and inside a clip as it happened.
+  const clips = [...new Set(found.map(item => item.clip))], shown = [...taken].sort((left, right) => clips.indexOf(left.clip) - clips.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
+  const room = shown.map(item => Math.max(1, Math.min(most, Math.floor(item.clip.durationMs / beat), ...shown.filter(other => other !== item && other.clip === item.clip).map(other => Math.floor(Math.abs(other.look.timeMs - item.look.timeMs) / beat))))), lengths = room.map(own => Math.min(2, own)), middling = middle(shown.map(item => item.look.interest));
+  for (let left = beats - lengths.reduce((sum, own) => sum + own, 0); left > 0; left -= 1) {
+    const weight = (index: number): number => lengths[index]! / (shown[index]!.look.interest > middling ? 1.4 : 1), open = shown.flatMap((_, index) => lengths[index]! < room[index]! ? [index] : []);
+    if (open.length === 0) break;
+    lengths[open.reduce((least, index) => weight(index) < weight(least) ? index : least)]! += 1;
+  }
+  return shown.map((moment, index) => ({ moment, beats: lengths[index]! }));
+}
+
 function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length), promised = choices.hook && !choices.turn ? undefined : choices.about,
+  const board = new Board(60_000 / bpm), goal = goalOf(choices, bpm), seen = clips.filter(clip => clip.looks?.length), promised = choices.hook && !choices.turn ? undefined : choices.about,
     most = (clip: ClipFacts): number => clip.assetId === promised ? Infinity : Math.max(...clip.looks!.map(look => look.interest)), thing = (clip: ClipFacts): string | undefined => clip.looks![0]!.thing?.toLowerCase();
   // The same view twice looks like a mistake. The better one stays, as long as enough others are left.
-  const once = seen.filter((clip, index) => !thing(clip) || !seen.some((other, place) => other !== clip && thing(other) === thing(clip) && (most(other) > most(clip) || most(other) === most(clip) && place < index))), used = (once.length >= Math.max(5, template.minClips) ? once : seen).slice(0, template.maxClips);
+  const once = seen.filter((clip, index) => !thing(clip) || !seen.some((other, place) => other !== clip && thing(other) === thing(clip) && (most(other) > most(clip) || most(other) === most(clip) && place < index))), used = (once.length >= Math.max(5, template.minClips) ? once : seen).slice(0, goal === undefined ? template.maxClips : undefined);
   if (used.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
   const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest);
   // What the opening words promise has to be in the picture. Otherwise it is the best moment of the day.
@@ -963,7 +1114,14 @@ function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choic
   const byInterest = [...all].sort((left, right) => right.look.interest - left.look.interest), dull = new Set(byInterest.slice(10).concat(byInterest.slice(4).filter(item => item.look.interest <= 3)));
   const list = all.filter(item => !dull.has(item)), lively = new Set(byInterest.slice(0, Math.ceil(list.length / 3)));
   let at = 4;
-  const lengths = list.map((moment, index) => lively.has(moment) ? 2 : moment.look.label ? 1.5 : index % 2 ? 1 : 1.5), total = lengths.reduce((sum, beats) => sum + beats, 0);
+  const closing = ranked(strongest.clip)[1], longer = goal === undefined || goal - 8 <= list.length * 1.5 ? undefined : fillDay(used.flatMap(clip => ranked(clip).flatMap((look, turn) => look === strongest.look || look === closing ? [] : [{ clip, look, turn: clip === strongest.clip ? turn + 10 : turn }])), Math.round((goal - 8) / 4) * 4, board.beat);
+  if (longer) for (const [index, { moment, beats }] of longer.entries()) {
+    shot(moment, at, beats);
+    // One label for all pictures of a clip that follow each other, and not for longer than it takes to read.
+    if (longer[index - 1]?.moment.clip !== moment.clip) { const next = longer.findIndex((item, place) => place > index && item.moment.clip !== moment.clip), own = longer.slice(index, next < 0 ? undefined : next).reduce((sum, item) => sum + item.beats, 0); label(moment, at, Math.min(6, own)); }
+    at += beats;
+  }
+  const lengths = longer ? [] : list.map((moment, index) => lively.has(moment) ? 2 : moment.look.label ? 1.5 : index % 2 ? 1 : 1.5), total = lengths.reduce((sum, beats) => sum + beats, 0);
   // The last picture has to start on a beat.
   if (lengths.length) lengths[lengths.length - 1]! += Math.ceil(total) - total;
   for (const [index, beats] of lengths.entries()) { const moment = list[index]!; shot(moment, at, beats); label(moment, at, beats); at += beats; }

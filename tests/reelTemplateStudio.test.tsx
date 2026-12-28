@@ -13,7 +13,7 @@ const { ReelTemplateStudio } = await import('../src/renderer/src/ReelTemplateStu
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let cleanup = async (): Promise<void> => {};
-afterEach(async () => { await cleanup(); vi.useRealTimers(); });
+afterEach(async () => { await cleanup(); vi.useRealTimers(); localStorage.clear(); });
 
 const video = (index: number) => ({ id: `v${index}`, projectId: 'gym', kind: 'video', displayName: `curl ${index}.mp4`, metadata: { durationMs: 20_000, width: 1080, height: 1920 } });
 async function mount(assets: readonly unknown[], template = '', start = vi.fn()) {
@@ -64,7 +64,7 @@ it('makes a reel from the chosen clips and offers to export it and copy its text
   const { host, button, start, onOpen } = await mount([video(1), video(2), video(3)], 'Who did it best?');
   expect(host.querySelector('.reel-film')!.textContent).toContain('Put the phone on a stand');
   await act(async () => button('Make reel').click());
-  expect(start).toHaveBeenCalledWith({ projectId: 'gym', templateId: 'who-did-it-best', assetIds: ['v1', 'v2', 'v3'], modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
+  expect(start).toHaveBeenCalledWith({ projectId: 'gym', templateId: 'who-did-it-best', assetIds: ['v1', 'v2', 'v3'], seconds: 30, modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
   await vi.waitFor(() => expect(host.textContent).toContain('Your reel is ready'));
   // The post text has its own box, and file names help nobody here.
   expect(host.querySelector('.reel-result')!.textContent).not.toMatch(/deflickered|Suggested post text/u);
@@ -172,7 +172,7 @@ it('makes a reel from own words, with every other choice still there', async () 
   await type(host.querySelector('textarea')!, 'Something funny');
   await act(async () => button('Make reel').click());
   // All clips and nothing filled in: it decides the rest.
-  expect(start).toHaveBeenLastCalledWith({ projectId: 'gym', templateId: 'auto', wish: 'Something funny', modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
+  expect(start).toHaveBeenLastCalledWith({ projectId: 'gym', templateId: 'auto', wish: 'Something funny', seconds: 30, modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
   await vi.waitFor(() => expect(host.querySelector('.reel-make .reel-result')).not.toBeNull());
   await act(async () => host.querySelector<HTMLButtonElement>('.reel-clip')!.click());
   await type(field('Opening words')!, 'My words');
@@ -254,4 +254,21 @@ it('makes the reel for the chosen Instagram song and hands the song over to it',
     store.takeSongOver('gym', 'newer', '2026-01-02T00:00:00.000Z');
     expect(songs().newer).toMatchObject({ id: '123' });
   } finally { localStorage.clear(); }
+});
+
+it('makes the reel as long as asked, in every format, and remembers the choice', async () => {
+  const first = await mount([video(1), video(2), video(3)]), group = () => document.querySelector('[role="radiogroup"][aria-label="How long"]')!, chosen = () => group().querySelector('[aria-checked="true"]')!.textContent;
+  expect([...group().querySelectorAll('button')].map(item => item.textContent)).toEqual(['Shortest', '15 s', '30 s', '45 s', '60 s', '90 s']);
+  expect(chosen()).toBe('30 s');
+  await act(async () => first.button('60 s').click());
+  await first.pick('Pick one');
+  expect(chosen()).toBe('60 s');
+  await act(async () => first.button('Make reel').click());
+  expect(first.start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'pick-one', seconds: 60 }));
+  await cleanup();
+  const again = await mount([video(1), video(2), video(3)]);
+  expect(chosen()).toBe('60 s');
+  await act(async () => again.button('Shortest').click());
+  await act(async () => again.button('Make reel').click());
+  expect(again.start.mock.lastCall![0]).not.toHaveProperty('seconds');
 });

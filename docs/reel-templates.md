@@ -48,6 +48,19 @@ Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on the
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
 
+## How long the reel is
+
+Choose **How long** above the button that makes the reel: **Shortest**, or about 15, 30, 45, 60 or 90 seconds. It starts at 30 and remembers your last choice. In the chat, name the length ("make a 45-second video of this").
+
+A longer reel shows more of your footage. No repetition is added twice:
+
+- **Repetitions:** everyone shows more of their set before their best moment. *Count the reps* counts more of the set at its real speed, *First rep, last rep* shows the ones in between, and *Rep relay* goes round more often.
+- **Moments:** the model picks up to seven moments of each clip instead of two or three. *Wait for it* builds up for longer, *Pick one* shows each thing from more sides, and *A day in seconds* uses more of the day.
+
+The opening, the big moment and the ending keep their design. The length follows whole bars of the music, so it can differ by a few seconds. When your clips are not enough, the reel is shorter and says so. **Your own words** first tries other formats that may fill it. From 20 seconds on, the first look at the clips takes longer, because the model looks at more pictures.
+
+**Shortest** is as short as the format allows, mostly 6 to 15 seconds.
+
 ## Several versions to choose from
 
 Set **How many versions** to 2, 3 or 4 to get several reels from the same settings. What you filled in is the same in each. What you left open differs:
