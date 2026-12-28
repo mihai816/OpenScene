@@ -3,6 +3,7 @@ import type { NarrationPlan, SubtitleCue } from './narrationPlan';
 import { parseNarrationPlan } from './narrationPlan';
 import { createVoiceDeliverySettings } from './voiceDelivery';
 import type { TimelineDocument, TimelineTitle } from './timelineTypes';
+import { withAddedTitles } from './trackVisibility';
 import { applyCaptionPreset, copyTitleAppearance, DEFAULT_CAPTION_PRESET_ID, isAutomaticCaptionId } from './captionStyle';
 import { parseWriterPromptText } from './writerPipeline';
 import { WRITER_STAGES } from './writerStages';
@@ -112,7 +113,7 @@ export function applySubtitleCues(timeline: TimelineDocument, plan: NarrationPla
     const caption = applyCaptionPreset({ id: `${prefix}${index + 1}`, text: cue.text, timelineStartMs: cue.startMs, timelineEndMs: cue.endMs, sizePx: 64, color: '#ffffff', positionX: 0, positionY: 0 }, DEFAULT_CAPTION_PRESET_ID);
     return priorAppearance === undefined ? caption : copyTitleAppearance(caption, priorAppearance);
   });
-  return { ...timeline, titles: [...retained, ...captions] };
+  return withAddedTitles(timeline, [...retained, ...captions]);
 }
 
 export function addSubtitleFileToTimeline(timeline: TimelineDocument, fileId: string, cues: readonly SubtitleCue[]): TimelineDocument {
@@ -128,5 +129,5 @@ export function addSubtitleFileToTimeline(timeline: TimelineDocument, fileId: st
     positionX: 0,
     positionY: 0
   }, DEFAULT_CAPTION_PRESET_ID));
-  return { ...timeline, titles: [...retained, ...captions] };
+  return withAddedTitles(timeline, [...retained, ...captions]);
 }

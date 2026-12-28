@@ -11,6 +11,7 @@ import { outputFrameFor } from '../shared/outputFrame';
 import { REEL_VERSIONS } from '../shared/reelTemplateTypes';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import type { LocalProjectSnapshot } from '../shared/timelineTypes';
+import { shownTimeline } from '../shared/trackVisibility';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { confinedAssetPaths } from './editedFrameRenderer';
 import { run } from './editPerception';
@@ -39,7 +40,7 @@ export async function renderSmallVideo(project: LocalProjectSnapshot, projectDir
     const assetPaths = await confinedAssetPaths(project, projectDirectory, new Set(timeline.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))), audibleAssetIds = new Set<string>();
     await Promise.all([...assetPaths].map(async ([id, path]) => { if ((await run(ffmpeg.executablePath, audioProbeArgs(path), signal)).ok) audibleAssetIds.add(id); }));
     const { args } = compileFfmpegTimeline({ timeline, assetPaths, audibleAssetIds, outputPath, ...frame, frameRate: EXPORT_DEFAULTS.frameRate,
-      stillAssetIds: new Set(assets.filter(asset => asset.kind === 'image').map(asset => asset.id)), assetSizes: new Map(assets.map(asset => [asset.id, asset.metadata] as const)), ...await prepareTimelineTitleFonts(ffmpeg.executablePath, timeline.titles ?? []) });
+      stillAssetIds: new Set(assets.filter(asset => asset.kind === 'image').map(asset => asset.id)), assetSizes: new Map(assets.map(asset => [asset.id, asset.metadata] as const)), ...await prepareTimelineTitleFonts(ffmpeg.executablePath, shownTimeline(timeline).titles ?? []) });
     // Words are placed in pixels of the full frame, so it is drawn whole and made small at the end.
     const small = hardwareEncodedExportArgs(args, ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-s', `${Math.round(frame.width * scale / 2) * 2}x${Math.round(frame.height * scale / 2) * 2}`]) ?? args;
     return (await run(ffmpeg.executablePath, await moveLongFilterToScript(ffmpeg.executablePath, small, join(directory, 'graph.txt')), signal)).ok ? null : 'The preview could not be drawn. Open this version in the editor to see it.';

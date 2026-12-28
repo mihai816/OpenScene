@@ -76,6 +76,7 @@ import type { ShortsService } from './shortsService';
 import type { ShortsStartInput, ShortsJob } from '../shared/shortsTypes';
 import type { ApiResponse } from '../shared/models';
 import { heardTimeline } from '../shared/trackSound';
+import { trackIsHidden } from '../shared/trackVisibility';
 import { fail } from './ipcResponses';
 import {
   extractVideoFrames,
@@ -420,6 +421,7 @@ export class OpenVideoMcpServer {
               name: track.name,
               ...(track.kind === 'audio' ? { mix: track.mix } : track.muted ? { muted: true } : {}),
               ...(track.solo ? { solo: true } : {}),
+              ...(trackIsHidden(track) ? { hidden: true } : {}),
               clips: track.clips.map((clip) => ({
                 id: clip.id,
                 assetId: clip.assetId,
@@ -440,6 +442,7 @@ export class OpenVideoMcpServer {
             // Both were invisible: an agent asked about a caption could not tell
             // one existed, let alone edit it.
             titles: (project.timeline.titles ?? []).map(({ words, ...title }) => ({ ...title, ...(words === undefined ? {} : { wordTimed: true }) })),
+            ...(project.timeline.titlesHidden ? { titlesHidden: true } : {}),
             transitions: project.timeline.transitions,
             canvas: project.timeline.canvas ?? EMPTY_CANVAS_GRAPH
           }

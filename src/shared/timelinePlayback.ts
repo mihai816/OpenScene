@@ -1,5 +1,6 @@
 import { clipTimelineEndMs, sourceTimeMsAt } from './timelineClipGeometry';
 import { heardTimeline } from './trackSound';
+import { shownTimeline } from './trackVisibility';
 import type { PersistedTimelineClip, TimelineDocument } from './timelineTypes';
 
 /**
@@ -44,7 +45,7 @@ export type ActiveClip = {
  * stacks bottom-first.
  */
 export function resolveVisibleClip(timeline: TimelineDocument, playheadMs: number): ActiveClip | null {
-  for (const track of timeline.tracks) {
+  for (const track of shownTimeline(timeline).tracks) {
     if (track.kind !== 'video') continue;
     for (const clip of track.clips) {
       if (!isClipActiveAt(clip, playheadMs)) continue;
