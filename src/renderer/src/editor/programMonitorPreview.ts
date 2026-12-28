@@ -1,6 +1,7 @@
 import { afterLeftOut, playedMsAt } from '../../../shared/leftOut';
 import type { TimelineRange } from '../../../shared/retainTimelineRanges';
 import { heardTimeline } from '../../../shared/trackSound';
+import { shownTimeline, trackIsHidden } from '../../../shared/trackVisibility';
 import { clipFadeFactor } from '../../../shared/clipFades';
 import { keyframedValue } from '../../../shared/clipKeyframes';
 import { evaluateClipMotion } from '../../../shared/clipMotion';
@@ -207,10 +208,12 @@ function audioPanGains(volume: number, mix: AudioTrackMix): Pick<ProgramMonitorA
 }
 
 export function buildProgramMonitorPreview(request: ProgramMonitorPreviewInput): ProgramMonitorPreview {
-  const input: ProgramMonitorPreviewInput = { ...request, timeline: heardTimeline(request.timeline) };
+  const input: ProgramMonitorPreviewInput = { ...request, timeline: heardTimeline(shownTimeline(request.timeline)) };
+  const hiddenTrackIds = new Set(request.timeline.tracks.filter(trackIsHidden).map((track) => track.id));
   const assetById = new Map(input.assets.map((asset) => [asset.id, asset]));
   let primaryVisualLayer: ProgramMonitorVisualLayer | null = null;
   const otherVisualLayers: ProgramMonitorVisualLayer[] = [];
+  const hiddenLayers: ProgramMonitorVisualLayer[] = [];
   let dissolve: ProgramMonitorDissolve | null = null;
   const audioLayers: ProgramMonitorAudioLayer[] = [];
 
@@ -242,7 +245,9 @@ export function buildProgramMonitorPreview(request: ProgramMonitorPreviewInput):
           sourceTimeMs,
           trackId: track.id
         };
-        if (primaryVisualLayer === null) {
+        // Still played for its sound, and never in front of a picture that can be seen.
+        if (hiddenTrackIds.has(track.id)) hiddenLayers.push(layer);
+        else if (primaryVisualLayer === null) {
           primaryVisualLayer = layer;
           // Rows are drawn separately, so a crossfade inside one previews as its cut. The export dissolves it.
           dissolve = activeClip.effects.panel ? null : dissolveAt(input, track, activeClip, assetById);
@@ -267,6 +272,9 @@ export function buildProgramMonitorPreview(request: ProgramMonitorPreviewInput):
         assertNever(track);
     }
   }
+
+  primaryVisualLayer ??= hiddenLayers.shift() ?? null;
+  otherVisualLayers.push(...hiddenLayers);
 
   if (primaryVisualLayer === null && audioLayers.length === 0) return NO_PREVIEW;
   return {

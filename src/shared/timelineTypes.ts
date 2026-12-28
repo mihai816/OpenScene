@@ -235,6 +235,8 @@ export type VideoTimelineTrack = TimelineTrackBase & {
   readonly kind: 'video';
   /** Silences the sound of its clips and keeps their picture. Absent is heard. */
   readonly muted?: boolean;
+  /** Takes its clips out of the picture and keeps their sound. Absent is shown. */
+  readonly hidden?: boolean;
 };
 
 export type AudioTimelineTrack = TimelineTrackBase & {
@@ -309,6 +311,8 @@ export type TimelineDocument = {
    * must still open. Absent and empty mean the same thing.
    */
   readonly titles?: readonly TimelineTitle[];
+  /** Takes every title and caption out of the picture. Absent is shown. */
+  readonly titlesHidden?: boolean;
   readonly canvas?: import('./videoCanvasGraph').VideoCanvasGraph;
   /** Overall loudness the export is brought to, in LUFS. Absent leaves levels as mixed. */
   readonly loudnessLufs?: number;

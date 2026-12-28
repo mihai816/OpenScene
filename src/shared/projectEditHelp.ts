@@ -4,6 +4,7 @@ import { EDITOR_OPERATION_EXAMPLES, EDITOR_OPERATION_FIELDS, EDITOR_OPERATION_NA
 import { clipTimelineEndMs } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
 import type { TimelineDocument } from './timelineTypes';
+import { trackIsHidden } from './trackVisibility';
 
 type OperationName = keyof typeof EDITOR_OPERATION_FIELDS;
 
@@ -30,10 +31,11 @@ function timelineOutline(timeline: TimelineDocument) {
     tracks: timeline.tracks.map(track => {
       const clips = track.clips.slice(0, room);
       room -= clips.length;
-      return { trackId: track.id, kind: track.kind,
+      return { trackId: track.id, kind: track.kind, ...(trackIsHidden(track) ? { hidden: true } : {}),
         clips: clips.map(clip => ({ clipId: clip.id, assetId: clip.assetId, startMs: clip.timelineStartMs, endMs: clipTimelineEndMs(clip) })),
         ...(clips.length < track.clips.length ? { clipsNotListed: track.clips.length - clips.length } : {}) };
     }),
+    ...(timeline.titlesHidden ? { titlesHidden: true } : {}),
     titles: titles.slice(0, OUTLINE_LIMIT).map(title => ({ titleId: title.id, text: title.text.slice(0, 40), startMs: title.timelineStartMs, endMs: title.timelineEndMs })),
     ...(titles.length > OUTLINE_LIMIT ? { titlesNotListed: titles.length - OUTLINE_LIMIT } : {})
   };

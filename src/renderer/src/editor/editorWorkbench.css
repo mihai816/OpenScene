@@ -227,6 +227,8 @@
   min-block-size: 34px;
   min-height: 34px;
 }
+.timeline-subtitle-track .timeline-track__name { flex: 1 1 0; min-inline-size: 0; }
+.timeline-subtitle-track__lane[data-hidden] { opacity: 0.55; }
 .timeline-subtitle-cue {
   position: absolute;
   inset-block: 4px;
@@ -260,9 +262,10 @@
 
 .timeline-panel .timeline-toolbar-button { inline-size: var(--os-ui-height-sm); block-size: var(--os-ui-height-sm); }
 .timeline-panel .timeline-track-button { inline-size: 20px; block-size: 18px; font-size: var(--os-font-size-xs); }
+.timeline-panel .timeline-track-button[data-labelled] { flex: none; inline-size: auto; gap: 3px; padding-inline: var(--os-space-1); }
 .timeline-panel .timeline-track-button[data-insert] { inline-size: auto; padding-inline: var(--os-space-1); }
 .timeline-track-button[data-tone="danger"][aria-pressed="true"] { color: var(--os-ui-danger); background: var(--os-ui-danger-bg); }
-.timeline-track-button[data-tone="warning"][aria-pressed="true"] { color: var(--os-ui-warn); background: var(--os-ui-warn-bg); }
+.timeline-track-button[data-tone="warning"]:is([aria-pressed="true"], [data-on="true"]) { color: var(--os-ui-warn); background: var(--os-ui-warn-bg); }
 
 /* In compact desktop windows, Properties moves into the right resource sidebar
    so the center workbench stays a bounded monitor + timeline grid without

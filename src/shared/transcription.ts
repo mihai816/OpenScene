@@ -1,6 +1,7 @@
 import { parseSubtitleCues, type SubtitleCue } from './narrationPlan';
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import type { TimelineDocument, TimelineTitle } from './timelineTypes';
+import { withAddedTitles } from './trackVisibility';
 import { applyCaptionPreset, copyTitleAppearance, DEFAULT_CAPTION_PRESET_ID, isAutomaticCaptionId } from './captionStyle';
 import { timelineTimeMsAt } from './timelineClipGeometry';
 
@@ -138,7 +139,7 @@ export function applyTranscriptionCues(timeline: TimelineDocument, drafts: Trans
   }
   if (captions.length === 0) throw new Error('No transcript cues overlap the placed source clips.');
   captions.sort((left, right) => left.timelineStartMs - right.timelineStartMs || left.timelineEndMs - right.timelineEndMs || left.id.localeCompare(right.id));
-  return { ...timeline, titles: [...retained, ...captions] };
+  return withAddedTitles(timeline, [...retained, ...captions]);
 }
 
 export { isAutomaticCaptionId } from './captionStyle';

@@ -1,6 +1,7 @@
 import { DEFAULT_TITLE, type TimelineDocument, type TimelineTitle } from './timelineTypes';
 import { parseCaptionWords } from './captionWords';
 import { parseTimelineTitleStyle } from './captionStyle';
+import { withAddedTitles } from './trackVisibility';
 
 /**
  * Adding, editing and removing the words on a cut.
@@ -25,7 +26,7 @@ export function addTitle(
     timelineStartMs: startMs,
     timelineEndMs: startMs + DEFAULT_TITLE_LENGTH_MS
   };
-  return { ...timeline, titles: [...(timeline.titles ?? []), title] };
+  return withAddedTitles(timeline, [...(timeline.titles ?? []), title]);
 }
 
 /**
