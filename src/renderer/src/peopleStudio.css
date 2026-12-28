@@ -30,4 +30,4 @@
 .people-video__head strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-video__head small { flex: none; color: var(--os-ui-fg-muted); }
 .people-all summary { cursor: pointer; font-size: var(--type-control); padding-block: var(--os-space-1); }
-.people-warning { color: var(--os-ui-warn, #f5a524); }
+.people-studio .people-warning { color: var(--os-ui-warn, #f5a524); }

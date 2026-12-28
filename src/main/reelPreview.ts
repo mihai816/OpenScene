@@ -79,7 +79,7 @@ export class ReelPreviewService {
       if (!project) return fail('PROJECT_NOT_FOUND', 'This version no longer exists.');
       if (timelineDurationMs(project.timeline) <= 0) return fail('INVALID_INPUT', 'This version is empty.');
       // An edit that changed after its preview needs a new one.
-      const key = JSON.stringify([projectId, project.timeline]), known = this.previews.get(key);
+      const key = JSON.stringify([projectId, project.timeline, project.assets.flatMap(asset => asset.leftOut ? [[asset.id, asset.leftOut]] : [])]), known = this.previews.get(key);
       if (known) return ok({ url: reelPreviewUrl(known.id) });
       // Whatever a crash left behind belongs to nobody now.
       await (this.emptied ??= rm(this.directory, { recursive: true, force: true }).then(async () => { await mkdir(this.directory, { recursive: true }); }));
