@@ -4,6 +4,7 @@ export const IPC_CHANNELS = {
   reelTemplateStart: 'reel-template:start',
   reelTemplateGet: 'reel-template:get',
   reelTemplateCancel: 'reel-template:cancel',
+  reelPreview: 'reel:preview',
   reelReview: 'reel:review',
   shortsStart: 'shorts:start',
   shortsGet: 'shorts:get',

@@ -126,7 +126,7 @@ export type Storyboard = {
   /** When the music steps back for the sound of the clip. */ readonly hush?: { readonly fromMs: number; readonly toMs: number };
   readonly shots: readonly ReelShot[]; readonly texts: readonly ReelText[]; readonly warnings: readonly string[];
 };
-export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined };
+export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined };
 /** How much light a dark clip needs so its neighbours do not make it look dead. A bright one stays as it is. */
 export function liftFor(clip: ClipFacts): number {
   const scene = clip.motion?.scene;
@@ -637,7 +637,7 @@ function firstRepLastRep(template: ReelTemplate, lifters: readonly Lifter[], cho
   // Both at once and with the numbers in between: one picture without sound tells the whole joke.
   const { width, height } = lead.clip, tall = (lead.late.tall ?? 0.2) * height * Math.max(1_080 / width, 960 / height), near = Math.max(1, Math.min(2.2, 400 / tall)), face = lead.late.at ?? lead.point;
   for (const [index, part] of [fresh(lead, 4, 0.55), slow(lead.clip, lead.late.timeMs, 4, 0.12)].entries()) board.put(lead.clip, [part], 0, { layer: index, place: { kind: 'row', row: index + 1, rows: 2 }, point: { x: face.x, y: Math.min(1, face.y + 0.04) }, zoom: near, heard: index * 0.5, reason: index ? `Repetition ${lead.rep} of someone with a lively face` : 'The same person at the first repetition' });
-  board.say('hook', fill(choices.hook ?? `REP 1 VS REP ${lead.rep}`, count), 0, 4, { x: 0, y: 0, width: 940, height: 200 });
+  board.say('hook', fill(choices.hook ?? (choices.turn ? template.hooks[0]! : `REP 1 VS REP ${lead.rep}`), count), 0, 4, { x: 0, y: 0, width: 940, height: 200 });
   // The first pair explains the joke. After that the calm half is quickly understood, so the face gets the time, and the best one the most. Together they fill whole bars.
   const others = 3 * (count - 1) + 1, last = Math.ceil((others + 5) / 4) * 4 - others - 1;
   let at = 4;
@@ -943,7 +943,7 @@ function pickOne(template: ReelTemplate, clips: readonly ClipFacts[], choices: T
 }
 
 function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
-  const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length), promised = choices.hook ? undefined : choices.about,
+  const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length), promised = choices.hook && !choices.turn ? undefined : choices.about,
     most = (clip: ClipFacts): number => clip.assetId === promised ? Infinity : Math.max(...clip.looks!.map(look => look.interest)), thing = (clip: ClipFacts): string | undefined => clip.looks![0]!.thing?.toLowerCase();
   // The same view twice looks like a mistake. The better one stays, as long as enough others are left.
   const once = seen.filter((clip, index) => !thing(clip) || !seen.some((other, place) => other !== clip && thing(other) === thing(clip) && (most(other) > most(clip) || most(other) === most(clip) && place < index))), used = (once.length >= Math.max(5, template.minClips) ? once : seen).slice(0, template.maxClips);
@@ -982,9 +982,29 @@ function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choic
   return board.story(template, at, 4, sound, bpm, choices.look ?? 'vivid');
 }
 
-export function planReelTemplate(id: string, clips: readonly ClipFacts[], choices: TemplateChoices = {}): StoryResult {
-  const template = reelTemplate(id);
-  if (!template) return refuse(`Choose a template: ${REEL_TEMPLATES.map(item => item.id).join(', ')}.`);
+const turned = <Item>(list: readonly Item[], by: number): readonly Item[] => list.map((_, index) => list[(index + by) % list.length]!);
+/** The beat for another version. */
+export const turnedSound = (sound: ReelSoundId, turn: number): ReelSoundId => REEL_SOUNDS[(REEL_SOUNDS.findIndex(item => item.id === sound) + turn) % REEL_SOUNDS.length]!.id;
+
+/** Another version of the same clips and choices: other opening words, and someone or something else first. Whatever the user chose stays. */
+function anotherTake(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices): readonly [ReelTemplate, readonly ClipFacts[], TemplateChoices] {
+  const turn = choices.turn ?? 0;
+  if (!turn) return [template, clips, choices];
+  if (template.id === 'day-in-seconds') {
+    // The clip that the words name has to be in view with them. Words that name none would promise something else, so they go.
+    const names = (text: string): readonly string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 3), wanted = names(choices.suggested ?? '');
+    const seen = clips.filter(clip => clip.looks?.length), named = seen.find(clip => clip.looks!.some(look => names(`${look.thing ?? ''} ${look.seen}`).some(word => wanted.includes(word))));
+    const most = (clip: ClipFacts): number => Math.max(...clip.looks!.map(look => look.interest)), next = turned([...seen].sort((left, right) => most(right) - most(left)), turn)[0];
+    return [template, clips, { ...choices, about: (choices.hook ? next : named ?? next)?.assetId, suggested: named ? choices.suggested : undefined }];
+  }
+  const ordered = template.id === 'who-did-it-best' || template.id === 'rep-relay' || template.id === 'pick-one';
+  return [{ ...template, hooks: turned(template.hooks, turn) }, ordered ? turned(clips, turn) : clips, choices];
+}
+
+export function planReelTemplate(id: string, given: readonly ClipFacts[], wanted: TemplateChoices = {}): StoryResult {
+  const usual = reelTemplate(id);
+  if (!usual) return refuse(`Choose a template: ${REEL_TEMPLATES.map(item => item.id).join(', ')}.`);
+  const [template, clips, choices] = anotherTake(usual, given, wanted);
   const sound = choices.sound ?? template.sound, bpm = choices.bpm ?? REEL_SOUNDS.find(item => item.id === sound)?.bpm ?? 120;
   if (template.finds === 'moments') return (template.id === 'wait-for-it' ? waitForIt : template.id === 'pick-one' ? pickOne : dayInSeconds)(template, clips, choices, bpm, sound);
   const withReps = clips.filter(clip => clip.motion?.reps.length);

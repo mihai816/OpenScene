@@ -233,6 +233,18 @@ describe('a reel from a template', () => {
       expect((await shotsOf(plan.planId)).template).toBe('day-in-seconds');
       expect(plan.summary).not.toContain('A contest.');
     });
+    it('tries its second idea for the second version, and keeps what the user chose', async () => {
+      const ids = await importVideos(8), reels = service();
+      const model = drafting(8, { template: 'day-in-seconds', second: 'pick-one', clips: [1, 2, 3, 4, 5, 6], why: 'A mix.', sound: 'sunny', unmet: '' });
+      const job = await finished(reels, { projectId: project.id, templateId: 'auto', versions: 3, assetIds: ids.slice(0, 6), ending: 'My ending', look: 'vivid' }, model);
+      expect(job).toMatchObject({ state: 'done', making: { version: 3, of: 3 } });
+      const stories = await storiesOf(job.results);
+      expect(stories.map(story => story.template)).toEqual(['day-in-seconds', 'pick-one', 'day-in-seconds']);
+      expect(stories.every(story => story.look === 'vivid' && story.texts.some(text => text.text === 'My ending'))).toBe(true);
+      expect(stories.flatMap(story => story.shots).every(shot => ids.slice(0, 6).includes(shot.assetId))).toBe(true);
+      expect(stories[2]!.sound).not.toBe(stories[0]!.sound);
+      expect(job.results.map(item => item.summary.includes('A mix.'))).toEqual([true, false, true]);
+    });
     it('still makes a draft when the decision cannot be read, and says what it needs without a model', async () => {
       await importVideos(4);
       const plan = ok(await service().plan({ projectId: project.id, templateId: 'auto' }, drafting(4, { template: 'nonsense' }), live()));
@@ -240,6 +252,39 @@ describe('a reel from a template', () => {
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, null, live())).toMatchObject({ success: false, error: expect.stringContaining('needs a model that can see your videos') });
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, 'Allow Claude first.', live())).toMatchObject({ success: false, error: 'Allow Claude first.' });
     });
+  });
+  const finished = async (reels: TemplateReelService, input: Parameters<TemplateReelService['start']>[0], model: FootageModel | null) => {
+    const { id } = reels.start(input, model);
+    for (;;) { const job = reels.get(id)!; if (job.state !== 'running') return job; await new Promise(resolve => setTimeout(resolve, 10)); }
+  };
+  const storiesOf = async (results: readonly { readonly projectId: string }[]): Promise<readonly Storyboard[]> => Promise.all(results.map(async ({ projectId }) => {
+    const { reelPlanId } = (await projects.open(projectId))!.editVersion!;
+    return (JSON.parse(await readFile(join(root, 'plans', `template-${reelPlanId}.json`), 'utf8')) as { readonly story: Storyboard }).story;
+  }));
+  it('makes versions that differ only in what was left open, and looks at the clips once', async () => {
+    const assetIds = await importVideos(3), reels = service(), input = { projectId: project.id, templateId: 'who-did-it-best', assetIds };
+    const open = await finished(reels, { ...input, versions: 3 }, null), stories = await storiesOf(open.results);
+    expect(open.results).toHaveLength(3);
+    expect(open.note).toBeUndefined();
+    expect(reads).toBe(3);
+    expect(new Set(open.results.map(item => item.opening)).size).toBe(3);
+    expect(new Set(stories.map(story => story.shots[0]!.assetId)).size).toBe(3);
+    expect(new Set(stories.map(story => story.sound)).size).toBe(3);
+    // The first one is what a single press makes.
+    const [single] = await storiesOf((await finished(service(), input, null)).results);
+    expect(single).toEqual(stories[0]);
+    const fixed = await storiesOf((await finished(reels, { ...input, versions: 3, hook: 'Mine', sound: 'tension', look: 'vivid' }, null)).results);
+    expect(fixed).toHaveLength(3);
+    expect(fixed.every(story => story.sound === 'tension' && story.look === 'vivid' && story.texts.find(text => text.role === 'hook')!.text === 'Mine')).toBe(true);
+  });
+  it('says so when the settings leave nothing to vary, and keeps finished versions when it is stopped', async () => {
+    const [clip] = await importVideos(1);
+    const same = await finished(service(), { projectId: project.id, templateId: 'count-the-reps', assetIds: [clip!], hook: 'Mine', sound: 'phonk', versions: 3 }, null);
+    expect(same).toMatchObject({ state: 'done', results: [{ opening: 'Mine' }], note: expect.stringContaining('leave too little open') });
+    const reels = service({ onChildSaved: () => { setTimeout(() => { reels.cancel(id); }, 0); } }), { id } = reels.start({ projectId: project.id, templateId: 'count-the-reps', assetIds: [clip!], versions: 4 }, null);
+    await expect.poll(() => reels.get(id)!.state, { timeout: 15_000 }).toBe('cancelled');
+    expect(reels.get(id)!.results.length).toBeGreaterThan(0);
+    expect(reels.get(id)!.results.length).toBeLessThan(4);
   });
   it('cuts to the tempo of an Instagram song and leaves the music to Instagram', async () => {
     const assetIds = await importVideos(3), asked: string[] = [], reels = service({ songTempo: async id => { asked.push(id); return { bpm: 100, firstBeatMs: 150 }; } });

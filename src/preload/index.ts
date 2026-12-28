@@ -135,6 +135,7 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   reelTemplateStart(input: ReelTemplateStartInput): Promise<ApiResponse<ReelTemplateJob>>;
   reelTemplateGet(jobId: string): Promise<ApiResponse<ReelTemplateJob>>;
   reelTemplateCancel(jobId: string): Promise<ApiResponse<{ accepted: boolean }>>;
+  reelPreview(projectId: string): Promise<ApiResponse<{ readonly url: string }>>;
   reelReview(input: ReelReviewInput): Promise<ApiResponse<ReelReview>>;
   shortsStart(input: ShortsStartInput): Promise<ApiResponse<ShortsJob>>;
   shortsGet(input: ShortsJobInput): Promise<ApiResponse<ShortsJob>>;
@@ -323,6 +324,7 @@ const videoTool: VideoToolApi = {
   reelTemplateStart: input => ipcRenderer.invoke(IPC_CHANNELS.reelTemplateStart, input) as Promise<ApiResponse<ReelTemplateJob>>,
   reelTemplateGet: jobId => ipcRenderer.invoke(IPC_CHANNELS.reelTemplateGet, jobId) as Promise<ApiResponse<ReelTemplateJob>>,
   reelTemplateCancel: jobId => ipcRenderer.invoke(IPC_CHANNELS.reelTemplateCancel, jobId) as Promise<ApiResponse<{ accepted: boolean }>>,
+  reelPreview: projectId => ipcRenderer.invoke(IPC_CHANNELS.reelPreview, projectId) as Promise<ApiResponse<{ readonly url: string }>>,
   reelReview: input => ipcRenderer.invoke(IPC_CHANNELS.reelReview, input) as Promise<ApiResponse<ReelReview>>,
   shortsStart: input => ipcRenderer.invoke(IPC_CHANNELS.shortsStart, input) as Promise<ApiResponse<ShortsJob>>,
   shortsGet: input => ipcRenderer.invoke(IPC_CHANNELS.shortsGet, input) as Promise<ApiResponse<ShortsJob>>,

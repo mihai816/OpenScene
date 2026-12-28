@@ -8,6 +8,7 @@ export type MediaPlaybackResolver = {
   openGeneratedSpeechSource?(jobId: string): Promise<OpenedAssetPlaybackSource | null>;
   openGeneratedVideoSource?(jobId: string): Promise<OpenedAssetPlaybackSource | null>;
   openFinishedSoundSource?(id: string): Promise<OpenedAssetPlaybackSource | null>;
+  openReelPreviewSource?(id: string): Promise<OpenedAssetPlaybackSource | null>;
 };
 
 function notFound(): Response {
@@ -131,6 +132,17 @@ export function createTimelineAssetRequestHandler(
       resolver.openFinishedSoundSource !== undefined
     ) {
       const source = await resolver.openFinishedSoundSource(segments[0]);
+      return source === null ? notFound() : streamAssetResponse(request, source);
+    }
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      url.hostname === 'reel-preview' &&
+      segments.length === 1 &&
+      segments[0] !== undefined &&
+      isOpaqueId(segments[0]) &&
+      resolver.openReelPreviewSource !== undefined
+    ) {
+      const source = await resolver.openReelPreviewSource(segments[0]);
       return source === null ? notFound() : streamAssetResponse(request, source);
     }
     const projectId = segments[0];

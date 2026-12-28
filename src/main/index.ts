@@ -122,6 +122,7 @@ import { ReelService } from './reelService';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
 import { renderEditedFrames } from './editedFrameRenderer';
+import { ReelPreviewService, renderSmallVideo } from './reelPreview';
 import { ReelReviewError, ReelReviewService } from './reelReviewService';
 import { discoverFfmpeg } from './ffmpegDiscovery';
 import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
@@ -190,6 +191,8 @@ const jevConfigStore = new JevConfigStore(app.getPath('userData'));
 const subjectTracking = new SubjectTrackingSetting(app.getPath('userData'));
 const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
   new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
+const reelPreviews = new ReelPreviewService(join(app.getPath('userData'), 'reel-previews'), projectId => projectStore.open(projectId),
+  async (project, outputPath, signal) => renderSmallVideo(project, await projectStore.resolveDirectory(project.id), outputPath, signal));
 const footageSharing = new FootageSharingStore(app.getPath('userData'));
 let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
@@ -700,6 +703,7 @@ async function installIpcHandlers(): Promise<void> {
     return job ? ok(job) : fail('JOB_NOT_FOUND', 'That reel is no longer being made.');
   });
   ipcMain.handle(IPC_CHANNELS.reelTemplateCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && templateReels.cancel(jobId) }));
+  ipcMain.handle(IPC_CHANNELS.reelPreview, (_event, projectId: unknown) => reelPreviews.prepare(projectId));
   ipcMain.handle(IPC_CHANNELS.reelReview, async (_event, payload: unknown) => {
     const input = parseReelReviewInput(payload);
     if (!input) return fail('INVALID_INPUT', 'Choose an edit and a model first.');
@@ -916,7 +920,8 @@ app.whenReady().then(async () => {
   registerTimelineAssetProtocol({
     openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
     openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId),
-    openFinishedSoundSource: id => finishedSound.open(id)
+    openFinishedSoundSource: id => finishedSound.open(id),
+    openReelPreviewSource: id => reelPreviews.open(id)
   });
   await installIpcHandlers();
   createWindow();
@@ -963,6 +968,7 @@ app.on('before-quit', event => {
     activeAgentChatSessions?.shutdown(),
     speechGeneration.shutdown(),
     finishedSound.dispose(),
+    reelPreviews.dispose(),
     comfyShots.shutdown(),
     Promise.resolve(templateReels.shutdown()),
     shortsService.shutdown(),

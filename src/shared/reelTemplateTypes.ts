@@ -1,4 +1,4 @@
-import { REEL_SOUNDS, reelTemplate, type ReelSoundId } from './reelTemplates';
+import { REEL_SOUNDS, reelTemplate, type ReelSoundId, type ReelTemplateId } from './reelTemplates';
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import { VISUAL_EFFECT_PRESETS } from './visualEffectPresets';
 
@@ -21,27 +21,36 @@ export type TemplateReelInput = {
   readonly look?: string | undefined;
   /** A song from Instagram. It sets the tempo and is added when the reel is published, so the reel itself stays without music. */
   readonly instagramSongId?: string | undefined;
+  /** The templates of the versions that already exist. The next one is made to differ from them in what was left open. */
+  readonly made?: readonly ReelTemplateId[] | undefined;
 };
-export type ReelTemplateStartInput = TemplateReelInput & { readonly modelId?: string; readonly ollamaBaseUrl?: string };
+export type ReelTemplateStartInput = Omit<TemplateReelInput, 'made'> & { readonly modelId?: string; readonly ollamaBaseUrl?: string; /** How many to make, to choose from. One when left out. */ readonly versions?: number };
 export type ReelWords = { /** The clip that the first opening line is about. */ readonly about?: string; readonly hooks: readonly string[]; readonly caption: string; readonly hashtags: readonly string[] };
 export type ReelTemplateJob = {
   readonly id: string; readonly projectId: string; readonly state: 'running' | 'done' | 'failed' | 'cancelled';
   readonly stage: ReelTemplateStage; readonly percent?: number; readonly error?: string;
-  readonly result?: { readonly projectId: string; readonly name: string; readonly durationMs: number; readonly summary: string; readonly words: ReelWords | null };
+  /** Which of several versions is being made now. */
+  readonly making?: { readonly version: number; readonly of: number };
+  /** Every version that is saved, also while others are still being made or after they were stopped. */
+  readonly results: readonly ReelResult[];
+  /** Why there are fewer versions than asked for. */
+  readonly note?: string;
 };
+export type ReelResult = { readonly projectId: string; readonly name: string; readonly durationMs: number; readonly summary: string; readonly words: ReelWords | null; /** The opening words on screen, on one line. */ readonly opening: string };
 export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-media';
 
-export const REEL_TEMPLATE_CLIPS = 20;
+export const REEL_TEMPLATE_CLIPS = 20, REEL_VERSIONS = 4;
 /** Not a template: the app looks at all the footage and chooses the template, the clips and their order. */
 export const REEL_DRAFT = 'auto', REEL_DRAFT_CLIPS = 60;
 export const REEL_TEXT_LIMIT = 80, REEL_WEIGHT_LIMIT = 14, REEL_WISH_LIMIT = 500;
 
 const short = (value: unknown, limit: number): boolean => value === undefined || typeof value === 'string' && value.length <= limit;
 export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'wish', 'instagramSongId', 'modelId', 'ollamaBaseUrl'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'wish', 'instagramSongId', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
   const { projectId, templateId, assetIds, sound, look } = value;
   if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || templateId !== REEL_DRAFT && !reelTemplate(templateId)) return null;
-  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > REEL_TEMPLATE_CLIPS || assetIds.some(id => typeof id !== 'string'))) return null;
+  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (templateId === REEL_DRAFT ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
+  if (value.versions !== undefined && !(Number.isInteger(value.versions) && (value.versions as number) >= 1 && (value.versions as number) <= REEL_VERSIONS)) return null;
   if (sound !== undefined && sound !== 'none' && !REEL_SOUNDS.some(item => item.id === sound)) return null;
   if (value.instagramSongId !== undefined && (typeof value.instagramSongId !== 'string' || !/^\d{1,40}$/u.test(value.instagramSongId))) return null;
   if (look !== undefined && !VISUAL_EFFECT_PRESETS.some(item => item.id === look)) return null;

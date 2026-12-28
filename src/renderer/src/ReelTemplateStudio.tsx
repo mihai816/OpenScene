@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import { beatWav } from '../../shared/beatSynth';
 import { needsModel, REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplate, type ReelTemplateId } from '../../shared/reelTemplates';
-import { REEL_DRAFT, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelTemplateJob, type ReelTemplateStage } from '../../shared/reelTemplateTypes';
+import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { VISUAL_EFFECT_PRESETS } from '../../shared/visualEffectPresets';
 import { Button, Input, Textarea } from '../components/ui';
@@ -20,15 +20,19 @@ import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './reelTemplateStudio.css';
 
 const STAGES: Record<ReelTemplateStage, string> = { 'analyzing-footage': 'Watching the clips…', planning: 'Planning the cuts…', 'copying-media': 'Building the reel…' };
-/** The project whose reel is being made outlives this page, so leaving and coming back finds it. */
-const runningJobs = new Map<string, string>();
+/** The last reel of each project outlives this page, so leaving and coming back finds it, and the versions to choose from. */
+const latestJobs = new Map<string, string>();
+const deletedVersions = new Set<string>();
+/** The format is a choice like any other: a template, or whatever fits what was asked for. */
+type Format = ReelTemplateId | typeof REEL_DRAFT;
 /** Reels that are made for the Instagram song of their project, and so take it over. */
 const songJobs = new Set<string>();
 /** What was typed stays while somebody connects a model or Instagram in Settings. */
 const typedWishes = new Map<string, string>();
 
 /** Each template drawn as its own rhythm: the shots along the bottom, the picture above. */
-const PICTURES: Record<ReelTemplateId, { readonly beats: readonly number[]; readonly big: string; readonly grid?: true }> = {
+const PICTURES: Record<Format, { readonly beats: readonly number[]; readonly big: string; readonly grid?: true }> = {
+  [REEL_DRAFT]: { beats: [3, 1, 2, 1, 1, 4], big: '“…”' },
   'who-did-it-best': { beats: [1, 1, 1, 1, 3, 3, 3, 7], big: '1 2 3', grid: true },
   'rep-relay': { beats: [4, 4, 2, 2, 2, 1, 1, 1, 1, 4], big: '∞' },
   'which-one-are-you': { beats: [1, 1, 1, 3, 3, 3, 4, 4], big: '☺ ?', grid: true },
@@ -39,7 +43,7 @@ const PICTURES: Record<ReelTemplateId, { readonly beats: readonly number[]; read
   'day-in-seconds': { beats: [2, 2, 1, 1, 2, 1, 1, 2, 2, 2], big: '24h' }
 };
 
-function TemplatePicture({ id }: { readonly id: ReelTemplateId }): ReactElement {
+function TemplatePicture({ id }: { readonly id: Format }): ReactElement {
   const { beats, big, grid } = PICTURES[id], total = beats.reduce((sum, beat) => sum + beat, 0);
   return <span className="reel-template__picture" aria-hidden="true">
     {grid ? <span className="reel-template__grid">{[1, 2, 3, 4].map(number => <i key={number}>{number}</i>)}</span> : <b>{big}</b>}
@@ -75,6 +79,28 @@ function ClipCard({ asset, label, projectId, order, disabled, onToggle }: { read
   </button>;
 }
 
+/** One finished version, to watch it beside the others. */
+function VersionCard({ result, number, chosen, disabled, onChoose }: { readonly result: ReelResult; readonly number: number; readonly chosen: boolean; readonly disabled: boolean; readonly onChoose: () => void }): ReactElement {
+  const { t } = useI18n();
+  const [url, setUrl] = useState(''), [problem, setProblem] = useState('');
+  useEffect(() => {
+    let active = true;
+    void window.videoTool.reelPreview(result.projectId).then(response => { if (active) { if (response.ok) setUrl(response.value.url); else setProblem(response.error.message); } })
+      .catch(() => { if (active) setProblem('The preview could not be drawn. Open this version in the editor to see it.'); });
+    return () => { active = false; };
+  }, [result.projectId]);
+  const name = t('Version {number}', { number });
+  return <li className="reel-version" data-chosen={chosen || undefined}>
+    {url ? <video src={url} controls loop playsInline preload="auto" aria-label={name}
+      onPlay={event => { for (const other of event.currentTarget.closest('ol')?.querySelectorAll('video') ?? []) if (other !== event.currentTarget) other.pause(); }} />
+      : <span className="reel-version__waiting" role={problem ? 'alert' : 'status'}>{t(problem || 'Drawing the preview…')}</span>}
+    <strong>{name} · {formatDuration(result.durationMs)}</strong>
+    <span>{result.name}</span>
+    {result.opening && <span>“{result.opening}”</span>}
+    <Button size="sm" variant={chosen ? 'primary' : 'default'} aria-pressed={chosen} disabled={disabled} title={t('Shows what you can do with this version.')} onClick={onChoose}>{t(chosen ? 'Chosen' : 'Choose this one')}</Button>
+  </li>;
+}
+
 /** A few seconds of the chosen beat, through its drop. */
 function useSoundPreview(): { readonly playing: string; readonly toggle: (id: ReelSoundId) => void; readonly stop: () => void } {
   const [playing, setPlaying] = useState(''), context = useRef<AudioContext | null>(null);
@@ -106,11 +132,13 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const videos = useMemo(() => (project?.assets ?? []).filter(asset => asset.kind === 'video'), [project?.assets]);
   const labels = useMemo(() => shortNames(videos.map(video => video.displayName)), [videos]);
   const songs = (project?.assets ?? []).filter(asset => asset.kind === 'audio');
-  const [templateId, setTemplateId] = useState<ReelTemplateId>('who-did-it-best');
-  const template = REEL_TEMPLATES.find(item => item.id === templateId)! as ReelTemplate;
+  const [templateId, setTemplateId] = useState<Format>(REEL_DRAFT), own = templateId === REEL_DRAFT;
+  const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set()), [onlyClip, setOnlyClip] = useState('');
-  /** What to make in the user's own words, and whether the last reel came from those or from a template. */
-  const [wish, setWish] = useState(() => typedWishes.get(projectId) ?? typedWishes.get('') ?? ''), [fromWish, setFromWish] = useState(true);
+  const [wish, setWish] = useState(() => typedWishes.get(projectId) ?? typedWishes.get('') ?? '');
+  const [versions, setVersions] = useState(1), [picked, setPicked] = useState(''), [removing, setRemoving] = useState<'' | 'ask' | 'busy' | 'failed'>('');
+  /** What the last reel was made from, to make the same one with other opening words. */
+  const lastRequest = useRef<ReelTemplateStartInput | null>(null);
   const { song } = useInstagramSong(project?.id);
   const [copied, setCopied] = useState<string | null>(null);
   const [hook, setHook] = useState(''), [ending, setEnding] = useState(''), [weight, setWeight] = useState('');
@@ -118,11 +146,13 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const [job, setJob] = useState<ReelTemplateJob | null>(null), [starting, setStarting] = useState(false), [error, setError] = useState('');
   const [dropping, setDropping] = useState(false), [adding, setAdding] = useState<'' | 'busy' | 'failed'>('');
   const preview = useSoundPreview();
-  const single = template.maxClips === 1;
+  const single = template?.maxClips === 1, minClips = template?.minClips ?? 1;
   const chosen = single ? videos.filter(video => video.id === (videos.some(item => item.id === onlyClip) ? onlyClip : videos[0]?.id)) : videos.filter(video => !leftOut.has(video.id));
   // The length is known only once the reel is planned, which then fills in the seconds.
-  const filled = (line: string): string => line.replaceAll('{count}', String(Math.max(chosen.length, template.minClips))).replaceAll('{seconds}', '…');
-  const running = job?.state === 'running', busy = starting || running;
+  const filled = (line: string): string => line.replaceAll('{count}', String(Math.max(chosen.length, minClips))).replaceAll('{seconds}', '…');
+  const running = job?.state === 'running', busy = starting || running || removing === 'busy';
+  /** Reps can be counted in whatever is made from own words too. */
+  const asksWeight = own || templateId === 'count-the-reps';
   /** The reel that was told to stop. That takes a moment, and without a word people press again. */
   const [stopping, setStopping] = useState('');
   const modelId = localChatRuntime ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : selectedModel.id;
@@ -132,7 +162,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   useEffect(() => { if (jobState) outcome.current?.scrollIntoView?.({ block: jobState === 'running' ? 'nearest' : 'start', behavior: 'smooth' }); }, [jobState]);
   const jobId = job?.id;
   useEffect(() => {
-    const id = running ? jobId : runningJobs.get(projectId);
+    const id = running ? jobId : latestJobs.get(projectId);
     if (!id) return;
     let active = true, timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async (): Promise<void> => {
@@ -143,12 +173,12 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
         if (response.ok) {
           setJob(response.value);
           again = response.value.state === 'running';
-          if (response.value.state === 'done') {
-            if (response.value.result && songJobs.delete(id)) takeSongOver(projectId, response.value.result.projectId);
+          if (response.value.state !== 'running' && response.value.results.length > 0) {
             void editor.refreshProjects();
           }
-        } else { again = false; setJob(null); setError(response.error.message); }
-        if (!again) runningJobs.delete(projectId);
+          if (songJobs.has(id)) for (const result of response.value.results) takeSongOver(projectId, result.projectId);
+          if (!again) { songJobs.delete(id); if (response.value.results.length === 0) latestJobs.delete(projectId); }
+        } else { again = false; setJob(null); latestJobs.delete(projectId); if (running) setError(response.error.message); }
       } catch { /* The next look can still find it. */ }
       if (active && again) timer = setTimeout(() => void poll(), 700);
     };
@@ -175,63 +205,98 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     const added = await add(['audio']);
     if (added?.[0]) setSound(`song:${added[0].id}`);
   };
+  const choose = (id: Format): void => {
+    // Words of your own stay. An idea belongs to its template.
+    if (template?.hooks.some(line => filled(line) === hook)) setHook('');
+    setTemplateId(id);
+  };
   const drop = (event: DragEvent): void => {
     event.preventDefault();
     setDropping(false);
     if (!busy && event.dataTransfer.files.length > 0) void addClips([...event.dataTransfer.files]);
   };
-  const make = async (draft?: { readonly hook?: string }): Promise<void> => {
+  const request = (): ReelTemplateStartInput => ({
+    projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
+    ...(hook.trim() ? { hook: hook.trim() } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
+    ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
+    ...(look ? { look } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
+  });
+  const make = async (input: ReelTemplateStartInput): Promise<void> => {
     if (busy || !project) return;
-    setFromWish(draft !== undefined);
     preview.stop();
     setStarting(true);
     setError('');
+    setPicked('');
+    setRemoving('');
     try {
       if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-      const response = await window.videoTool.reelTemplateStart({
-        projectId, ...(draft ? { templateId: REEL_DRAFT, ...(wish.trim() ? { wish: wish.trim() } : {}), ...(draft.hook ? { hook: draft.hook } : {}), ...(song ? { instagramSongId: song.id } : {}) } : { templateId, assetIds: chosen.map(video => video.id),
-        ...(hook.trim() ? { hook: hook.trim() } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}), ...(templateId === 'count-the-reps' && weight.trim() ? { weight: weight.trim() } : {}),
-        ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
-        ...(look ? { look } : {}) }), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
-      });
-      if (response.ok) { runningJobs.set(projectId, response.value.id); if (song && (draft || !sound)) songJobs.add(response.value.id); setJob(response.value); } else setError(response.error.message);
+      const response = await window.videoTool.reelTemplateStart(input);
+      if (response.ok) { lastRequest.current = input; latestJobs.set(projectId, response.value.id); if (input.instagramSongId) songJobs.add(response.value.id); setJob(response.value); } else setError(response.error.message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setStarting(false); }
   };
+  const removeOthers = async (ids: readonly string[]): Promise<void> => {
+    setRemoving('busy');
+    try {
+      const response = await window.videoTool.deleteProjectEdits({ rootProjectId: project!.editVersion?.rootProjectId ?? projectId, projectIds: ids });
+      if (response.ok) for (const id of response.value.deletedIds) deletedVersions.add(id);
+      setRemoving(response.ok && response.value.failedIds.length === 0 ? '' : 'failed');
+    } catch { setRemoving('failed'); }
+    void editor.refreshProjects();
+  };
 
   // The length of a new file is read in the background and is there within a moment.
-  const needed = [...chosen, ...songs.filter(song => sound === `song:${song.id}`)], unreadable = needed.find(asset => !asset.metadata && editor.metadataProbeFailuresByAssetId[asset.id] !== undefined);
+  // Own words work with whatever can be read. A template shows exactly the clips that were chosen.
+  const failed = (asset: MediaAsset): boolean => !asset.metadata && editor.metadataProbeFailuresByAssetId[asset.id] !== undefined;
+  const needed = [...chosen.filter(asset => !own || !failed(asset)), ...songs.filter(song => sound === `song:${song.id}`)], unreadable = needed.find(failed);
+  // All of them may be more than can be looked at. The result then says which were.
+  const most = !own ? REEL_TEMPLATE_CLIPS : chosen.length === videos.length ? Infinity : REEL_DRAFT_CLIPS;
   const missing = !project || videos.length === 0 ? t('Add your clips first.')
-    : chosen.length < template.minClips ? t('This template needs at least {count} clips.', { count: template.minClips })
-    : chosen.length > REEL_TEMPLATE_CLIPS ? t('Choose {count} clips or fewer.', { count: REEL_TEMPLATE_CLIPS })
+    : chosen.length === 0 ? t('Choose at least one clip.')
+    : chosen.length < minClips ? t('This template needs at least {count} clips.', { count: minClips })
+    : chosen.length > most ? t('Choose {count} clips or fewer.', { count: most })
     : unreadable ? t('{name} cannot be read. Take it out or choose another file.', { name: unreadable.displayName })
     : needed.some(asset => !asset.metadata) ? t('Reading your files…')
-    : needsModel(template) && !modelReady ? t('This template needs a model that can see pictures. Choose one in the chat model menu.') : '';
-  const draftMissing = videos.length === 0 ? t('Add your videos first.')
-    : !modelReady ? t('Choose a model first, such as Claude Code. It has to see your videos.')
-    : videos.some(asset => !asset.metadata && editor.metadataProbeFailuresByAssetId[asset.id] === undefined) ? t('Reading your files…') : '';
-  const soundId = (REEL_SOUNDS.find(item => item.id === (sound || template.sound))?.id ?? null);
-  const result = job?.state === 'done' ? job.result : undefined;
+    : own && !modelReady ? t('Choose a model first, such as Claude Code. It has to see your videos.')
+    : template && needsModel(template) && !modelReady ? t('This template needs a model that can see pictures. Choose one in the chat model menu.') : '';
+  const soundId = (REEL_SOUNDS.find(item => item.id === (sound || template?.sound))?.id ?? null);
+  const results = (job?.results ?? []).filter(item => !deletedVersions.has(item.projectId)), several = (job?.making?.of ?? 1) > 1;
+  const result = several ? results.find(item => item.projectId === picked) : results[0], others = results.filter(item => item !== result).map(item => item.projectId);
 
   const cancelButton = running && <Button size="sm" disabled={stopping === job.id} onClick={() => { setStopping(job.id); void window.videoTool.reelTemplateCancel(job.id).then(response => { if (!response.ok || !response.value.accepted) setStopping(''); }).catch(() => setStopping('')); }}>{t(stopping === job.id ? 'Stopping…' : 'Cancel')}</Button>;
   const outcomeView = <>
       <div aria-live="polite" ref={outcome}>
-        {running && <div className="reel-progress"><span>{t(STAGES[job.stage])}</span><progress max={100} {...(job.percent === undefined ? {} : { value: job.percent })} aria-label={t(STAGES[job.stage])} />
+        {running && <div className="reel-progress"><span>{job.making && `${t('Version {number} of {count}', { number: job.making.version, count: job.making.of })}: `}{t(STAGES[job.stage])}</span><progress max={100} {...(job.percent === undefined ? {} : { value: job.percent })} aria-label={t(STAGES[job.stage])} />
           {job.stage === 'analyzing-footage' && modelReady && modelId.startsWith('local_ollama/') && <small>{t('A model on this computer can need a few minutes the first time. Another reel from the same clips is much faster.')}</small>}</div>}
-        {job?.state === 'cancelled' && <p>{t('Cancelled. Nothing was changed.')}</p>}
+        {job?.state === 'cancelled' && <p>{t(results.length ? 'Stopped. The versions that were ready are kept.' : 'Cancelled. Nothing was changed.')}</p>}
+        {several && results.length > 0 && <section className="reel-choice" aria-label={t('Versions')}>
+          <strong>{t(running ? 'Watch the first ones while the rest is made' : 'Watch them and choose the one you like')}</strong>
+          <ol className="reel-versions">{results.map(item => <VersionCard key={item.projectId} result={item} number={job!.results.indexOf(item) + 1} chosen={item === result} disabled={removing === 'busy'} onChoose={() => { setPicked(item.projectId); setRemoving(''); }} />)}</ol>
+          {job!.note && !running && <p>{t(job!.note)}</p>}
+          {song && <p>{t('Your Instagram song is added when you publish, so you do not hear it here.')}</p>}
+          <p>{t('Each version is saved as its own edit of this project.')}</p>
+        </section>}
         {result && <article className="reel-result">
-          <strong>{t('Your reel is ready')}: {result.name} ({formatDuration(result.durationMs)})</strong>
+          <strong>{several ? t('Version {number}', { number: job!.results.indexOf(result) + 1 }) : t('Your reel is ready')}: {result.name} ({formatDuration(result.durationMs)})</strong>
           {result.summary.split('\n').filter(line => line && !/^(?:Clips|Suggested post text):/u.test(line)).map(line => <p key={line}>{t(line)}</p>)}
           <VideoResultActions projectId={result.projectId} onOpen={onOpenResult} disabled={editor.isBusy || chatBusy || !!pendingApproval} />
+          {several && !running && others.length > 0 && <div className="reel-studio__row">
+            {removing === 'ask' || removing === 'busy' ? <>
+              <span role="alert">{t('Delete the other versions for good? Your videos and other edits stay. Versions: {count}.', { count: others.length })}</span>
+              <Button size="sm" variant="destructive" disabled={removing === 'busy'} onClick={() => void removeOthers(others)}>{t(removing === 'busy' ? 'Deleting…' : 'Delete the others')}</Button>
+              <Button size="sm" disabled={removing === 'busy'} onClick={() => setRemoving('')}>{t('Keep all')}</Button>
+            </> : <Button size="sm" title={t('Deletes the versions you did not choose. It asks first.')} onClick={() => setRemoving('ask')}>{t('Keep only this version')}</Button>}
+            {removing === 'failed' && <span role="alert">{t('Some versions could not be deleted. Try again.')}</span>}
+          </div>}
           <ReelReviewCard projectId={result.projectId} modelId={modelReady ? modelId : undefined} modelName={localChatRuntime === 'claude-code' ? 'Claude' : selectedModel.label} ollamaBaseUrl={providerConfig.ollamaBaseUrl} disabled={busy} />
           {result.words && <div className="reel-words">
             <span>{t('Post text')}</span>
             <Textarea readOnly rows={3} value={`${result.words.caption}\n${result.words.hashtags.join(' ')}`} aria-label={t('Post text')} onFocus={event => event.target.select()} />
             <div className="reel-studio__row"><Button size="sm" title={t('Copies the text and hashtags, to paste them into your post.')} onClick={() => void navigator.clipboard.writeText(`${result.words!.caption}\n${result.words!.hashtags.join(' ')}`).then(() => setCopied(result.projectId), () => setCopied(''))}>{t('Copy post text')}</Button>
               <span role="status">{copied === result.projectId ? t('Copied') : copied === '' ? t('Could not copy. Select the text and press Ctrl+C.') : null}</span></div>
-            {result.words.hooks.length > 0 && <><span>{t('Other opening words to try')}</span>
-              <div className="reel-studio__row">{result.words.hooks.map(line => <Button key={line} size="sm" disabled={busy} title={t(fromWish ? 'Makes the draft again with these words.' : 'Use these words, then make the reel again.')} onClick={() => { if (fromWish) void make({ hook: line }); else setHook(line); }}>{line.replaceAll('\n', ' ')}</Button>)}</div></>}
+            {!several && result.words.hooks.length > 0 && <><span>{t('Other opening words to try')}</span>
+              <div className="reel-studio__row">{result.words.hooks.map(line => <Button key={line} size="sm" disabled={busy} title={t('Makes the reel again with these words.')} onClick={() => { const { versions: _versions, ...same } = lastRequest.current ?? request(); setHook(line); void make({ ...same, hook: line }); }}>{line.replaceAll('\n', ' ')}</Button>)}</div></>}
           </div>}
         </article>}
       </div>
@@ -247,42 +312,30 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     {adding === 'failed' && <p role="alert">{t('The files could not be added.')} {editor.statusMessage?.tone === 'danger' ? t(editor.statusMessage.text) : ''}</p>}
   </>;
 
-  return <div className="reel-studio">
-    <section aria-labelledby="reel-draft" className="reel-drop reel-draft" {...dropTarget}>
-      <h2 id="reel-draft">{t('Say what you want, or let OpenScene decide')}</h2>
-      <p>{t('It looks at all your videos, picks the best moments, puts them in order and adds words and music. You get a first draft that you can change.')}</p>
+  return <div className="reel-studio" {...dropTarget}>
+    <section aria-labelledby="reel-step-template">
+      <h2 id="reel-step-template"><span aria-hidden="true">1</span>{t('Say what you want and choose a format')}</h2>
       <Textarea rows={3} value={wish} maxLength={REEL_WISH_LIMIT} disabled={busy} aria-label={t('What should the video be about? (optional)')}
         placeholder={t('Optional. For example: a funny video of our weekend, end with the jump into the water.')} onChange={event => { setWish(event.target.value); typedWishes.set(projectId, event.target.value); }} />
-      <StudioModel note="Looks at your videos and decides. The chat uses the same one." />
-      {localChatRuntime === 'claude-code' && <ClaudeFootageConsent />}
-      <StudioMusic projectId={project?.id} without="Until you choose one, a built-in beat is used." />
-      <div className="reel-studio__row">
-        <Button variant={videos.length === 0 ? 'primary' : 'default'} disabled={editor.isBusy || busy} title={t('Choose videos from this computer. You can also drop them here.')} onClick={() => void addClips()}>{t('Add videos…')}</Button>
-        <Button variant={videos.length === 0 ? 'default' : 'primary'} disabled={busy || editor.isBusy || !!draftMissing} title={draftMissing || t('Saves the draft as a new edit. Your videos and current edit stay as they are.')} onClick={() => void make({})}>{t(busy && fromWish ? 'Making your draft…' : 'Make a first draft')}</Button>
-        {fromWish && cancelButton}
-        <span>{draftMissing || t(videos.length === 1 ? 'Uses your 1 video.' : 'Uses all {count} videos.', { count: videos.length })}</span>
-      </div>
-      {addingView}
-      {fromWish && outcomeView}
-    </section>
-
-    <p className="reel-studio__or">{t('Or choose a template yourself')}</p>
-    <section aria-labelledby="reel-step-template">
-      <h2 id="reel-step-template"><span aria-hidden="true">1</span>{t('Choose a template')}</h2>
+      <p>{t(own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
       <div className="reel-templates" role="radiogroup" aria-labelledby="reel-step-template">
+        <button type="button" role="radio" className="reel-template" aria-checked={own} disabled={busy} title={t('Everything below still works: clips, words, sound and look.')} onClick={() => choose(REEL_DRAFT)}>
+          <TemplatePicture id={REEL_DRAFT} />
+          <strong>{t('Your own words')}</strong><span>{t('Makes what you describe above, in the format that fits it best.')}</span><small>{t('Best with')}: {t('Anything. It looks at your clips and uses the best moments.')}</small>
+        </button>
         {REEL_TEMPLATES.map(item => <button type="button" role="radio" key={item.id} className="reel-template" aria-checked={item.id === templateId} disabled={busy}
-          title={t(item.footage)} onClick={() => { setTemplateId(item.id); setHook(''); setEnding(''); }}>
+          title={t(item.footage)} onClick={() => choose(item.id)}>
           <TemplatePicture id={item.id} />
           <strong>{t(item.name)}</strong><span>{t(item.promise)}</span><small>{t('Best with')}: {t(item.footage)}</small>
         </button>)}
       </div>
-      <details className="reel-film">
+      {template && <details className="reel-film">
         <summary>{t('What to film for it')}: {t(template.name)}</summary>
         <ul>{template.film.map(tip => <li key={tip}>{t(tip)}</li>)}</ul>
-      </details>
+      </details>}
     </section>
 
-    <section aria-labelledby="reel-step-clips" className="reel-drop" {...dropTarget}>
+    <section aria-labelledby="reel-step-clips" className="reel-drop">
       <h2 id="reel-step-clips"><span aria-hidden="true">2</span>{t(single ? 'Choose one clip' : 'Choose the clips')}</h2>
       <div className="reel-studio__row">
         <Button size="sm" variant={videos.length === 0 ? 'primary' : 'default'} disabled={editor.isBusy || busy} title={t('Choose videos from this computer. You can also drop them here.')} onClick={() => void addClips()}>{t('Add clips…')}</Button>
@@ -293,6 +346,9 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <span>{t('{count} of {total} clips chosen', { count: chosen.length, total: videos.length })}</span>
         </>}
       </div>
+      {addingView}
+      {own && chosen.filter(failed).map(asset => <p key={asset.id} role="alert">{t('{name} cannot be read. It is left out.', { name: asset.displayName })}</p>)}
+      {own && videos.length > 0 && <p>{t('It uses the best of the clips you choose here. Leave out what must not be in it.')}</p>}
       {videos.length === 0
         ? <p className="reel-drop__empty">{t('Drop your videos here, or use Add clips. The originals are never changed.')}</p>
         : <div className="reel-clips">{videos.map((video, index) => <ClipCard key={video.id} asset={video} label={labels[index]!} projectId={projectId} disabled={busy} order={chosen.indexOf(video) + 1}
@@ -303,22 +359,22 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
       <h2 id="reel-step-words"><span aria-hidden="true">3</span>{t('Make it yours (optional)')}</h2>
       <div className="reel-fields">
         <label title={t('The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
-          <Textarea rows={2} value={hook} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={filled(template.hooks[0]!)} onChange={event => setHook(event.target.value)} /></label>
+          <Textarea rows={2} value={hook} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={template ? filled(template.hooks[0]!) : t('Written for your video')} onChange={event => setHook(event.target.value)} /></label>
         <label title={t('The last words on screen. A question gets more comments.')}>{t('Closing words')}
-          <Input value={ending} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, template.minClips))) || t('None')} onChange={event => setEnding(event.target.value)} /></label>
-        {templateId === 'count-the-reps' && <label title={t('Shown in the opening and closing words. A number of reps means little without it.')}>{t('Weight')}
+          <Input value={ending} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={template ? template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, minClips))) || t('None') : t('Fits the format')} onChange={event => setEnding(event.target.value)} /></label>
+        {asksWeight && <label title={t(own ? 'Shown when the video counts repetitions.' : 'Shown in the opening and closing words. A number of reps means little without it.')}>{t('Weight')}
           <Input value={weight} maxLength={REEL_WEIGHT_LIMIT} disabled={busy} placeholder={t('For example +20 kg')} onChange={event => setWeight(event.target.value)} /></label>}
         <label title={t('The cuts follow the beat. With your own song, they follow its tempo.')}>{t('Sound')}
           <select className="os-ui-input" value={sound} disabled={busy} onChange={event => { preview.stop(); setSound(event.target.value); }}>
             {song && <option value="">{t('Instagram song')}: {song.title}</option>}
-            {!song && <option value="">{t('Match the template')} ({t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})</option>}
+            {!song && <option value="">{template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
             {REEL_SOUNDS.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
             {songs.map(song => <option key={song.id} value={`song:${song.id}`}>{song.displayName}</option>)}
             <option value="none">{t('No music')}</option>
           </select></label>
         <label title={t('The colour and detail of the whole reel.')}>{t('Look')}
           <select className="os-ui-input" value={look} disabled={busy} onChange={event => setLook(event.target.value)}>
-            <option value="">{t('Match the template')}</option>
+            <option value="">{t(own ? 'Match the video' : 'Match the template')}</option>
             {VISUAL_EFFECT_PRESETS.map(item => <option key={item.id} value={item.id} title={t(item.description)}>{t(item.label)}</option>)}
           </select></label>
       </div>
@@ -326,23 +382,31 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
         {soundId && !sound.startsWith('song:') && sound !== 'none' && <Button size="sm" disabled={busy} aria-pressed={preview.playing === soundId} onClick={() => preview.toggle(soundId)}>{t(preview.playing === soundId ? 'Stop' : 'Listen')}</Button>}
         <Button size="sm" disabled={busy || editor.isBusy} title={t('Use a song from this computer. Only post music you may use.')} onClick={() => void addSong()}>{t('Add your own song…')}</Button>
       </div>
-      <div className="reel-template__hooks" aria-label={t('Ideas for the opening words')} role="group">
+      <StudioMusic projectId={project?.id} without="Until you choose one, the sound above is used." />
+      {template && <div className="reel-template__hooks" aria-label={t('Ideas for the opening words')} role="group">
         <span>{t('Ideas')}:</span>
         {template.hooks.map(line => { const text = filled(line); return <Button key={line} size="sm" variant="ghost" disabled={busy} onClick={() => setHook(line.includes('{seconds}') ? '' : text)}>{text.replaceAll('\n', ' ')}</Button>; })}
-      </div>
+      </div>}
     </section>
 
     <section aria-labelledby="reel-step-make" className="reel-make">
       <h2 id="reel-step-make"><span aria-hidden="true">4</span>{t('Make the reel')}</h2>
-      <p>{single && !modelReady ? t('No model is needed. The reps are found from the movement itself.')
+      <StudioModel {...(own ? { note: 'Looks at your videos and decides. The chat uses the same one.' } : {})} />
+      {localChatRuntime === 'claude-code' && <ClaudeFootageConsent />}
+      {template && <p>{single && !modelReady ? t('No model is needed. The reps are found from the movement itself.')
         : modelReady ? t(template.finds === 'reps' ? '{model} looks at still pictures from each clip to tell people apart and find their best moments. Everything else happens on this computer.' : '{model} watches still pictures from each clip to find its best moment. Everything else happens on this computer.', { model: localChatRuntime === 'claude-code' ? 'Claude' : selectedModel.label })
-        : !needsModel(template) ? t('No model is chosen, so each clip counts as a different person. Choose a model in chat to tell people apart.') : null}</p>
+        : !needsModel(template) ? t('No model is chosen, so each clip counts as a different person. Choose a model in chat to tell people apart.') : null}</p>}
+      <div className="reel-studio__row" role="radiogroup" aria-label={t('How many versions')}>
+        <strong>{t('How many versions')}</strong>
+        {Array.from({ length: REEL_VERSIONS }, (_, index) => index + 1).map(count => <Button key={count} size="sm" role="radio" variant={count === versions ? 'primary' : 'default'} aria-checked={count === versions} disabled={busy} title={t(count === 1 ? 'Makes one reel.' : 'Makes several with these settings, so you can watch them and choose.')} onClick={() => setVersions(count)}>{count}</Button>)}
+        <span>{t(versions === 1 ? 'Make more than one to compare them and choose.' : own ? 'What you filled in stays the same in each. What you left open differs, such as the format, the opening words, the first clip or the beat.' : 'What you filled in stays the same in each. What you left open differs, such as the opening words, the first clip or the beat.')}</span>
+      </div>
       <div className="reel-studio__row">
-        <Button variant="primary" disabled={busy || editor.isBusy || !!missing} title={missing || t('Saves the reel as a new edit. Your clips and current edit stay as they are.')} onClick={() => void make()}>{t(busy && !fromWish ? 'Making your reel…' : 'Make reel')}</Button>
-        {!fromWish && cancelButton}
+        <Button variant="primary" disabled={busy || editor.isBusy || !!missing} title={missing || t('Saves the reel as a new edit. Your clips and current edit stay as they are.')} onClick={() => void make(request())}>{busy ? t(removing === 'busy' ? 'Make reel' : 'Making your reel…') : versions > 1 ? t('Make {count} versions', { count: versions }) : t('Make reel')}</Button>
+        {cancelButton}
         {missing && <span>{missing}</span>}
       </div>
-      {!fromWish && outcomeView}
+      {outcomeView}
     </section>
   </div>;
 }
