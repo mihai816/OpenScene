@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { sourceTransportTargetMs } from '../../../shared/sourceMediaPreview';
 import { SourceTransportIcon } from './SourceTransportIcon';
 import { formatDuration } from '../format';
@@ -20,6 +20,40 @@ export function ReviewPlaybackTransport({ seekDisabled = false, ...transport }: 
   );
 }
 
+/** Fills the screen with the preview these controls belong to. */
+function FullScreenButton(): ReactElement {
+  const { t } = useI18n();
+  const button = useRef<HTMLButtonElement>(null);
+  const [full, setFull] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const preview = (): Element | null => button.current?.closest('.program-monitor, .source-media-preview') ?? null;
+  useEffect(() => {
+    const update = (): void => setFull(document.fullscreenElement !== null && document.fullscreenElement === preview());
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+  const toggle = async (): Promise<void> => {
+    try {
+      setFailed(false);
+      if (full) await document.exitFullscreen();
+      else await preview()?.requestFullscreen();
+    } catch { setFailed(true); }
+  };
+  const label = t(full ? 'Exit full screen' : 'Full screen');
+  return <>
+    <button ref={button} type="button" className="playback-transport__full-screen" aria-label={label}
+      title={t(full ? 'Exit full screen (Esc)' : 'Show the video on the full screen. Press Esc to go back.')}
+      onClick={event => {
+        // After a mouse click, Space should play the video rather than press this again.
+        if (event.detail > 0) event.currentTarget.blur();
+        void toggle();
+      }}>
+      <SourceTransportIcon name={full ? 'exitFullScreen' : 'fullScreen'} /><span>{label}</span>
+    </button>
+    {failed && <span role="alert">{t('Full screen could not be opened.')}</span>}
+  </>;
+}
+
 export function PlaybackTransport({ positionMs, durationMs, playing, disabled, onSeek, onToggle, muted, onMute }: PlaybackTransportProps): ReactElement {
   const { t } = useI18n();
   return <div className="playback-transport" role="group" aria-label={t('영상 재생 제어')}>
@@ -32,5 +66,6 @@ export function PlaybackTransport({ positionMs, durationMs, playing, disabled, o
       </button>;
     })}
     {onMute && <button type="button" aria-label={muted ? t('소리 켜기') : t('음소거')} title={muted ? t('소리 켜기') : t('음소거')} aria-pressed={muted} disabled={disabled} onClick={onMute}><SourceTransportIcon name={muted ? 'muted' : 'sound'} /></button>}
+    <FullScreenButton />
   </div>;
 }

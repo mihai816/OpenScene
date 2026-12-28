@@ -11,13 +11,19 @@ import {
   type EditorShortcutBinding,
   type EditorShortcutPreferences
 } from './editorShortcuts';
+import { useI18n } from '../i18n';
 import {
+  clampEditorChatPreviewPercent,
+  EDITOR_LAYOUT_DEFAULT_PREFERENCE,
+  EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT,
   EDITOR_LAYOUT_MAX_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MAX_PROGRAM_PERCENT,
+  EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT,
   EDITOR_LAYOUT_MIN_INSPECTOR_WIDTH,
   EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH,
   EDITOR_LAYOUT_MIN_PROGRAM_PERCENT,
+  getNextChatPreviewPercentFromKey,
   getNextEditorProgramPercentFromKey,
   getNextEditorSidebarWidthFromKey,
   type EditorInspectorPlacement,
@@ -32,6 +38,12 @@ type TimelineShortcutMapProps = {
 type EditorProgramSplitterProps = {
   readonly programPercent: number;
   readonly onProgramPercentChange: (programPercent: number) => void;
+};
+
+type ChatPreviewSplitterProps = {
+  readonly percent: number | undefined;
+  /** `null` gives the preview its automatic height back. */
+  readonly onPercentChange: (percent: number | null) => void;
 };
 
 type EditorLeftDockSplitterProps = {
@@ -144,6 +156,7 @@ export function TimelineShortcutMap({ shortcutPreferences, onShortcutPreferences
 }
 
 export function EditorProgramSplitter({ programPercent, onProgramPercentChange }: EditorProgramSplitterProps): ReactElement {
+  const { t } = useI18n();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const nextProgramPercent = getNextEditorProgramPercentFromKey({ currentPercent: programPercent, key: event.key, shiftKey: event.shiftKey });
     if (nextProgramPercent === null) return;
@@ -170,15 +183,77 @@ export function EditorProgramSplitter({ programPercent, onProgramPercentChange }
       className="editor-program-splitter"
       role="separator"
       tabIndex={0}
-      aria-label="Resize program monitor and timeline"
+      aria-label={t('Resize program monitor and timeline')}
+      title={t('Drag down for a bigger preview. Double-click to reset.')}
       aria-orientation="horizontal"
       aria-valuemin={EDITOR_LAYOUT_MIN_PROGRAM_PERCENT}
       aria-valuemax={EDITOR_LAYOUT_MAX_PROGRAM_PERCENT}
       aria-valuenow={programPercent}
       aria-valuetext={`Program monitor ${programPercent}%`}
       aria-controls="editor-program-panel editor-timeline-panel"
+      onDoubleClick={() => onProgramPercentChange(EDITOR_LAYOUT_DEFAULT_PREFERENCE.programPercent)}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={releasePointer}
+      onPointerCancel={releasePointer}
+    />
+  );
+}
+
+/** Where the divider is now, and how low it can go before the chat loses the room it needs. */
+function measureChatPreview(splitter: HTMLElement): { readonly top: number; readonly height: number; readonly current: number; readonly max: number } | null {
+  const content = splitter.parentElement?.getBoundingClientRect();
+  const chat = splitter.nextElementSibling;
+  if (content === undefined || content.height <= 0 || chat === null) return null;
+  const chatMin = Number.parseFloat(getComputedStyle(chat).minHeight) || 0;
+  return {
+    top: content.top,
+    height: content.height,
+    current: ((chat.getBoundingClientRect().top - content.top) / content.height) * 100,
+    max: ((content.height - chatMin) / content.height) * 100
+  };
+}
+
+/** The divider between the preview and the chat. */
+export function ChatPreviewSplitter({ percent, onPercentChange }: ChatPreviewSplitterProps): ReactElement {
+  const { t } = useI18n();
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onPercentChange(null);
+      return;
+    }
+    const measured = measureChatPreview(event.currentTarget);
+    if (measured === null) return;
+    const next = getNextChatPreviewPercentFromKey({ currentPercent: measured.current, key: event.key, maxPercent: measured.max, shiftKey: event.shiftKey });
+    if (next === null) return;
+    event.preventDefault();
+    onPercentChange(next);
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const measured = measureChatPreview(event.currentTarget);
+    if (measured === null) return;
+    onPercentChange(clampEditorChatPreviewPercent(((event.clientY - measured.top) / measured.height) * 100, measured.max));
+  };
+
+  return (
+    <div
+      className="chat-preview-splitter"
+      role="separator"
+      tabIndex={0}
+      aria-label={t('Resize the preview and the chat')}
+      title={t('Drag down for a bigger preview. Double-click to reset.')}
+      aria-orientation="horizontal"
+      aria-valuemin={EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT}
+      aria-valuemax={EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT}
+      aria-valuenow={percent ?? 50}
+      aria-valuetext={percent === undefined ? t('Auto') : `${Math.round(percent)}%`}
+      onDoubleClick={() => onPercentChange(null)}
+      onKeyDown={onKeyDown}
+      onPointerDown={capturePointer}
       onPointerMove={onPointerMove}
       onPointerUp={releasePointer}
       onPointerCancel={releasePointer}

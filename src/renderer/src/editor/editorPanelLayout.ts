@@ -1,6 +1,8 @@
 export const EDITOR_LAYOUT_SCHEMA_VERSION = 4 as const;
 export const EDITOR_LAYOUT_MIN_PROGRAM_PERCENT = 25;
 export const EDITOR_LAYOUT_MAX_PROGRAM_PERCENT = 75;
+export const EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT = 20;
+export const EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT = 85;
 export const EDITOR_LAYOUT_ARROW_STEP_PERCENT = 2;
 export const EDITOR_LAYOUT_SHIFT_STEP_PERCENT = 10;
 export const EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH = 240;
@@ -47,6 +49,8 @@ export type EditorLayoutPreference = {
   readonly leftDockWidth: number;
   readonly inspectorWidth: number;
   readonly programPercent: number;
+  /** Share of the chat view the preview takes. Absent until the user drags the divider. */
+  readonly chatPreviewPercent?: number;
   readonly floatingPanels: EditorFloatingPanels;
 };
 
@@ -63,6 +67,7 @@ export type EditorPanelLayout = {
   };
   readonly program: {
     readonly percent: number;
+    readonly chatPercent?: number;
   };
   readonly floatingPanels: EditorFloatingPanels;
 };
@@ -208,6 +213,11 @@ export function clampEditorProgramPercent(percent: number): number {
   return Math.min(EDITOR_LAYOUT_MAX_PROGRAM_PERCENT, Math.max(EDITOR_LAYOUT_MIN_PROGRAM_PERCENT, Math.round(percent)));
 }
 
+export function clampEditorChatPreviewPercent(percent: number, max = EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT): number {
+  const limit = Math.max(EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT, Math.min(EDITOR_LAYOUT_MAX_CHAT_PREVIEW_PERCENT, max));
+  return Math.round(Math.min(limit, Math.max(EDITOR_LAYOUT_MIN_CHAT_PREVIEW_PERCENT, percent)) * 10) / 10;
+}
+
 export function clampEditorLeftDockWidth(width: number): number {
   return Math.min(EDITOR_LAYOUT_MAX_LEFT_DOCK_WIDTH, Math.max(EDITOR_LAYOUT_MIN_LEFT_DOCK_WIDTH, Math.round(width)));
 }
@@ -334,7 +344,9 @@ function parseEditorPanelV4Layout(parsedLayout: PlainRecord): EditorPanelLayout 
       width: clampEditorInspectorWidth(getOptionalFiniteNumber(parsedLayout.inspector.width, EDITOR_LAYOUT_DEFAULT_INSPECTOR_WIDTH))
     },
     program: {
-      percent: clampEditorProgramPercent(parsedLayout.program.percent)
+      percent: clampEditorProgramPercent(parsedLayout.program.percent),
+      ...(typeof parsedLayout.program.chatPercent === 'number' && Number.isFinite(parsedLayout.program.chatPercent)
+        ? { chatPercent: clampEditorChatPreviewPercent(parsedLayout.program.chatPercent) } : {})
     },
     floatingPanels: parseEditorFloatingPanels(parsedLayout.floatingPanels)
   };
@@ -374,6 +386,7 @@ export function flattenEditorPanelLayout(layout: EditorPanelLayout): EditorLayou
     leftDockWidth: layout.leftDock.width,
     inspectorWidth: layout.inspector.width,
     programPercent: layout.program.percent,
+    ...(layout.program.chatPercent === undefined ? {} : { chatPreviewPercent: layout.program.chatPercent }),
     floatingPanels: layout.floatingPanels
   };
 }
@@ -391,7 +404,8 @@ export function expandEditorLayoutPreference(preference: EditorLayoutPreference)
       width: preference.inspectorWidth
     },
     program: {
-      percent: preference.programPercent
+      percent: preference.programPercent,
+      ...(preference.chatPreviewPercent === undefined ? {} : { chatPercent: preference.chatPreviewPercent })
     },
     floatingPanels: preference.floatingPanels
   };

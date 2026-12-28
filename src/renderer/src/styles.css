@@ -2530,6 +2530,7 @@ button {
 
 .editor-program-splitter {
   grid-area: splitter;
+  position: relative;
   align-self: stretch;
   min-height: var(--space-2);
   border: none;
@@ -2543,6 +2544,26 @@ button {
 .editor-program-splitter:focus-visible {
   background: color-mix(in srgb, var(--ring) 40%, transparent);
   outline: none;
+}
+
+/* A grip that is always there, so the divider can be found without hovering over it. */
+.editor-program-splitter::after,
+.chat-preview-splitter::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 48px;
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--os-ui-fg-muted);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.editor-program-splitter:is(:hover, :focus-visible)::after,
+.chat-preview-splitter:is(:hover, :focus-visible)::after {
+  background: var(--os-ui-fg);
 }
 
 .editor-vertical-splitter {
