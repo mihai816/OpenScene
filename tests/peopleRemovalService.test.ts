@@ -6,6 +6,7 @@ import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { Face } from '../src/main/faceReader';
 import { PeopleRemovalService } from '../src/main/peopleRemovalService';
 import { ProjectStore } from '../src/main/projectStore';
+import type { PeopleScan } from '../src/shared/peopleRemoval';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
 let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, saved: string[];
@@ -49,7 +50,8 @@ function service(seen: readonly (readonly Seen[])[], more: Partial<ConstructorPa
   });
   return { people, pool, cutSection };
 }
-const choice = (...ids: string[]) => ({ people: ids, background: true, doubtful: true });
+/** The same people out of every clip. */
+const choice = (scan: PeopleScan, ...people: string[]) => ({ clips: scan.clips.map(({ assetId }) => ({ assetId, people })), background: true, doubtful: true });
 
 it('finds everybody, cuts one of them out and keeps the original', async () => {
   const [first, second, third] = await importVideos(3);
@@ -59,7 +61,7 @@ it('finds everybody, cuts one of them out and keeps the original', async () => {
   // What makes a face recognisable never leaves the search.
   expect(JSON.stringify(found)).not.toMatch(/identity|clear/u);
   expect(pool.close).toHaveBeenCalledOnce();
-  const removed = await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice('person-2') })!.id);
+  const removed = await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-2') })!.id);
   expect(removed).toMatchObject({ state: 'done', result: { name: 'People removed', clips: 3, leftOut: ['set 1.mp4'], cutMs: 2_700 + 20_000 } });
   const child = (await projects.open(removed.result!.projectId))!;
   expect(child.assets.map(asset => asset.displayName)).toEqual(['set 0 part 1.mp4', 'set 0 part 2.mp4', 'set 2.mp4']);
@@ -69,7 +71,19 @@ it('finds everybody, cuts one of them out and keeps the original', async () => {
   expect((await projects.open(project.id))!.assets.map(asset => asset.id)).toEqual([first, second, third]);
   expect(saved).toEqual([child.id]);
   // Another round gets a name of its own.
-  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice('person-2') })!.id)).result!.name).toBe('People removed 2');
+  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-2') })!.id)).result!.name).toBe('People removed 2');
+});
+
+it('takes somebody out of one clip and somebody else out of another', async () => {
+  const [first, second, third] = await importVideos(3);
+  const { people } = service([[{ person: 1, from: 0, to: 4 }, { person: 2, from: 10, to: 12 }], [{ person: 1, from: 0, to: 4 }, { person: 2, from: 10, to: 12 }], [{ person: 1, from: 0, to: 4 }]]);
+  const found = await people.settled(people.startScan({ projectId: project.id }).id);
+  // Everybody has a picture from each clip they are in.
+  expect(found.scan!.people.map(person => person.looks.map(look => look.clip))).toEqual([[0, 1, 2], [0, 1]]);
+  const removed = await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: { clips: [{ assetId: first!, people: ['person-1'] }, { assetId: second!, people: ['person-2'] }], background: true, doubtful: true } })!.id);
+  const child = (await projects.open(removed.result!.projectId))!;
+  expect(child.assets.map(asset => [asset.displayName, asset.metadata!.durationMs])).toEqual([['set 0.mp4', 15_650], ['set 1 part 1.mp4', 9_700], ['set 1 part 2.mp4', 7_650], ['set 2.mp4', 20_000]]);
+  expect(child.assets.at(-1)!.id).toBe(third);
 });
 
 it('says why when nothing can be done, and saves nothing', async () => {
@@ -77,12 +91,12 @@ it('says why when nothing can be done, and saves nothing', async () => {
   const scan = () => people.settled(people.startScan({ projectId: project.id }).id);
   expect(await scan()).toMatchObject({ state: 'failed', error: 'Import at least one video first.' });
   await importVideos(1);
-  const found = await scan(), remove = async (...ids: string[]) => (await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(...ids) })!.id)).error;
+  const found = await scan(), remove = async (...ids: string[]) => (await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, ...ids) })!.id)).error;
   expect(await remove('person-1')).toContain('so nothing would be left');
   expect(await remove('nobody')).toBe('With these settings there is nothing to cut.');
   await importVideos(1);
   expect(await remove('person-1')).toContain('Find the people again first');
-  expect(people.startRemoval({ scanId: 'gone', choice: choice('person-1') })).toBeNull();
+  expect(people.startRemoval({ scanId: 'gone', choice: choice(found.scan!, 'person-1') })).toBeNull();
   expect((await projects.list()).filter(item => item.editVersion)).toEqual([]);
 });
 
@@ -98,7 +112,7 @@ it('uses the usual encoder when the graphics card refuses, and removes its tempo
   const { people, cutSection } = service([[{ person: 1, from: 0, to: 4 }]], { encoder: async () => ['-c:v', 'h264_nvenc'] }), usual = cutSection.getMockImplementation()!;
   cutSection.mockImplementation(async (...args) => { if ((args as unknown[]).length > 4) throw new Error('no session'); return usual(...args); });
   const found = await people.settled(people.startScan({ projectId: project.id }).id);
-  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice('person-1') })!.id)).state).toBe('done');
+  expect((await people.settled(people.startRemoval({ scanId: found.scan!.id, choice: choice(found.scan!, 'person-1') })!.id)).state).toBe('done');
   expect(cutSection).toHaveBeenCalledTimes(2);
   const made = await (cutSection.mock.results[1]!.value as ReturnType<typeof usual>);
   await expect(stat(made.path)).rejects.toThrow();

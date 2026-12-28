@@ -28,6 +28,8 @@ type Dependencies = {
 };
 type Entry = { job: PeopleJob; readonly abort: AbortController; done: Promise<void> };
 
+/** Each picture takes a moment to read. Past this many, somebody is shown as they look elsewhere. */
+const MOST_CLIP_PICTURES = 400;
 const PICTURES = 3, CLIPS_AT_ONCE = 3, SECTIONS_AT_ONCE = 3, SCANS_KEPT = 4;
 /** A new file is a little longer than its piece, so the last frame is there to be shown. Cuts leave far more room than this around a face. */
 const TAIL_MS = 50;
@@ -146,13 +148,25 @@ export class PeopleRemovalService {
     const shapeOf = (index: number): number => { const { width, height } = all[index]!.metadata!; return Math.min(width!, height!) / height!; };
     const stretch = (track: FaceTrack, sure: boolean): FaceStretch => ({ clip: track.clip, startMs: track.faces[0]!.timeMs, endMs: track.faces.at(-1)!.timeMs, size: Math.max(...track.faces.map(face => face.height)) / shapeOf(track.clip), sure });
     const shown = people.slice(0, PEOPLE_SHOWN), found: FoundPerson[] = [];
+    let clipPictures = 0;
     await eachOf(shown, 4, async (person, index) => {
-      const pictures: string[] = [];
-      for (const { track, face } of bestPictures(person.tracks)) {
-        const asset = all[track.clip]!, picture = await this.withFile(projectId, asset.id, filePath => this.deps.readPicture({ ffmpegPath, filePath, timeMs: asset.kind === 'video' ? face.timeMs : null, width: asset.metadata!.width!, height: asset.metadata!.height!, face, signal }));
-        if (picture) pictures.push(picture);
+      const pictures: string[] = [], inClips: { clip: number; picture: string }[] = [], read = new Map<FaceTrack['faces'][number], string | null>();
+      const pictureOf = async ({ track, face }: ReturnType<typeof bestPictures>[number]): Promise<string | null> => {
+        const asset = all[track.clip]!, known = read.get(face);
+        if (known !== undefined) return known;
+        const picture = await this.withFile(projectId, asset.id, filePath => this.deps.readPicture({ ffmpegPath, filePath, timeMs: asset.kind === 'video' ? face.timeMs : null, width: asset.metadata!.width!, height: asset.metadata!.height!, face, signal }));
+        read.set(face, picture);
+        return picture;
+      };
+      for (const best of bestPictures(person.tracks)) { const picture = await pictureOf(best); if (picture) pictures.push(picture); }
+      // The choice is made for each clip, so everybody is shown there as they look in it.
+      for (const clip of [...new Set(person.tracks.map(track => track.clip))].sort((left, right) => left - right)) {
+        if (clipPictures >= MOST_CLIP_PICTURES) break;
+        clipPictures += 1;
+        const picture = await pictureOf(bestPictures(person.tracks.filter(track => track.clip === clip))[0]!);
+        if (picture) inClips.push({ clip, picture });
       }
-      found[index] = { id: `person-${index + 1}`, pictures, stretches: [...person.tracks.map(track => stretch(track, true)), ...unclear.filter(item => item.maybe === index).map(item => stretch(item.track, false))] };
+      found[index] = { id: `person-${index + 1}`, pictures, looks: inClips, stretches: [...person.tracks.map(track => stretch(track, true)), ...unclear.filter(item => item.maybe === index).map(item => stretch(item.track, false))] };
     });
     signal.throwIfAborted();
     const strangers = unclear.filter(item => item.maybe === null && item.track.faces.length > 1).length;

@@ -17,8 +17,8 @@ async function mount(assets: readonly unknown[]) {
   // Choices are remembered for each project, so every test has its own.
   const projectId = `gym-${number += 1}`, picture = 'data:image/jpeg;base64,AA==';
   const scan: PeopleScan = { id: 'scan', projectId, notes: [], clips: [{ assetId: 'a', name: 'a.mp4', durationMs: 20_000 }, { assetId: 'b', name: 'b.mp4', durationMs: 20_000 }], people: [
-    { id: 'person-1', pictures: [picture], stretches: [{ clip: 0, startMs: 5_000, endMs: 7_000, size: 0.2, sure: true }, { clip: 1, startMs: 9_000, endMs: 10_000, size: 0.02, sure: true }] },
-    { id: 'person-2', pictures: [], stretches: [{ clip: 1, startMs: 0, endMs: 20_000, size: 0.2, sure: true }] }] };
+    { id: 'person-1', pictures: [picture], looks: [{ clip: 0, picture }, { clip: 1, picture }], stretches: [{ clip: 0, startMs: 5_000, endMs: 7_000, size: 0.2, sure: true }, { clip: 1, startMs: 9_000, endMs: 10_000, size: 0.02, sure: true }] },
+    { id: 'person-2', pictures: [], looks: [], stretches: [{ clip: 1, startMs: 0, endMs: 20_000, size: 0.2, sure: true }] }] };
   const done: Record<string, PeopleJob> = { scan: { id: 'scan-job', projectId, kind: 'scan', state: 'done', stage: 'grouping', scan }, remove: { id: 'remove-job', projectId, kind: 'remove', state: 'done', stage: 'saving', result: { projectId: 'clean', name: 'People removed', clips: 4, cutMs: 2_700, keptMs: 37_300, leftOut: [] } } };
   const running = (kind: 'scan' | 'remove') => vi.fn().mockResolvedValue({ ok: true, value: { id: `${kind}-job`, projectId, kind, state: 'running', stage: 'looking', percent: 10 } });
   const api = { peopleScan: running('scan'), peopleRemove: running('remove'), peopleCancel: vi.fn(), peopleGet: vi.fn(async (id: string) => ({ ok: true, value: done[id.split('-')[0]!] })) };
@@ -44,27 +44,41 @@ it('asks for videos first and takes dropped files', async () => {
   expect(importAssets).toHaveBeenCalledWith(undefined, { files: [file] });
 });
 
-it('shows who was found, what each setting cuts, and goes on to a reel', async () => {
+it('lets every video have its own choice, and goes on to a reel', async () => {
   const { host, button, press, api, onMakeReel } = await mount([video('a'), video('b')]);
   await press('Find people');
   expect(button('Cut them out').disabled).toBe(true);
-  expect(host.textContent).toContain('Choose at least one person.');
-  await press('Remove Person 1');
-  expect(button('Keep Person 1').getAttribute('aria-pressed')).toBe('true');
-  expect(host.textContent).toContain('00:04.4 of 00:40.0 goes');
-  expect(host.querySelectorAll('.people-clips li')).toHaveLength(2);
-  await press('Keep background faces');
-  expect(host.textContent).toContain('00:02.7 of 00:40.0 goes');
-  expect(host.querySelectorAll('.people-clips li')).toHaveLength(1);
+  expect([...host.querySelectorAll('.people-video')].map(item => item.querySelectorAll('.person-card').length)).toEqual([1, 2]);
+  await press('Remove Person 1 from a.mp4');
+  expect(button('Keep Person 1 in a.mp4').getAttribute('aria-pressed')).toBe('true');
+  // In the other video the same person stays until they are chosen there.
+  expect(button('Remove Person 1 from b.mp4').getAttribute('aria-pressed')).toBe('false');
+  expect([...host.querySelectorAll('.people-video__head small')].map(item => item.textContent)).toEqual(['00:17.3 of 00:20.0 stays', 'Stays as it is']);
+  await press('Remove Person 2 from b.mp4');
+  expect(host.querySelectorAll('.people-video__head small')[1]!.textContent).toBe('All of it goes');
   await press('Cut them out');
-  expect(api.peopleRemove).toHaveBeenCalledWith({ scanId: 'scan', choice: { people: ['person-1'], background: false, doubtful: true } });
+  expect(api.peopleRemove).toHaveBeenCalledWith({ scanId: 'scan', choice: { clips: [{ assetId: 'a', people: ['person-1'] }, { assetId: 'b', people: ['person-2'] }], background: true, doubtful: true } });
   await press('Make a reel from it');
   expect(onMakeReel).toHaveBeenCalledWith('clean');
+});
+
+it('can still take somebody out everywhere, and says when a setting leaves nothing to cut', async () => {
+  const { host, button, press } = await mount([video('a'), video('b')]);
+  await press('Find people');
+  await press('Remove Person 1 from all videos');
+  expect(host.textContent).toContain('00:04.4 of 00:40.0 goes');
+  await press('Keep background faces');
+  expect(host.textContent).toContain('00:02.7 of 00:40.0 goes');
+  expect(host.querySelectorAll('.people-video__head small')[1]!.textContent).toBe('Nothing to cut with these settings');
+  await press('Keep Person 1 in a.mp4');
+  expect(button('Remove Person 1 from all videos').getAttribute('aria-pressed')).toBe('false');
+  await press('Keep Person 1 in b.mp4');
+  expect(button('Cut them out').disabled).toBe(true);
 });
 
 it('asks for a new search when the files are no longer the ones that were looked at', async () => {
   const { host, press } = await mount([video('a'), video('c')]);
   await press('Find people');
   expect(host.textContent).toContain('Find the people again.');
-  expect(host.querySelector('.people-grid')).toBeNull();
+  expect(host.querySelector('.people-video')).toBeNull();
 });

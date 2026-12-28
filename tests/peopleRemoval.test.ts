@@ -46,8 +46,8 @@ describe('who is who', () => {
 
 const clips = [{ assetId: 'a', name: 'a.mp4', durationMs: 20_000 }, { assetId: 'b', name: 'b.mp4', durationMs: 10_000 }, { assetId: 'photo', name: 'p.jpg', durationMs: null }];
 const stretch = (clip: number, startMs: number, endMs: number, more: Partial<FaceStretch> = {}): FaceStretch => ({ clip, startMs, endMs, size: 0.2, sure: true, ...more });
-const all: RemovalChoice = { people: ['p'], background: true, doubtful: true };
-const plan = (stretches: readonly FaceStretch[], choice: Partial<RemovalChoice> = {}) => planRemoval({ clips, people: [{ id: 'p', pictures: [], stretches }, { id: 'other', pictures: [], stretches: [stretch(1, 0, 9_000)] }] }, { ...all, ...choice });
+const all: RemovalChoice = { clips: clips.map(clip => ({ assetId: clip.assetId, people: ['p'] })), background: true, doubtful: true };
+const plan = (stretches: readonly FaceStretch[], choice: Partial<RemovalChoice> = {}) => planRemoval({ clips, people: [{ id: 'p', pictures: [], looks: [], stretches }, { id: 'other', pictures: [], looks: [], stretches: [stretch(1, 0, 9_000)] }] }, { ...all, ...choice });
 
 describe('what is cut', () => {
   it('cuts with room on both sides and leaves other people and clips alone', () => {
@@ -65,12 +65,18 @@ describe('what is cut', () => {
     expect(plan(seen, { background: false }).map(item => item.cuts.length)).toEqual([0, 1, 0]);
     expect(plan(seen, { doubtful: false }).map(item => item.cuts.length)).toEqual([1, 0, 0]);
   });
+  it('takes one person out of one clip and somebody else out of another', () => {
+    const seen = [stretch(0, 5_000, 7_000), stretch(1, 9_500, 9_800)];
+    expect(plan(seen, { clips: [{ assetId: 'a', people: ['p'] }] }).map(item => item.cuts.length)).toEqual([1, 0, 0]);
+    expect(plan(seen, { clips: [{ assetId: 'a', people: ['p'] }, { assetId: 'b', people: ['other'] }] }).map(item => item.cuts)).toEqual([[{ startMs: 4_650, endMs: 7_350 }], [{ startMs: 0, endMs: 9_350 + 650 }], []]);
+    expect(plan(seen, { clips: [{ assetId: 'a', people: ['other'] }] }).every(item => item.cuts.length === 0)).toBe(true);
+  });
   it('takes a photo and a whole clip out', () => {
     expect(plan([stretch(2, 0, 0), stretch(1, 200, 9_800)]).map(item => item.kept.length)).toEqual([1, 0, 0]);
   });
   it('refuses what the page never sends', () => {
     expect(parsePeopleRemoveInput({ scanId: 's', choice: all })).toEqual({ scanId: 's', choice: all });
-    for (const wrong of [null, {}, { scanId: '../x', choice: all }, { scanId: 's', choice: { ...all, people: [] } }, { scanId: 's', choice: { ...all, background: 1 } }, { scanId: 's', choice: all, more: 1 }]) expect(parsePeopleRemoveInput(wrong)).toBeNull();
+    for (const wrong of [null, {}, { scanId: '../x', choice: all }, { scanId: 's', choice: { ...all, clips: [] } }, { scanId: 's', choice: { ...all, clips: [{ assetId: 'a', people: [] }] } }, { scanId: 's', choice: { ...all, clips: [all.clips[0], all.clips[0]] } }, { scanId: 's', choice: { people: ['p'], background: true, doubtful: true } }, { scanId: 's', choice: { ...all, background: 1 } }, { scanId: 's', choice: all, more: 1 }]) expect(parsePeopleRemoveInput(wrong)).toBeNull();
     expect(parsePeopleScanInput({ projectId: 'p' })).toEqual({ projectId: 'p' });
     expect(parsePeopleScanInput({ projectId: 'a/b' })).toBeNull();
   });

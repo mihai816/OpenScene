@@ -20,11 +20,12 @@ const MOST_CUTS = 2_000;
 
 /** A stretch in which one face stays in view. Times are in the clip's own time. */
 export type FaceStretch = { readonly clip: number; readonly startMs: number; readonly endMs: number; /** Its largest height, as a share of the short side of the picture. */ readonly size: number; /** False when the face is too blurred or turned to be sure who it is. */ readonly sure: boolean };
-export type FoundPerson = { readonly id: string; /** Small JPEG pictures as data URLs, the clearest first. */ readonly pictures: readonly string[]; readonly stretches: readonly FaceStretch[] };
+export type FoundPerson = { readonly id: string; /** Small JPEG pictures as data URLs, the clearest first. */ readonly pictures: readonly string[]; /** How they look in each clip, by its place in the scan. */ readonly looks: readonly { readonly clip: number; readonly picture: string }[]; readonly stretches: readonly FaceStretch[] };
 export type ScannedClip = { readonly assetId: string; readonly name: string; /** Null for a photo. */ readonly durationMs: number | null };
 export type PeopleScan = { readonly id: string; readonly projectId: string; readonly clips: readonly ScannedClip[]; readonly people: readonly FoundPerson[]; readonly notes: readonly string[] };
 export type RemovalChoice = {
-  readonly people: readonly string[];
+  /** Who goes from which clip. A clip that is not named stays whole. */
+  readonly clips: readonly { readonly assetId: string; readonly people: readonly string[] }[];
   /** Also cut where their face is small and far away. */
   readonly background: boolean;
   /** Also cut where a face may be theirs but cannot be told for sure. */
@@ -48,19 +49,27 @@ export function parsePeopleScanInput(value: unknown): PeopleScanInput | null {
 export function parsePeopleRemoveInput(value: unknown): PeopleRemoveInput | null {
   if (!isPlainRecord(value) || !hasAllowedKeys(value, ['scanId', 'choice']) || typeof value.scanId !== 'string' || !ID.test(value.scanId)) return null;
   const { choice } = value;
-  if (!isPlainRecord(choice) || !hasAllowedKeys(choice, ['people', 'background', 'doubtful']) || typeof choice.background !== 'boolean' || typeof choice.doubtful !== 'boolean') return null;
-  const people: unknown = choice.people;
-  if (!Array.isArray(people) || people.length < 1 || people.length > PEOPLE_SHOWN || !people.every((id): id is string => typeof id === 'string' && ID.test(id))) return null;
-  return { scanId: value.scanId, choice: { people, background: choice.background, doubtful: choice.doubtful } };
+  if (!isPlainRecord(choice) || !hasAllowedKeys(choice, ['clips', 'background', 'doubtful']) || typeof choice.background !== 'boolean' || typeof choice.doubtful !== 'boolean') return null;
+  const asked: unknown = choice.clips;
+  if (!Array.isArray(asked) || asked.length < 1 || asked.length > PEOPLE_SCAN_CLIPS) return null;
+  const clips = new Map<string, readonly string[]>();
+  for (const clip of asked as unknown[]) {
+    if (!isPlainRecord(clip) || !hasAllowedKeys(clip, ['assetId', 'people']) || typeof clip.assetId !== 'string' || !ID.test(clip.assetId) || clips.has(clip.assetId)) return null;
+    const people: unknown = clip.people;
+    if (!Array.isArray(people) || people.length < 1 || people.length > PEOPLE_SHOWN || !people.every((id): id is string => typeof id === 'string' && ID.test(id))) return null;
+    clips.set(clip.assetId, people);
+  }
+  return { scanId: value.scanId, choice: { clips: [...clips].map(([assetId, people]) => ({ assetId, people })), background: choice.background, doubtful: choice.doubtful } };
 }
 
-const isCut = (stretch: FaceStretch, choice: Omit<RemovalChoice, 'people'>): boolean => (choice.background || stretch.size >= BACKGROUND_FACE) && (choice.doubtful || stretch.sure);
+const isCut = (stretch: FaceStretch, choice: Omit<RemovalChoice, 'clips'>): boolean => (choice.background || stretch.size >= BACKGROUND_FACE) && (choice.doubtful || stretch.sure);
 
 /** What goes and what stays of every clip. The page shows this before anything is changed, and the cutting uses the same. */
 export function planRemoval(scan: Pick<PeopleScan, 'clips' | 'people'>, choice: RemovalChoice): readonly ClipRemoval[] {
-  const stretches = scan.people.filter(person => choice.people.includes(person.id)).flatMap(person => person.stretches).filter(stretch => isCut(stretch, choice));
+  const chosen = new Map(choice.clips.map(clip => [clip.assetId, clip.people]));
   return scan.clips.map(({ assetId, durationMs }, index): ClipRemoval => {
-    const seen = stretches.filter(stretch => stretch.clip === index).sort((left, right) => left.startMs - right.startMs);
+    const gone = chosen.get(assetId) ?? [];
+    const seen = scan.people.filter(person => gone.includes(person.id)).flatMap(person => person.stretches).filter(stretch => stretch.clip === index && isCut(stretch, choice)).sort((left, right) => left.startMs - right.startMs);
     if (durationMs === null) return { assetId, cuts: seen.length ? [{ startMs: 0, endMs: 1 }] : [], kept: seen.length ? [] : [{ startMs: 0, endMs: 1 }] };
     const end = Math.floor(durationMs), cuts: { startMs: number; endMs: number }[] = [];
     for (const stretch of seen) {
