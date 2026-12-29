@@ -1,6 +1,6 @@
 # Plan: a reel arranged to fit its song
 
-Status on 29 December 2026: planned, nothing built. This follows [the starting brief](2026-12-29-song-and-picture-match.md) and replaces its first design and its order of work.
+Status on 29 December 2026: the two trial reels of step 2 are made and wait for the user's choice. The app itself does not arrange anything yet. This follows [the starting brief](2026-12-29-song-and-picture-match.md) and replaces its first design and its order of work.
 
 ## In short
 
@@ -136,6 +136,16 @@ Each step has a test it must pass before the next one starts.
 | 8. The other styles | One at a time | Each is rated no lower than before |
 
 **Which model:** step 3 decides for the clips, and step 4 for the songs. Haiku is taken wherever it is as good. Arranging starts with Sonnet, because it is the hardest question and has not been tried with any model.
+
+## The trial of step 2
+
+`tests/songMatchTrial.test.ts` makes each reel in the filmed order and in an order chosen by Sonnet, about 30 seconds long, from the same fifteen clips. `src/shared/reelArrangement.ts` checks the order, and *Clean cut* builds it. Only the trial asks for an order: the app has no `arrange` yet.
+
+- Sonnet described 80 moments in four questions of 14 to 22 seconds, asked at once, and arranged each song in one question of 15 to 20 seconds. Both answers passed the checks at the first try.
+- The two versions of a reel can also start at different places in the song, because choosing the place is part of arranging.
+- **Two faults were found by looking at the reels, and fixed for both versions.** *Two at once* showed somebody getting up from a machine as a repetition, which is a fault of the app today. A chosen moment could lie outside its own shot, which then showed an empty room.
+- So a reel should be looked at before the user gets it. In step 5 the model could be shown the finished shots and asked whether each shows what its reason says.
+- The result is not known yet.
 
 ## The labels
 
