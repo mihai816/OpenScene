@@ -1,6 +1,6 @@
 # Plan: a reel arranged to fit its song
 
-Status on 29 December 2026: the two trial reels of step 2 are made and wait for the user's choice. The app itself does not arrange anything yet. This follows [the starting brief](2026-12-29-song-and-picture-match.md) and replaces its first design and its order of work.
+Status on 29 December 2026: the order that fits the song was rated higher for both trial songs (step 2), and Sonnet's descriptions hold still (step 3). Arranging works in the app's *Clean cut* on the branch `feat/song-match` (steps 5 and part of 6), not merged and not yet rated. This follows [the starting brief](2026-12-29-song-and-picture-match.md) and replaces its first design and its order of work.
 
 ## In short
 
@@ -145,7 +145,30 @@ Each step has a test it must pass before the next one starts.
 - The two versions of a reel can also start at different places in the song, because choosing the place is part of arranging.
 - **Two faults were found by looking at the reels, and fixed for both versions.** *Two at once* showed somebody getting up from a machine as a repetition, which is a fault of the app today. A chosen moment could lie outside its own shot, which then showed an empty room.
 - So a reel should be looked at before the user gets it. In step 5 the model could be shown the finished shots and asked whether each shows what its reason says.
-- The result is not known yet.
+- **The result, rated without knowing which was which:** *Indestructible* got 6.7 in the new order and 5 as filmed; Alex Botea got 6 and 5. The user wrote "I love how the clips are matched to the song" about the first, and that the filmed order does not match the song and brings the video down. About Alex Botea: the clips being matched works really well, but the song itself does not suit this video. So the order helps, and does not rescue a song that does not fit, which is what step 7 is for. For *Indestructible* the question which one is better was left empty; the scores and notes are clear.
+
+## The trial of step 3
+
+81 moments, each described three times by the same model:
+
+| | Sonnet | Haiku |
+|---|---|---|
+| Largest change of a score | 2 | 7 |
+| Moments whose phase changed | 12% | 49% |
+| The same, with *starting* counted as *working* and *getting ready* as *resting* | 5% | 40% |
+
+So Sonnet passes with those phases joined, which the app does, and Haiku does not. The same people were also named differently from sheet to sheet, so the app has them named once first. Neither change has been measured again yet.
+
+## What is built, and what is not
+
+`src/main/reelArranger.ts` asks and checks, `src/shared/reelArrangement.ts` holds the checks, and *Clean cut* in the *Calm* style builds the order. The trial runner uses the same code.
+
+- **Checked with the real model and the fifteen clips, without the app window:** two reels, `metal-app-arranged.mp4` and `party-app-arranged.mp4`, looked at as one picture a second. An order took 33 to 64 seconds for a song, and 80 with describing the clips.
+- **Found by reading the first plans, and fixed:** the last shots showed the same seconds of a clip twice, which the rated reels did for about a second too. No seconds of a clip in single shots are shown twice now. Shots of a second were too many, side by side was not used, and the opening showed too much getting ready, so Claude is told about all three. Those three are requests to the model, not checks.
+- **Not built from step 4:** the readings of Essentia. The app gives the song's name, its level over time and rough words. The trial also gave the readings and the user's own scores, so the reels of the app were made with less than the rated ones.
+- **No words yet on the user's computer,** because speech recognition is not installed in the app there. Without them Claude goes by the name of the song.
+- **Not checked:** the app window, the words through the app's own speech recognition, three below each other with a real model, and reels longer than 40 seconds.
+- **Not built:** keeping a correction for the next reel with the same song (step 6), and suggesting a song (step 7).
 
 ## The labels
 

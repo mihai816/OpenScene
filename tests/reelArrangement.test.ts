@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_HOP_MS, songStartAt } from '../src/shared/audioRhythm';
-import { arrangementProblems, type ArrangedTurn, type ArrangementLimits } from '../src/shared/reelArrangement';
+import { arrangementProblems, placeApart, type ArrangedTurn, type ArrangementLimits } from '../src/shared/reelArrangement';
 import { calmStays, planReelTemplate, type ClipFacts } from '../src/shared/reelTemplates';
 
 const turn = (clip: number, second: number, more: Partial<ArrangedTurn> = {}): ArrangedTurn => ({ assetId: `clip-${clip}`, timeMs: second * 1_000, stay: 'usual', why: `Clip ${clip} at ${second}`, ...more });
-const limits: ArrangementLimits = { stayMs: { short: 1_000, usual: 2_000, long: 4_000 }, pairMs: 4_000, wantedMs: 12_000, hitAtMs: 20_000, earliestStartMs: 16_000 };
+const limits: ArrangementLimits = { stayMs: { short: 1_000, usual: 2_000, long: 4_000 }, pairMs: 4_000, beatMs: 500, wantedMs: 12_000, hitAtMs: 20_000, earliestStartMs: 16_000, songMs: 60_000 };
 const offered = [0, 1, 2, 3, 4].flatMap(clip => [4, 11, 19].map(second => ({ assetId: `clip-${clip}`, timeMs: second * 1_000, dead: clip === 4 })));
 const good = [turn(3, 4), turn(0, 4), turn(0, 11), turn(2, 4), turn(1, 4)];
 
@@ -22,7 +22,19 @@ describe('an order chosen for a song', () => {
     expect(says([turn(3, 4), turn(0, 11), turn(0, 4), turn(2, 4), turn(1, 4)])).toContain('in the order they were filmed');
     expect(says(good.slice(0, 3))).toContain('should come to about 12 seconds');
     expect(says(good, 3)).toContain('Put the hit on an earlier shot');
+    expect(arrangementProblems({ turns: good, hit: 1 }, offered, { ...limits, songMs: 25_000 }).join(' ')).toContain('over before the video');
     expect(says(good, 7)).toContain('Say on which shot the song hits');
+  });
+
+  it('refuses to show the same seconds of a clip twice', () => {
+    const close = [...offered, { assetId: 'clip-0', timeMs: 4_600 }];
+    expect(arrangementProblems({ turns: [turn(3, 4), turn(0, 4), turn(0, 4.6), turn(2, 4), turn(1, 4)], hit: 1 }, close, limits).join(' ')).toContain('Shots 2, 3 would show the same seconds');
+    expect(placeApart([{ timeMs: 13_200, lengthMs: 1_000 }, { timeMs: 14_900, lengthMs: 2_000 }, { timeMs: 14_300, lengthMs: 5_000 }])).toBeNull();
+    // Moved apart no further than needed, and each still has its moment.
+    const starts = placeApart([{ timeMs: 10_000, lengthMs: 2_000, fromMs: 9_000 }, { timeMs: 11_500, lengthMs: 2_000, fromMs: 10_500 }])!;
+    expect(starts[0]! + 2_000).toBeLessThanOrEqual(starts[1]!);
+    expect(starts).toEqual([9_000, 11_000]);
+    expect(placeApart([{ timeMs: 100, lengthMs: 2_000 }, { timeMs: 3_900, lengthMs: 2_000 }], 4_000)).toEqual([0, 2_000]);
   });
 
   it('lets the opening show a moment of a clip that comes back later', () => {
@@ -53,6 +65,13 @@ describe('a clean cut in a chosen order', () => {
     const shot = made.story.shots[1]!, share = (19_000 - shot.sourceStartMs) / (shot.sourceEndMs - shot.sourceStartMs);
     expect(share).toBeGreaterThanOrEqual(0.25);
     expect(share).toBeLessThanOrEqual(0.8);
+  });
+
+  it('never shows the same seconds of a clip twice', () => {
+    const near = clips.map(clip => ({ ...clip, looks: [...clip.looks!, { ...clip.looks![1]!, timeMs: 12_600 }] }));
+    const made = planReelTemplate('clean-cut', near, { bpm: 120, seconds: 14, arranged: { turns: [turn(3, 4), turn(0, 11), turn(0, 12.6), turn(2, 4), turn(1, 11), turn(1, 12.6)], hit: 1 } });
+    if (!made.success) throw new Error(made.error);
+    for (const [one, next] of [[1, 2], [4, 5]] as const) expect(made.story.shots[one]!.sourceEndMs).toBeLessThanOrEqual(made.story.shots[next]!.sourceStartMs);
   });
 
   it('keeps the filmed order without one', () => {
