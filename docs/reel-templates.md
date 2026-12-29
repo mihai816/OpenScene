@@ -25,7 +25,7 @@ What you fill in yourself is used as it is: your opening and closing words, your
 
 The card makes the reel and stops there. Looking at the finished reel and fixing it once is what the [Reel Recipe skill](#the-reel-recipe) does in the chat. A loop that reviews and improves a reel on this page is [planned](planning/2026-12-29-reel-improve-loop.md), not built.
 
-Checked on 29 December 2026 with automated tests and a stand-in model: the voice reaches the model that picks the format and the one that writes the words, a bait opening is dropped, the closing words and the beat change, and what the user fills in stays. It has not made a reel with a real model and real footage, and the card has not been looked at in the app window.
+Checked on 29 December 2026 with automated tests and a stand-in model: the voice reaches the model that picks the format and the one that writes the words, a bait opening is dropped, the closing words and the beat change, and what the user fills in stays. Through the chat, the format `feel-good` then made reels with Claude Sonnet and Opus from real footage: see [how the recipe was checked](#how-this-was-checked). The card has not been looked at in the app window.
 
 ## Choosing a template
 
@@ -97,7 +97,7 @@ Every reel from the recipe ends with one line, for example:
 Recipe: day-in-seconds · a good day · opening "Sunday by the canal" · ending "" · 30 s · sunny
 ```
 
-Paste that line into the chat of another project. The agent uses the same format, feeling, length, sound and closing words. The opening is written new for the new footage, in the same form. That is how a series keeps its shape.
+Paste that line into the chat of another project. The agent uses the same format, feeling, length, sound and closing words, and the same [framing](#how-a-wide-video-sits-in-the-frame) when the line ends with one, such as `· stack`. The opening is written new for the new footage, in the same form. That is how a series keeps its shape.
 
 ### Changing the recipe
 
@@ -111,13 +111,29 @@ The recipe is one file, `.agents/skills/reel-recipe/SKILL.md`. Built-in skills c
 
 None of this predicts views.
 
+### Trying it on real footage
+
+`tests/reelRecipeTrial.test.ts` makes reels from a folder of clips with a real model, on the agent, the tools, the saved projects and the export the app uses, without its window:
+
+```text
+OPENSCENE_TRIAL_FOOTAGE=E:/clips OPENSCENE_TRIAL_OUT=E:/trial OPENSCENE_TRIAL_MODELS=claude-code/sonnet,claude-code/opus npx vitest run tests/reelRecipeTrial.test.ts --disable-console-intercept
+```
+
+- It imports the clips and songs once into a project store under the output folder, never into OpenScene's own data, and writes the clip notes with the first model.
+- Every request is put to every model in a chat of its own. It approves saving the reel and edits to it, and nothing else.
+- The newest version each chat saved is exported to `reels/`, with a text file of every step beside it. `review.html` shows the reels of one request side by side, with a choice, a box for notes and a button that copies the review as text.
+- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame). A second run makes only the reels that are missing.
+- It sends pictures of the footage to the model that is named, as the app does once **Let Claude look at my footage** is on.
+
 ### How this was checked
 
 On 29 December 2026, on Windows 11, at the revision that added the recipe:
 
 - **Automated:** a test holds the recipe to the templates, beats, lengths and tool names that exist, and another checks the button in the chat.
 - **Read by a model, on paper:** four projects were written out as notes and tool results: friends lifting, a day out, a Recipe line with new clips, and views without people. A small Claude model (Haiku) got only the recipe and the tool descriptions and wrote down the calls it would make. It chose the expected format, length and sound in all four, refused the opening "Nobody was ready for this", and replaced a name about a body. Its mistakes changed the recipe: it had refused to make a reel without people, refused a quote the user asked for, and put a placeholder on screen. The two projects that went wrong were read again after the changes.
-- **Not checked:** no reel was made with the recipe in the app, with any model or real footage. Nothing here shows how such a reel does after it is posted.
+- **Made with real models, without the app window:** on the trial branch that also holds the Feel-good format and the Picture choice, twenty reels were made from fifteen wide 4K gym clips of two friends, ten with Claude Sonnet and ten with Claude Opus through Claude Code, by the script above. All twenty were saved and exported at 1080 by 1920, between 11 and 30 seconds long, in about 4 to 12 minutes each. In every chat the agent read the recipe, planned, saved, looked at the reel, saved at least one changed version and ended with a Recipe line. Seventeen changed words or their place on the saved reel, and three planned again. The first ten asked for five feelings and came out as *A day in seconds*, *Count the reps*, *First rep, last rep* and *Rep relay*. The second ten asked for a framing in the user's own words, and every agent passed the matching `framing`: four soft, four stacked, two plain. One picture strip of each reel was looked at afterwards.
+- **What that showed:** agents named a head or face cut off by the frame in ten of the twenty reels, which is mostly how the clips were filmed. One fix moved a label over a face. One chat edited the saved reel four times, although the recipe allows one round. One *Count the reps* reel started its count partway through the set. An agent asked to stack three clips said the Recipe line could not carry that, so the line now ends with the framing.
+- **Not checked:** nobody has watched the twenty reels with sound yet, the **Feel-good reel** card and the **Picture** choice have not been looked at in the app window, and the Recipe line with a framing has not been pasted back. Nothing here shows how such a reel does after it is posted.
 
 ## Making a reel
 
@@ -125,14 +141,30 @@ On 29 December 2026, on Windows 11, at the revision that added the recipe:
 2. Say what you want, and keep **Your own words** or choose a template. Untick clips that do not belong.
 3. Write your own opening words, or leave them empty.
 4. Choose a sound: a built-in beat, a song from the project, or none. A song sets the tempo of the cuts, and its drop lands on the big moment of the reel.
-5. Choose [how many versions](#several-versions-to-choose-from) to make.
-6. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
+5. Choose a look, and [how a wide video sits in the frame](#how-a-wide-video-sits-in-the-frame).
+6. Choose [how many versions](#several-versions-to-choose-from) to make.
+7. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
 
 You can go to another page while the reel is made. It keeps being made, and its progress and your settings are there when you come back. Each project keeps its own settings until you close OpenScene. Closing OpenScene stops a reel that is not finished.
 
 Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
+
+## How a wide video sits in the frame
+
+A reel is upright, and most cameras film wide. Choose **Picture** beside **Look**:
+
+| Picture | What you get |
+|---|---|
+| **Fill the screen** | The picture is cut so it fills the upright screen. A wide video keeps about a third of its width. This is what a template does when nothing is chosen. |
+| **Whole picture, soft behind** | The whole wide picture across the middle, over a blurred copy of itself. The opening words stand in the soft part above it and the closing words below. |
+| **Whole picture, black around** | The whole wide picture across the middle in its own shape, with nothing behind it. |
+| **Three below each other** | Three wide videos play at once, one below the other. Every cut of the template changes one of them: the one that shows the same video, or else the one that has been there longest. So the cuts stay on the beat and each picture stays about three times as long. A label stands at the top of its own picture. |
+
+The choice changes only shots that fill the screen and come from a video that is wide. Upright videos stay as they are. So do the rows, tiles and windows that a format places itself: *Who did it best?*, *Pick one* and *Rep relay* already show wide videos whole. A run of fewer than three shots, or a video too short to stay for three cuts, is shown whole over a soft copy instead of in a row.
+
+In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is always 1080 by 1920. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
 
 ## How long the reel is
 
