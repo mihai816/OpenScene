@@ -176,7 +176,9 @@ export function settleClips(before: TimelineDocument, after: TimelineDocument, a
     return to - from >= SHORTEST_MS ? { ...title, timelineStartMs: from, timelineEndMs: to } : title;
   });
   const timeline = parseTimelineDocument({ ...after, ...(titles === undefined ? {} : { titles }), tracks: after.tracks.map(track => ({ ...track, clips: track.clips.map(clip => changed.get(clip.id) ?? clip) })) });
-  return timeline === null ? { timeline: after, moves: [] } : { timeline, moves };
+  // Two panels of one split screen cut together, which is one cut to anybody watching.
+  const once = moves.filter((move, index) => moves.findIndex(other => other.atMs === move.atMs && other.byMs === move.byMs && other.to === move.to) === index);
+  return timeline === null ? { timeline: after, moves: [] } : { timeline, moves: once };
 }
 
 /** Edges of the kept parts that are new cuts, not places where two clips already met or where nothing is taken out. */

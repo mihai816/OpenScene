@@ -26,7 +26,7 @@ export function ClaudeFootageConsent(): ReactElement {
   };
   return <div className="claude-footage-consent">
     <label><input type="checkbox" checked={allowed === true} disabled={allowed === null} onChange={event => void change(event.target.checked)} />{t('Let Claude look at my footage')}</label>
-    <p>{t('To find clips from a description, still pictures from the video and your description are sent to Anthropic through your Claude account. For clip notes, pictures of your videos and what is said in them are sent. They count towards your plan\'s limits. When this is off, only a model on this computer can look at your footage.')}</p>
+    <p>{t('To find clips from a description, still pictures from the video and your description are sent to Anthropic through your Claude account. For clip notes, pictures of every video you add are sent in the background. They count towards your plan\'s limits. When this is off, only a model on this computer can look at your footage.')}</p>
     {error && <p role="alert">{t(error)}</p>}
   </div>;
 }

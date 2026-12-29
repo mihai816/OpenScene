@@ -170,6 +170,6 @@ A skill is a named set of written instructions. In **Settings → AI → Agent E
 - **Create skill** writes one in the app. **Edit** changes a created or imported skill.
 - **Import skill** reads a `SKILL.md` file of up to 64 KB.
 
-Type `/` in chat and choose the skill. The agent reads it before editing. Skills guide the agent only: they cannot widen the focus, skip an approval or add a tool. Built-in skills cannot be edited, and a name can be used once. Skills are stored on this computer, not in a project.
+Type `/` in chat and choose the skill. The agent reads it before editing. One built-in skill, **Reel Recipe**, also has a button in an empty chat: see [the reel recipe](reel-templates.md#the-reel-recipe). Skills guide the agent only: they cannot widen the focus, skip an approval or add a tool. Built-in skills cannot be edited, and a name can be used once. Skills are stored on this computer, not in a project.
 
 Focus rules live in `src/shared/agentEditFocus.ts`, step rules in `src/shared/agentTaskPlan.ts` and the planner in `src/main/agentTaskPlanner.ts`; skill storage is in `src/main/agentExtensions.ts`.

@@ -17,16 +17,19 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Where exports are saved](export-folder.md): the project folder, or one folder for all projects.
 - [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
 - [Remove people](remove-people.md): leave people you choose out of a project, or keep only some of them, without cutting the files.
-- [Reel templates](reel-templates.md): finished upright reels from imported clips, with or without a model.
+- [Reel templates](reel-templates.md): finished upright reels from imported clips, with or without a model, and the reel recipe for uplifting reels made the same way every time.
 - [Remove flicker](remove-flicker.md): even out lamps that flicker or change colour.
 - [Muscle looks](muscle-looks.md): filters and sliders that bring out muscle definition.
 - [Added fonts](added-fonts.md): using a font file in titles and captions.
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Publishing from the agent](agent-publishing.md): uploads with approval, and reading a video's numbers.
 - [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
+- [Where the agent's cuts land](cut-placement.md): cuts on pauses, scene changes and beats, and what the agent sees and hears.
+- [Clip notes](clip-notes.md): background descriptions of new videos, their model, and correcting them.
 - [Trending songs and sound left out of an export](instagram-songs.md): Instagram's song list, daily tracking, and exporting without a track.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Hiding tracks and text](hide-tracks.md): see the video without a track or its text, in the preview and in exports.
+- [Improve loop for reels](planning/2026-12-29-reel-improve-loop.md): a first design for make, compare, review and fix in rounds, with a record to read. Not built; open questions first.
 - [Creative engine improvements](planning/2026-12-27-creative-engine-improvements.md): what a night of reviewed reels showed, what changed and what to build next.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
 - [Desktop UX plan](planning/2026-12-26-desktop-ux-plan.md): phased navigation and usability work.

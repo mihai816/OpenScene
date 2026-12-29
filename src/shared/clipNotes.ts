@@ -23,6 +23,11 @@ export type ClipNotesSettings = {
   /** Claude through Claude Code, or a local Ollama model that can see. */
   readonly modelId: string;
   readonly ollamaBaseUrl?: string;
+  /**
+   * Also use what is said. Off until the user turns it on: allowing pictures did not allow words, and a note
+   * made with them can repeat them to whichever model the user chats with.
+   */
+  readonly speech?: true;
 };
 /** On real footage the smallest Claude model named far fewer activities correctly than this one. */
 export const DEFAULT_CLIP_NOTES_SETTINGS: ClipNotesSettings = { enabled: true, modelId: 'local-cli:claude-code/sonnet' };
