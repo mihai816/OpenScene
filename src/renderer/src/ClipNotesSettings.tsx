@@ -63,7 +63,7 @@ export function ClipNotesSettings(): ReactElement {
       <Button type="button" size="sm" disabled={ollama.status === 'connecting'} onClick={() => { void connectOllama(); }}>{t(ollama.status === 'connecting' ? 'Looking for local models…' : 'Look for local models')}</Button>
       <span>{t(ollama.status === 'error' ? 'Ollama did not answer. Start it, then look again.' : ollama.status === 'connected' && ollama.models.every(model => !model.vision) ? 'None of your Ollama models can see pictures. Install one that can, such as qwen3.5.' : 'Only models that can see pictures are listed.')}</span>
     </div>
-    <p>{t(usesClaude ? 'One small sheet of pictures per video goes to Anthropic and counts towards your Claude plan. A smaller Claude model uses less of it.' : 'The pictures stay on this computer. The notes are shown to the model you chat with.')}</p>
+    <p>{t(usesClaude ? 'One sheet of pictures per video, and what is said in its first minutes, go to Anthropic and count towards your Claude plan. In a test on real footage Sonnet named most activities correctly and Haiku far fewer.' : 'The pictures and the words stay on this computer. The notes are shown to the model you chat with. Local models name activities wrong more often than Claude Sonnet.')}</p>
     <p>{t('It works on one video at a time and waits while a game or another program keeps your computer busy.')}</p>
     {usesClaude && <ClaudeFootageConsent />}
     {error && <p role="alert">{t(error)}</p>}

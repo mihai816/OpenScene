@@ -99,8 +99,8 @@ function projectEditRevision(source: LocalProjectSnapshot): string {
 }
 
 /** Without the bookkeeping the agent has no use for. */
-function agentNote({ what, kind, summary, people, moments, bestAtMs }: ClipNote) {
-  return { what, kind, summary, ...(people ? { people } : {}), moments, bestAtMs };
+function agentNote({ what, kind, summary, people, moments, bestAtMs, corrected }: ClipNote) {
+  return { what, kind, summary, ...(people ? { people } : {}), moments, bestAtMs, ...(corrected ? { corrected } : {}) };
 }
 
 function assertProjectEditRevision(source: LocalProjectSnapshot, expectedRevision: string): void {
@@ -474,7 +474,7 @@ export class OpenVideoMcpServer {
     description:
       'Watch a project video asset so the model can see what is on screen. Read-only. The frames are attached to the conversation as images with timestamps. ' +
       'To find something, first send only projectId and assetId: the frames then cover the whole video, with some from every shot when the picture cuts. ' +
-      'What is said around the frames comes with them once readProjectTranscript was used on this file. ' +
+      'What is said around the frames comes with them once readProjectTranscript was used on this file in this chat. ' +
       'After you have seen it in a frame, send perSecond=true with startMs/endMs no more than 20 seconds apart around that frame to get exact times. A longer window gets evenly spaced frames instead. ' +
       'Read visible text from the images when relevant. Use a vision-capable model.',
     input: z.object({
@@ -493,7 +493,7 @@ export class OpenVideoMcpServer {
     endMs?: number;
     maxFrames?: number;
     perSecond?: boolean;
-  }) {
+  }, /** The chat and model that asks. Without it nothing that was said is passed on. */ reader?: string) {
     if (!this.projectStore) {
       return { success: false as const, error: 'ProjectStore service is not available.' };
     }
@@ -557,7 +557,7 @@ export class OpenVideoMcpServer {
         return { success: false as const, error: 'FFmpeg produced no frames for the requested range.' };
       }
 
-      const said = await this.saidDuring(project, asset.id, frames.map(frame => frame.timeMs));
+      const said = reader === undefined ? null : await this.saidDuring(project, asset.id, reader, frames.map(frame => frame.timeMs));
       const [seenFrom, seenTo] = [range?.startMs ?? startMs, range?.endMs ?? requestedEndMs];
       const unseen = [[0, seenFrom], [seenTo, durationMs]].filter(([from, to]) => to! - from! >= 1000);
       return {
@@ -594,9 +594,9 @@ export class OpenVideoMcpServer {
     }
   }
 
-  /** What is heard around each frame, only from a transcript the user already approved. Null when there is none. */
-  private async saidDuring(project: LocalProjectSnapshot, assetId: string, timesMs: readonly number[]): Promise<string | null> {
-    const cues = await this.perception.knownSpeech(project, assetId).catch(() => null);
+  /** What is heard around each frame, only from a transcript the user approved for this chat and model. Null when there is none. */
+  private async saidDuring(project: LocalProjectSnapshot, assetId: string, reader: string, timesMs: readonly number[]): Promise<string | null> {
+    const cues = await this.perception.speechFor(project, assetId, reader).catch(() => null);
     if (cues === null) return null;
     return timesMs.flatMap((timeMs, index) => {
       const from = index === 0 ? timeMs - 2_000 : (timesMs[index - 1]! + timeMs) / 2, to = index === timesMs.length - 1 ? timeMs + 2_000 : (timeMs + timesMs[index + 1]!) / 2;
@@ -1501,7 +1501,7 @@ export class OpenVideoMcpServer {
   }
 
   @McpTool({ description: READ_TRANSCRIPT_DESCRIPTION, input: readTranscriptInput })
-  async readProjectTranscript(params: z.infer<typeof readTranscriptInput>, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+  async readProjectTranscript(params: z.infer<typeof readTranscriptInput>, signal?: AbortSignal, onProgress?: (percent: number) => void, reader?: string) {
     if (!this.projectStore || !this.transcriptionService) return { success: false, error: 'Local transcription is unavailable.' };
     try {
       const project = await this.projectStore.open(params.projectId);
@@ -1510,6 +1510,7 @@ export class OpenVideoMcpServer {
       const all = assetId === undefined
         ? await this.perception.transcribeEdit(project, language, this.transcriptionService, signal, onProgress)
         : await this.perception.transcribeSource(project, assetId, language, this.transcriptionService, signal, onProgress);
+      if (assetId !== undefined && reader !== undefined) await this.perception.allowReader(project, assetId, reader);
       const { cues, nextFromMs } = transcriptPage(all, params.fromMs ?? 0, TRANSCRIPT_PAGE_CHARACTERS);
       const placed = (range: { startMs: number; endMs: number }) => {
         const placements = assetId === undefined ? [] : placementsOf(project.timeline, assetId, range);

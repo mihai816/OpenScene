@@ -243,6 +243,7 @@ describe.skipIf(!available)('on real media', () => {
     const before = await server.watchProjectVideo({ projectId, assetId: voiceId, maxFrames: 4 }) as { summary: string; frames: { timeMs: number }[] };
     expect(before.summary).toMatch(/The picture cuts at (29|30)\d\d ms/);
     expect(before.summary).not.toContain('Said around');
+    // The server alone, without a chat that was allowed to, never passes words on.
     expect(before.frames.filter((frame) => frame.timeMs < 3000)).toHaveLength(2);
   }, 60_000);
 
@@ -251,9 +252,13 @@ describe.skipIf(!available)('on real media', () => {
     const read = await server.readProjectTranscript({ projectId, assetId: voiceId });
     expect(read).toMatchObject({ success: true, clock: 'source', phrases: [{ startMs: 1000, endMs: 2000, text: 'um hello there', placements: [{ clipId: 'v1', startMs: 0, endMs: 1000 }] }],
       slips: [{ kind: 'filler', startMs: 1000, endMs: 1200, placements: [{ startMs: 0, endMs: 200 }] }] });
-    await server.readProjectTranscript({ projectId, assetId: voiceId });
+    const tools = await createAgentChatTools(server), call = async (name: string, chat: string, modelId: string, args: object = {}) => String(await tools.find((tool) => tool.name === name)!.invoke({ projectId, assetId: voiceId, ...args }, { configurable: { thread_id: chat, modelId } }));
+    await call('readProjectTranscript', 'chat-1', 'local');
     expect(transcribe).toHaveBeenCalledTimes(1);
-    expect((await server.watchProjectVideo({ projectId, assetId: voiceId, maxFrames: 4 }) as { summary: string }).summary).toMatch(/Said around the frames.*hello/);
+    expect(await call('watchProjectVideo', 'chat-1', 'local', { maxFrames: 4 })).toMatch(/Said around the frames.*hello/);
+    // Another chat, or the same one with another model, was never allowed to read it.
+    expect(await call('watchProjectVideo', 'chat-2', 'local', { maxFrames: 4 })).not.toContain('Said around');
+    expect(await call('watchProjectVideo', 'chat-1', 'cloud', { maxFrames: 4 })).not.toContain('Said around');
     const heard = await server.readProjectTranscript({ projectId });
     expect(heard).toMatchObject({ success: true, clock: 'timeline', phrases: [{ startMs: 1000, endMs: 2000 }] });
     expect(heard).not.toHaveProperty('assetId');

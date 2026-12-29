@@ -139,6 +139,8 @@ export class EditPerception {
   private readonly remembered = new Map<string, Promise<unknown>>();
   /** What was already transcribed for the agent, by file. */
   private readonly spoken = new Map<string, readonly SubtitleCue[]>();
+  /** Which chats, each with its model, the user let read the words of a file. */
+  private readonly readers = new Map<string, Set<string>>();
 
   constructor(private readonly resolveDirectory: (projectId: string) => Promise<string>) {}
 
@@ -197,7 +199,19 @@ export class EditPerception {
     });
   }
 
-  /** The words of a file when the user already let the agent read them; null when nobody did. Never transcribes. */
+  /** The user approved sending the words of this file to this chat and its model. */
+  async allowReader(project: LocalProjectSnapshot, assetId: string, reader: string): Promise<void> {
+    const { key } = await this.sourcePath(project, assetId);
+    this.readers.set(key, (this.readers.get(key) ?? new Set()).add(reader));
+  }
+
+  /** The words of a file for a chat that was allowed to read them; null for any other. */
+  async speechFor(project: LocalProjectSnapshot, assetId: string, reader: string): Promise<readonly SubtitleCue[] | null> {
+    const { key } = await this.sourcePath(project, assetId);
+    return this.readers.get(key)?.has(reader) ? this.spoken.get(key) ?? null : null;
+  }
+
+  /** The words of a file when they were transcribed before. For work on this computer: a model gets them through `speechFor`. Never transcribes. */
   async knownSpeech(project: LocalProjectSnapshot, assetId: string): Promise<readonly SubtitleCue[] | null> {
     return this.spoken.get((await this.sourcePath(project, assetId)).key) ?? null;
   }
