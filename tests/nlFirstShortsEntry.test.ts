@@ -14,7 +14,7 @@ setLanguage('ko');
 import type { AgentChatDisplayMessage, AgentChatHistoryEntry, AgentChatStoredConversation } from '../src/shared/agentChat';
 import { AI_DOMAIN_MODEL_STORAGE_KEY, getDomainModels } from '../src/shared/aiDomainModels';
 import { getLlmProvider } from '../src/shared/llmProviders';
-import type { ShortsJob } from '../src/shared/shortsTypes';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 import { DEFAULT_CLIP_EFFECTS } from '../src/shared/timelineTypes';
 import { writeFirstRunOnboardingCompletion } from '../src/renderer/src/firstRunOnboardingPreference';
@@ -135,7 +135,7 @@ const fail = (message = 'Fixture unavailable') => ({ ok: false as const, error: 
 
 describe('requestedShortsCard pure structural parser', () => {
   beforeAll(async () => {
-    const cardPath = '../src/renderer/src/editor/requestedShortsCard';
+    const cardPath = '../src/features/shorts/renderer/requestedShortsCard';
     ({ extractRequestedShortsCards } = await import(cardPath));
   });
 

@@ -8,16 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { ExportIpcService } from '../src/main/exportIpcService';
 import { ProjectStore } from '../src/main/projectStore';
-import { ShortsService } from '../src/main/shortsService';
+import { ShortsService } from '../src/features/shorts/main/shortsService';
 import type { TranscriptionService } from '../src/main/transcriptionService';
 import type { LocalExportJob } from '../src/shared/exportTypes';
 import type { ApiResponse } from '../src/shared/models';
-import type { ShortsSelectionProvider } from '../src/shared/shortsCandidateSelection';
-import type { ShortsJob } from '../src/shared/shortsTypes';
+import type { ShortsSelectionProvider } from '../src/features/shorts/shared/shortsCandidateSelection';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
 import {
   aggregateShortsExports,
   shouldPollShortsJob
-} from '../src/renderer/src/editor/shorts/shortsReviewState';
+} from '../src/features/shorts/renderer/shortsReviewState';
 
 const tempRoots: string[] = [];
 afterEach(async () => {
@@ -58,7 +58,7 @@ describe('shorts review UI + real ShortsService contract & React render integrat
     tempRoots.push(root);
 
     const ShortsBatchExportPanel = await loadRendererComponent(
-      '../src/renderer/src/editor/shorts/ShortsBatchExportPanel.tsx',
+      '../src/features/shorts/renderer/ShortsBatchExportPanel.tsx',
       'ShortsBatchExportPanel'
     );
 

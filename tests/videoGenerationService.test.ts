@@ -1,9 +1,9 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GoogleFlowError } from '../src/main/googleFlowCli';
-import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
-import { publicVideoResultUrl } from '../src/main/publicDownload';
-import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
-import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
+import { GoogleFlowError } from '../src/features/ai-video/main/googleFlowCli';
+import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/features/ai-video/main/videoGenerationService';
+import { publicVideoResultUrl } from '../src/features/ai-video/main/publicDownload';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/features/ai-video/shared/googleFlow';
+import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/features/ai-video/shared/videoGeneration';
 
 function fixture() {
   const keys = new Map<string, string>();

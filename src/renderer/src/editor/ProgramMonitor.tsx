@@ -16,15 +16,15 @@ import {
   type TimelineMediaEffectsElement
 } from './programMonitorMediaSync';
 import { buildProgramMonitorPreview, programMonitorPlayerKey, upcomingProgramMonitorPreview, type ProgramMonitorAudioLayer, type ProgramMonitorVisualLayer } from './programMonitorPreview';
-import { REEL_VOLUME } from '../../../shared/publishing';
+import { REEL_VOLUME } from '../../../features/publishing/shared/publishing';
 import type { ClipEffects, MediaAsset } from '../../../shared/timelineTypes';
 import { ProgramMonitorDissolvePreview } from './ProgramMonitorDissolve';
 import { chromaKeySvg } from '../../../shared/chromaKey';
 import { ProgramMonitorAudio } from './ProgramMonitorAudio';
 import { FinishedSoundAudio } from './FinishedSoundAudio';
 import { SubjectPickLayer } from './SubjectPickLayer';
-import { InstagramSongPreview } from './InstagramSongPreview';
-import { useInstagramSong } from './instagramSongPreference';
+import { InstagramSongPreview } from '../../../features/music/renderer/InstagramSongPreview';
+import { useInstagramSong } from '../../../features/music/renderer/instagramSongPreference';
 import { useFinishedSound } from './useFinishedSound';
 import { ProgramMonitorPicture } from './ProgramMonitorPicture';
 import { activeCaptionWord, captionLineRuns, captionPose, captionWords } from '../../../shared/captionWords';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupPeople, trackFaces, type FaceLook, type SeenFace } from '../src/shared/peopleGrouping';
-import { carryChoice, FRESH_CHOICE, parsePeopleApplyInput, parsePeopleProjectInput, planPeople, scanOfFiles, type FaceStretch, type PeopleChoice, type PeopleScan, type PersonStay } from '../src/shared/peopleRemoval';
+import { groupPeople, trackFaces, type FaceLook, type SeenFace } from '../src/features/people/shared/peopleGrouping';
+import { carryChoice, FRESH_CHOICE, parsePeopleApplyInput, parsePeopleProjectInput, planPeople, scanOfFiles, type FaceStretch, type PeopleChoice, type PeopleScan, type PersonStay } from '../src/features/people/shared/peopleRemoval';
 
 /** People as directions: the same number is the same person, and `like` turns one towards another. */
 const identity = (person: number, like?: readonly [number, number]): Float32Array => {

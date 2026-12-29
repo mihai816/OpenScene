@@ -27,13 +27,13 @@ Those gains came from changing the templates, not from changing one reel. Whethe
 
 | Part | Where | What it does |
 |---|---|---|
-| Several versions | `TemplateReelService.start` in `src/main/templateReelService.ts` | Plans and saves up to four reels in a row. The clips are looked at once. Each next version gets the list `made`, so it differs in what the user left open: other opening words, another beat, another clip first, or the second format in **Your own words** |
-| The settings | `TemplateReelInput` in `src/shared/reelTemplateTypes.ts` | `templateId`, `wish`, `assetIds`, `hook`, `ending`, `weight`, `sound`, `musicAssetId`, `look`, `seconds` |
+| Several versions | `TemplateReelService.start` in `src/features/reels/main/templateReelService.ts` | Plans and saves up to four reels in a row. The clips are looked at once. Each next version gets the list `made`, so it differs in what the user left open: other opening words, another beat, another clip first, or the second format in **Your own words** |
+| The settings | `TemplateReelInput` in `src/features/reels/shared/reelTemplateTypes.ts` | `templateId`, `wish`, `assetIds`, `hook`, `ending`, `weight`, `sound`, `musicAssetId`, `look`, `seconds` |
 | Other openings | `ReelWords.hooks` in the result | Three opening lines the model wrote for these clips. Only one is used |
-| The review | `ReelReviewService.review` in `src/main/reelReviewService.ts` | Draws 16 pictures of the finished edit as the export would, and asks one model for a score out of 100, what works, and up to three problems, each with a time and one thing to try. One review at a time. Nothing changes in the edit |
+| The review | `ReelReviewService.review` in `src/features/reels/main/reelReviewService.ts` | Draws 16 pictures of the finished edit as the export would, and asks one model for a score out of 100, what works, and up to three problems, each with a time and one thing to try. One review at a time. Nothing changes in the edit |
 | The reviewer's instructions | `INSTRUCTIONS` in the same file | Fixed in the code: a sceptical editor who looks for a first second that stops someone and "one simple idea to argue about or to send to a friend" |
-| The review on screen | `src/renderer/src/ReelReviewCard.tsx` | A button on a finished reel. The answer is shown and then lost: it is not saved anywhere |
-| The page | `src/renderer/src/ReelTemplateStudio.tsx` | **Make a reel**: formats, clips, words, sound, **How long**, **How many versions**, and the results side by side |
+| The review on screen | `src/features/reels/renderer/ReelReviewCard.tsx` | A button on a finished reel. The answer is shown and then lost: it is not saved anywhere |
+| The page | `src/features/reels/renderer/ReelTemplateStudio.tsx` | **Make a reel**: formats, clips, words, sound, **How long**, **How many versions**, and the results side by side |
 | Edits to a saved reel | `title.update` and the other operations in `src/shared/editorOperations.ts` | A saved reel is an ordinary edit. Words, clips and framing can be changed without planning it again |
 | The recipe | `.agents/skills/reel-recipe/SKILL.md` | The voice for uplifting reels: true, warm, no bait, no orders to comment. The chat agent follows it. The page and the reviewer do not know it |
 

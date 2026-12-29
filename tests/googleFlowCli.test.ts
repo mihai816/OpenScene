@@ -16,9 +16,9 @@ import {
   PINNED_PLAYWRIGHT_DOWNLOAD_HOST,
   PINNED_PLAYWRIGHT_SPEC,
   type GflowCommandRunner
-} from '../src/main/googleFlowCli';
-import { extractFlowProjectId, flowChromeProjectUrl } from '../src/main/googleFlowChrome';
-import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
+} from '../src/features/ai-video/main/googleFlowCli';
+import { extractFlowProjectId, flowChromeProjectUrl } from '../src/features/ai-video/main/googleFlowChrome';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/features/ai-video/shared/googleFlow';
 
 const FLOW_UUID = '11111111-2222-4333-a444-555555555555';
 

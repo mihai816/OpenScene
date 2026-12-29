@@ -5,11 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readSoundEnergy } from '../src/main/audioAnalysis';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
-import { createInstagramSoundService } from '../src/main/instagramSounds';
+import { createInstagramSoundService } from '../src/features/music/main/instagramSounds';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { MusicFolder, useMusicFolderSong } from '../src/main/musicFolder';
+import { MusicFolder, useMusicFolderSong } from '../src/features/music/main/musicFolder';
 import { ProjectStore } from '../src/main/projectStore';
-import { matchesFileName, sameSong } from '../src/shared/instagramSounds';
+import { matchesFileName, sameSong } from '../src/features/music/shared/instagramSounds';
 
 let root: string, music: string;
 const live = () => new AbortController().signal;

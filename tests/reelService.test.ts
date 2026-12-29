@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { FootageIndex, FootageModel } from '../src/main/footageIndex';
 import { ProjectStore } from '../src/main/projectStore';
-import { createReelTools } from '../src/main/reelAgentTools';
-import { ReelService } from '../src/main/reelService';
-import { clipsInPanelRow, type FootageEvidence } from '../src/shared/reelPlan';
+import { createReelTools } from '../src/features/reels/main/reelAgentTools';
+import { ReelService } from '../src/features/reels/main/reelService';
+import { clipsInPanelRow, type FootageEvidence } from '../src/features/reels/shared/reelPlan';
 import { timelineDurationMs } from '../src/shared/timelineLogic';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 

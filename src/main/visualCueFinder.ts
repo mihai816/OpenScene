@@ -1,5 +1,5 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import type { ShortsCandidate, ShortsSelectionResult } from '../shared/shortsCandidateSelection';
+import type { ShortsCandidate, ShortsSelectionResult } from '../features/shorts/shared/shortsCandidateSelection';
 import { outsideRanges, rangesLength } from '../shared/leftOut';
 import type { TimelineRange } from '../shared/retainTimelineRanges';
 import { isPlainRecord } from '../shared/timelineValidationPrimitives';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { coloursOf, findBodies, squarePlanes } from '../src/main/bodyReader';
-import { headDistance, placePeople, trackBodies, type BodyLook, type SeenBody } from '../src/shared/bodyTracking';
-import { groupPeople, trackFaces, type FaceLook, type SeenFace } from '../src/shared/peopleGrouping';
+import { coloursOf, findBodies, squarePlanes } from '../src/features/people/main/bodyReader';
+import { headDistance, placePeople, trackBodies, type BodyLook, type SeenBody } from '../src/features/people/shared/bodyTracking';
+import { groupPeople, trackFaces, type FaceLook, type SeenFace } from '../src/features/people/shared/peopleGrouping';
 
 const one = (index: number, size = 8): Float32Array => { const values = new Float32Array(size); values[index] = 1; return values; };
 const body = (x: number, clothes: number, more: Partial<SeenBody> = {}): SeenBody => ({ x, y: 0.1, width: 0.25, height: 0.85, score: 0.9, colours: one(clothes), ...more });

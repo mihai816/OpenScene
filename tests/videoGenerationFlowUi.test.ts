@@ -2,15 +2,15 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/features/ai-video/shared/googleFlow';
 
 const i18nPath = '../src/renderer/src/i18n';
 const { setLanguage } = await import(i18nPath);
-const settingsPath = '../src/renderer/src/VideoGenerationSettings';
+const settingsPath = '../src/features/ai-video/renderer/VideoGenerationSettings';
 const { VideoGenerationSettings } = await import(settingsPath);
-const dialogPath = '../src/renderer/src/CloudVideoDialog';
+const dialogPath = '../src/features/ai-video/renderer/CloudVideoDialog';
 const { CloudVideoDialog } = await import(dialogPath);
-const referencesPath = '../src/renderer/src/ProductionReferences';
+const referencesPath = '../src/features/ai-video/renderer/ProductionReferences';
 const { GenerateReferenceImage } = await import(referencesPath);
 
 afterEach(() => {

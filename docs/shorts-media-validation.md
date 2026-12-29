@@ -151,7 +151,7 @@ below establish that separate service/media evidence.
 ## Opt-in real product service verification
 
 `node scripts/verify-shorts-product.mjs` is separate from the independent smoke
-CI. It requires the Backend/LLM runtime (`src/main/shortsService.ts`) and installed
+CI. It requires the Backend/LLM runtime (`src/features/shorts/main/shortsService.ts`) and installed
 root/mobile dependencies in a clean, isolated runtime checkout. On older dev it
 exits nonzero with an explicit missing-runtime message. Never treat that as a
 skip/pass. It creates fresh fixtures, temporarily writes one generated Vitest

@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { alignedFace, clearness, detectorViews, distinctFaces, readDetections, readFaces, turnPlanes, viewPlanes, type ColourFrame } from '../src/main/faceReader';
-import { loadFaceNetworks } from '../src/main/faceWorker';
-import { frameSize } from '../src/main/colourFrames';
-import { facePoolSize } from '../src/main/facePool';
+import { alignedFace, clearness, detectorViews, distinctFaces, readDetections, readFaces, turnPlanes, viewPlanes, type ColourFrame } from '../src/features/people/main/faceReader';
+import { loadFaceNetworks } from '../src/features/people/main/faceWorker';
+import { frameSize } from '../src/features/people/main/colourFrames';
+import { facePoolSize } from '../src/features/people/main/facePool';
 
 type View = ReturnType<typeof detectorViews>[number];
 /** What the detector would answer for one face in the middle of a cell. */

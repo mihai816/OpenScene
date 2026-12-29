@@ -53,4 +53,4 @@ Other cloud models are refused when you give a description. Reels made from foot
 
 ## Code
 
-The rules are in `src/shared/visualCue.ts`, the looking in `src/main/visualCueFinder.ts`, and the cutting in `src/main/videoSection.ts`.
+The rules are in `src/shared/visualCue.ts`, the looking in `src/main/visualCueFinder.ts`, and the cutting in `src/features/shorts/main/videoSection.ts`.

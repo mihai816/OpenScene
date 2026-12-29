@@ -8,7 +8,7 @@ const i18nPath = '../src/renderer/src/i18n';
 const { setLanguage, translate } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void; translate: (text: string, language: 'ko' | 'en') => string };
 // These assertions use the Korean labels; the app itself defaults to English.
 setLanguage('ko');
-import type { ShortsJob } from '../src/shared/shortsTypes';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
 
 let App: import('react').ComponentType;
 vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [], useClipStill: () => null }));

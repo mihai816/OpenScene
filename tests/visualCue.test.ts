@@ -8,11 +8,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { measureExportedFile } from '../src/main/exportMeasurement';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
 import type { FootageModel } from '../src/main/footageIndex';
-import { extractVideoSection } from '../src/main/videoSection';
+import { extractVideoSection } from '../src/features/shorts/main/videoSection';
 import { findCueClips, parseLooks, parseSecondLooks, VisualCueError, type FindCueClipsInput } from '../src/main/visualCueFinder';
-import { buildShortsTimeline } from '../src/shared/shortsRecipe';
-import type { ShortsRecipe } from '../src/shared/shortsTypes';
-import { parseShortsAction, parseShortsStart } from '../src/shared/shortsValidators';
+import { buildShortsTimeline } from '../src/features/shorts/shared/shortsRecipe';
+import type { ShortsRecipe } from '../src/features/shorts/shared/shortsTypes';
+import { parseShortsAction, parseShortsStart } from '../src/features/shorts/shared/shortsValidators';
 import type { MediaAsset } from '../src/shared/timelineTypes';
 import { cueClipRange, cueCropFocus, findCueRuns, planCueLooks, planEdgeLooks, type CueFrame } from '../src/shared/visualCue';
 

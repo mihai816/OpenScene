@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BlockList, Socket, getDefaultAutoSelectFamily, type LookupFunction } from 'node:net';
 import type { RequestOptions } from 'node:https';
 import { EventEmitter } from 'node:events';
-import { publicHttpsTransport } from '../src/main/publicDownload';
+import { publicHttpsTransport } from '../src/features/ai-video/main/publicDownload';
 
 const capture = vi.hoisted(() => ({ options: undefined as RequestOptions | undefined }));
 // Capture the production HTTPS options without creating a request or socket.

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { createProductionAssetService } from '../src/main/productionAssets';
+import { createProductionAssetService } from '../src/features/ai-video/main/productionAssets';
 import { ProjectStore } from '../src/main/projectStore';
 
 const VALID_PNG = Buffer.from([

@@ -7,8 +7,8 @@ import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { FootageModel } from '../src/main/footageIndex';
 import { ProjectLocationRegistry } from '../src/main/projectLocations';
 import { ProjectStore } from '../src/main/projectStore';
-import { lengthNote, numbered, parseGlance, TemplateReelService, thought } from '../src/main/templateReelService';
-import type { Storyboard } from '../src/shared/reelTemplates';
+import { lengthNote, numbered, parseGlance, TemplateReelService, thought } from '../src/features/reels/main/templateReelService';
+import type { Storyboard } from '../src/features/reels/shared/reelTemplates';
 import { timelineDurationMs } from '../src/shared/timelineLogic';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 

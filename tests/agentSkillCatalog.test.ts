@@ -3,9 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { createAgentChatTools } from '../src/main/agentChatTools';
-import { createReelTools } from '../src/main/reelAgentTools';
-import { REEL_SOUNDS, REEL_TEMPLATES } from '../src/shared/reelTemplates';
-import { REEL_DRAFT, REEL_SECONDS, REEL_WISH_LIMIT } from '../src/shared/reelTemplateTypes';
+import { createReelTools } from '../src/features/reels/main/reelAgentTools';
+import { REEL_SOUNDS, REEL_TEMPLATES } from '../src/features/reels/shared/reelTemplates';
+import { REEL_DRAFT, REEL_SECONDS, REEL_WISH_LIMIT } from '../src/features/reels/shared/reelTemplateTypes';
 
 const SKILLS_DIR = resolve(process.cwd(), '.agents/skills');
 const mcpSource = readFileSync(resolve(process.cwd(), 'src/main/openVideoMcpServer.ts'), 'utf8');

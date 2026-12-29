@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createHyperframesTool, motionTitleComposition } from '../src/main/hyperframesTool';
+import { createHyperframesTool, motionTitleComposition } from '../src/features/ai-video/main/hyperframesTool';
 import { ok } from '../src/main/ipcResponses';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 

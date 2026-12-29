@@ -1,4 +1,4 @@
-import { ExportDelivery } from './ExportDelivery';
+import { ExportDelivery } from '../../../features/publishing/renderer/ExportDelivery';
 import { ExportFolderRow } from '../ExportFolderRow';
 import { useI18n } from '../i18n';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';

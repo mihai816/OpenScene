@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildShortsTimeline } from '../src/shared/shortsRecipe';
-import type { ShortsRecipe } from '../src/shared/shortsTypes';
+import { buildShortsTimeline } from '../src/features/shorts/shared/shortsRecipe';
+import type { ShortsRecipe } from '../src/features/shorts/shared/shortsTypes';
 import type { MediaAsset } from '../src/shared/timelineTypes';
 const asset: MediaAsset = { id: 'copied', displayName: 'Copy', projectRelativePath: 'assets/copy.mp4', kind: 'video', mimeType: 'video/mp4', byteLength: 10,
   metadata: { durationMs: 10000, width: 3840, height: 2160 }, createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z' };

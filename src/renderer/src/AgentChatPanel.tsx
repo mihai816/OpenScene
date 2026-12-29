@@ -8,13 +8,13 @@ import { AgentChatMessageView, AgentChatShortsReviewContext } from './AgentChatM
 import { AgentChatQuestionCard } from './AgentChatQuestionCard';
 import { AgentTaskPlanCard } from './AgentTaskPlanCard';
 import { AgentWaiting } from './AgentWaiting';
-import { ClipNotesBar, useClipNotes } from './clipNotes';
+import { ClipNotesBar, useClipNotes } from '../../features/clip-notes/renderer/clipNotes';
 import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { AgentModelPicker } from './AgentModelPicker';
 import { EXTERNAL_MCP_TOOL_NAMES, type AgentExtensionSummary } from '../../shared/agentExtensions';
 import type { OpenVideoResult } from './VideoResultActions';
 import type { AgentChatDisplayMessage } from '../../shared/agentChat';
-import { REEL_TEMPLATES } from '../../shared/reelTemplates';
+import { REEL_TEMPLATES } from '../../features/reels/shared/reelTemplates';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, Input, Textarea } from '../components/ui';
 import { projectAssetReference, readDraggedAssetId, TIMELINE_MEDIA_DRAG_TYPE } from './editor/mediaAssetDrag';

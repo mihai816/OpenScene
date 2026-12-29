@@ -6,11 +6,11 @@ import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
-import { extractFlowProjectId, flowChromeProjectUrl } from '../src/main/googleFlowChrome';
-import { GoogleFlowVideo } from '../src/main/googleFlowVideo';
+import { extractFlowProjectId, flowChromeProjectUrl } from '../src/features/ai-video/main/googleFlowChrome';
+import { GoogleFlowVideo } from '../src/features/ai-video/main/googleFlowVideo';
 import { getOpenVideoMcpDefinition } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
-import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
+import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/features/ai-video/shared/googleFlow';
 import { INITIAL_VIDEO_TRACK_ID, placeClip } from '../src/shared/timelineLogic';
 
 const flowId = '11111111-2222-4333-a444-555555555555';

@@ -2,7 +2,7 @@
 import {act,createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
-const modulePath='../src/renderer/src/HyperframesTitleDialog';
+const modulePath='../src/features/ai-video/renderer/HyperframesTitleDialog';
 const i18nPath='../src/renderer/src/i18n';
 it('previews and submits the same chapter design controls without rendering during editing',async()=>{
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});const {setLanguage}=await import(i18nPath);setLanguage('en');

@@ -1,14 +1,14 @@
-import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../shared/speechGenerationIpc';
-import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../shared/speechGeneration';
-import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
-import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
+import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../features/voice/shared/speechGenerationIpc';
+import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../features/voice/shared/speechGeneration';
+import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../features/ai-video/shared/videoGeneration';
+import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../features/ai-video/shared/googleFlow';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { EXPORT_FOLDER_CHANNELS, type ExportFolderStatus } from '../shared/exportFolder';
-import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../shared/musicFolder';
-import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../shared/instagramSounds';
-import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
+import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../features/music/shared/musicFolder';
+import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../features/music/shared/instagramSounds';
+import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../features/publishing/shared/publishing';
 import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
-import { COMFY_SHOT_CHANNELS, type ComfyShotJob, type ComfyShotStart, type ComfyShotJobRequest } from '../shared/comfyShot';
+import { COMFY_SHOT_CHANNELS, type ComfyShotJob, type ComfyShotStart, type ComfyShotJobRequest } from '../features/ai-video/shared/comfyShot';
 
 import type {
   AgentChatApprovalInput,
@@ -33,7 +33,7 @@ import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
 import type { ExportJobActionInput, LocalExportJob, LocalFfmpegRuntimeStatus, StartExportJobInput } from '../shared/exportTypes';
 import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agentExtensions';
 import { IPC_CHANNELS } from '../shared/ipc';
-import { CLIP_NOTES_CHANNELS, type ClipNotesApi } from '../shared/clipNotes';
+import { CLIP_NOTES_CHANNELS, type ClipNotesApi } from '../features/clip-notes/shared/clipNotes';
 import { FOOTAGE_SHARING_CHANNELS, type FootageSharingApi } from '../shared/footageSharing';
 import type { ApiResponse } from '../shared/models';
 import type { ChatGptOAuthStatus, OpenAiAuthMode } from '../shared/openAiAuth';
@@ -62,10 +62,10 @@ import type {
   UpdateAssetMetadataInput
 } from '../shared/timelineTypes';
 import type { StartTranscriptionInput, TranscriptionJob, WhisperCppRuntimeStatus } from '../shared/transcription';
-import type { ReelReview, ReelReviewInput } from '../shared/reelReview';
-import type { PeopleApplied, PeopleApplyInput, PeopleJob, PeopleMemory, PeopleProjectInput } from '../shared/peopleRemoval';
-import type { ReelTemplateJob, ReelTemplateStartInput } from '../shared/reelTemplateTypes';
-import type { ShortsStartInput, ShortsJobInput, ShortsListInput, ShortsMaterializeInput, ShortsExportInput, ShortsJob } from '../shared/shortsTypes';
+import type { ReelReview, ReelReviewInput } from '../features/reels/shared/reelReview';
+import type { PeopleApplied, PeopleApplyInput, PeopleJob, PeopleMemory, PeopleProjectInput } from '../features/people/shared/peopleRemoval';
+import type { ReelTemplateJob, ReelTemplateStartInput } from '../features/reels/shared/reelTemplateTypes';
+import type { ShortsStartInput, ShortsJobInput, ShortsListInput, ShortsMaterializeInput, ShortsExportInput, ShortsJob } from '../features/shorts/shared/shortsTypes';
 import type { UpdaterState } from '../shared/updater';
 
 type ImportProjectAssetsResult = {

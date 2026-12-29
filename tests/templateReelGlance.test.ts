@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { glanceTimes, parseGlance, sameTest } from '../src/main/templateReelService';
+import { glanceTimes, parseGlance, sameTest } from '../src/features/reels/main/templateReelService';
 
 const clips = [{ assetId: 'a', timesMs: [500, 1500, 2500] }, { assetId: 'b', timesMs: [900, 1800] }];
 const answer = (clip: number, best: number, also: number) => ({ clip, best, also, seen: ' A dog jumps ', interest: 14 });

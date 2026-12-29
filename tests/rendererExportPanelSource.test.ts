@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const exportPanelSource = readFileSync(new URL('../src/renderer/src/editor/ExportPanel.tsx', import.meta.url), 'utf8');
-const exportDeliverySource = readFileSync(new URL('../src/renderer/src/editor/ExportDelivery.tsx', import.meta.url), 'utf8');
+const exportDeliverySource = readFileSync(new URL('../src/features/publishing/renderer/ExportDelivery.tsx', import.meta.url), 'utf8');
 
 describe('renderer export panel source contract', () => {
   it('uses only typed videoTool export calls from the renderer', () => {

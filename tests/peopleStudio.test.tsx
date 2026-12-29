@@ -2,10 +2,10 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FRESH_CHOICE, planPeople, type PeopleApplyInput, type PeopleMemory, type PeopleScan } from '../src/shared/peopleRemoval';
+import { FRESH_CHOICE, planPeople, type PeopleApplyInput, type PeopleMemory, type PeopleScan } from '../src/features/people/shared/peopleRemoval';
 import type { TimelineEditorController } from '../src/renderer/src/editor/useTimelineEditor';
 import { setLanguage } from '../src/renderer/src/i18n';
-import { PeopleStudio } from '../src/renderer/src/PeopleStudio';
+import { PeopleStudio } from '../src/features/people/renderer/PeopleStudio';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let cleanup = async (): Promise<void> => {}, number = 0;

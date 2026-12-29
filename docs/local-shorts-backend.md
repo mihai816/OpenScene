@@ -4,7 +4,7 @@ One video already imported into a local project can produce independently editab
 
 ## Contract and ownership
 
-`src/shared/shortsTypes.ts` defines the path-free bridge DTOs; `shortsCandidateSelection.ts` owns evidence selection and validation; `shortsRecipe.ts` builds fresh timelines through the existing AutoClip edit planner and editor batch rules. `src/main/shortsService.ts` orchestrates stores, existing transcription and existing export. The configured model factory and `shortsCandidateProvider.ts` supply the selection provider without edit tools or separate credentials.
+`src/features/shorts/shared/shortsTypes.ts` defines the path-free bridge DTOs; `shortsCandidateSelection.ts` owns evidence selection and validation; `shortsRecipe.ts` builds fresh timelines through the existing AutoClip edit planner and editor batch rules. `src/features/shorts/main/shortsService.ts` orchestrates stores, existing transcription and existing export. The configured model factory and `shortsCandidateProvider.ts` supply the selection provider without edit tools or separate credentials.
 
 All source/caption/candidate times are exact safe integer milliseconds, with `0 <= start < end <= measured source duration`. Only the AutoClip planning boundary converts milliseconds to source seconds. Output inspection may use `max(100 ms, 2 frames)` of tolerance; validation never uses that tolerance to accept out-of-source ranges.
 

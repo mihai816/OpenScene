@@ -8,7 +8,7 @@ import type { AgentChatDisplayMessage } from '../../shared/agentChat';
 import { parseAgentChatChoices } from '../../shared/agentChatChoices';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
 import { describeAgentChatToolResult, savedVideoEditForTool } from './agentChatTranscript';
-import { extractRequestedShortsCards } from './editor/requestedShortsCard';
+import { extractRequestedShortsCards } from '../../features/shorts/renderer/requestedShortsCard';
 import { localizedVideoTabLabel } from './agentChatSessions';
 import { readSentChatSkills } from './agentChatDraft';
 

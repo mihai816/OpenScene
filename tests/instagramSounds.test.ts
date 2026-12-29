@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInstagramSoundService } from '../src/main/instagramSounds';
-import { describeSoundDays, recordSoundDay, sameSong, SOUND_DAYS_KEPT, type SoundDay } from '../src/shared/instagramSounds';
+import { createInstagramSoundService } from '../src/features/music/main/instagramSounds';
+import { describeSoundDays, recordSoundDay, sameSong, SOUND_DAYS_KEPT, type SoundDay } from '../src/features/music/shared/instagramSounds';
 
 const PREVIEW = 'https://scontent.fbcdn.net/song.mp4?token=1';
 const song = (id: string, extra: object = {}) => ({ audio_id: id, title: `Song ${id}`, display_artist: 'Artist', duration_in_ms: 30_000, audio_type: 'music', download_url: PREVIEW, ...extra });

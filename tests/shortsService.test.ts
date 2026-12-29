@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ShortsService } from '../src/main/shortsService';
+import { ShortsService } from '../src/features/shorts/main/shortsService';
 import { MediaProcessError } from '../src/main/mediaProcess';
 import { VisualCueError } from '../src/main/visualCueFinder';
 import { DEFAULT_VISUAL_CUE } from '../src/shared/visualCue';
@@ -13,10 +13,10 @@ import { placeClip, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID } from '../sr
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { ExportIpcService } from '../src/main/exportIpcService';
 import type { TranscriptionService } from '../src/main/transcriptionService';
-import type { ShortsJob } from '../src/shared/shortsTypes';
-import type { ShortsSelectionProvider } from '../src/shared/shortsCandidateSelection';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
+import type { ShortsSelectionProvider } from '../src/features/shorts/shared/shortsCandidateSelection';
 import type { ApiResponse } from '../src/shared/models';
-import { parseShortsStart } from '../src/shared/shortsValidators';
+import { parseShortsStart } from '../src/features/shorts/shared/shortsValidators';
 import { createAgentChatTools, AGENT_CHAT_SPEND_TOOL_NAMES } from '../src/main/agentChatTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 

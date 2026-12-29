@@ -3,8 +3,8 @@ import { movePanelFraming, panelFocusForPoint } from '../src/shared/clipPanel';
 import { applyEditorOperations } from '../src/shared/editorOperations';
 import { outputFrameFor } from '../src/shared/outputFrame';
 import { rejectedProjectEdit } from '../src/shared/projectEditHelp';
-import { chooseMoments, placeMoment, splitDuration } from '../src/shared/reelMoments';
-import { clipsInPanelRow, compileReelPlan, describeReelPlan, validateReelPlan, type FootageEvidence, type ReelPlan, type ReelSegment } from '../src/shared/reelPlan';
+import { chooseMoments, placeMoment, splitDuration } from '../src/features/reels/shared/reelMoments';
+import { clipsInPanelRow, compileReelPlan, describeReelPlan, validateReelPlan, type FootageEvidence, type ReelPlan, type ReelSegment } from '../src/features/reels/shared/reelPlan';
 import { createInitialTimeline, timelineDurationMs } from '../src/shared/timelineLogic';
 import type { MediaAsset, TimelineDocument } from '../src/shared/timelineTypes';
 

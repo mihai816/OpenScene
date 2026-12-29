@@ -1,4 +1,4 @@
-import { GenerateSpeechDialog } from '../GenerateSpeechDialog';
+import { GenerateSpeechDialog } from '../../../features/voice/renderer/GenerateSpeechDialog';
 import { useCanvasNavigation } from './useCanvasNavigation';
 import { useI18n } from '../i18n';
 import { Button, Input } from '../../components/ui';

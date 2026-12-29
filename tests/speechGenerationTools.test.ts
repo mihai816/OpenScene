@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { AIMessage } from '@langchain/core/messages';
-import { createSpeechGenerationTools } from '../src/main/speechGenerationTools';
+import { createSpeechGenerationTools } from '../src/features/voice/main/speechGenerationTools';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { buildAgentChatGraph } from '../src/main/agentChatGraph';
 import { areSavedProjectVersionsRelated } from '../src/main/projectEditFamily';
@@ -34,7 +34,7 @@ it('does not reuse an always approval for another paid voice request', async () 
   await session.respondToApproval({ conversationId: 'voice', toolCallId: 'speech-1', decision: 'deny' }); expect(service.start).toHaveBeenCalledOnce();
 });
 it('maps a saved connection ID to the strict voice-list request during agent discovery', async()=>{
-  const {speechVoiceRequest}=await import('../src/shared/speechGeneration');
+  const {speechVoiceRequest}=await import('../src/features/voice/shared/speechGeneration');
   const {service,tools}=fixture();
   service.connections.mockResolvedValue({ok:true,value:[{provider:'openai_tts',id:'connection',label:'OpenAI'}]} as never);
   service.voices.mockImplementation(async(input:unknown)=>{

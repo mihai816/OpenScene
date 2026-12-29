@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { beatWav, renderBeat, BEAT_RATE } from '../src/shared/beatSynth';
-import { compileStoryboard, fitReelText, roughTextWidth } from '../src/shared/reelStoryboard';
-import { evenLines, bestReps, crowdTiles, lineUpLifters, numberSpot, repInARow, planReelTemplate, settle, REEL_SOUNDS, REEL_TEMPLATES, type ClipFacts, type Storyboard, type TemplateChoices } from '../src/shared/reelTemplates';
-import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
+import { beatWav, renderBeat, BEAT_RATE } from '../src/features/reels/shared/beatSynth';
+import { compileStoryboard, fitReelText, roughTextWidth } from '../src/features/reels/shared/reelStoryboard';
+import { evenLines, bestReps, crowdTiles, lineUpLifters, numberSpot, repInARow, planReelTemplate, settle, REEL_SOUNDS, REEL_TEMPLATES, type ClipFacts, type Storyboard, type TemplateChoices } from '../src/features/reels/shared/reelTemplates';
+import { parseReelTemplateStart } from '../src/features/reels/shared/reelTemplateTypes';
 import { atRest, findRepMotion, fromOtherEnd, REP_PROFILE, type Rep, type RepMotion } from '../src/shared/repMotion';
 import { createInitialTimeline, timelineDurationMs } from '../src/shared/timelineLogic';
 import type { MediaAsset } from '../src/shared/timelineTypes';

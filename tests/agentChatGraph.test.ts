@@ -11,7 +11,7 @@ import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { parseCliEditorResponse } from '../src/main/localCliEditorProtocol';
 import { isToolCallSyntaxError, LocalToolCallSyntaxError } from '../src/main/ollamaDiscovery';
-import { createReelTools, reelNextStep } from '../src/main/reelAgentTools';
+import { createReelTools, reelNextStep } from '../src/features/reels/main/reelAgentTools';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { AGENT_REPLY_CHOICES_POLICY, parseAgentChatChoices } from '../src/shared/agentChatChoices';
 

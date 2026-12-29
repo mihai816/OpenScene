@@ -11,7 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const generatedTest = join(root, 'tests', 'shortsProductMedia.generated.test.ts');
 let createdTest = false;
 try {
-  if (!existsSync(join(root, 'src/main/shortsService.ts'))) throw new Error('Product runtime is absent. Apply the Backend/LLM runtime in an isolated checkout before running this opt-in verification. This is not a product success.');
+  if (!existsSync(join(root, 'src/features/shorts/main/shortsService.ts'))) throw new Error('Product runtime is absent. Apply the Backend/LLM runtime in an isolated checkout before running this opt-in verification. This is not a product success.');
   const ffmpeg = process.env.VIDEO_TOOL_FFMPEG_PATH;
   const ffprobe = process.env.FFPROBE_PATH;
   if (!ffmpeg || !ffprobe || !isAbsolute(ffmpeg) || !isAbsolute(ffprobe) || process.env.FFMPEG_PATH !== ffmpeg) {

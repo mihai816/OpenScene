@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { measureExportedFile } from '../src/main/exportMeasurement';
 import { ProjectStore } from '../src/main/projectStore';
-import { ReelPreviewService, renderSmallVideo } from '../src/main/reelPreview';
+import { ReelPreviewService, renderSmallVideo } from '../src/features/reels/main/reelPreview';
 import { createTimelineAssetRequestHandler } from '../src/main/timelineAssetResponse';
-import { compileStoryboard } from '../src/shared/reelStoryboard';
-import type { Storyboard } from '../src/shared/reelTemplates';
-import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
+import { compileStoryboard } from '../src/features/reels/shared/reelStoryboard';
+import type { Storyboard } from '../src/features/reels/shared/reelTemplates';
+import { parseReelTemplateStart } from '../src/features/reels/shared/reelTemplateTypes';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
 let root: string;

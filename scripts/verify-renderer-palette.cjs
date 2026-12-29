@@ -10,7 +10,7 @@ let styles = [
   'src/renderer/styles/theme-palettes.css', 'src/renderer/styles/design-roles.css',
   'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css',
   'src/renderer/src/editor/videoCanvas.css', 'src/renderer/src/editor/editorWorkbench.css',
-  'src/renderer/src/editor/shorts/shortsReview.css',
+  'src/features/shorts/renderer/shortsReview.css',
 ];
 if (process.argv.includes('--built')) {
   const { readdirSync } = require('node:fs');

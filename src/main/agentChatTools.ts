@@ -8,10 +8,10 @@ import {
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
-import type { ShortsStartInput } from '../shared/shortsTypes';
+import type { ShortsStartInput } from '../features/shorts/shared/shortsTypes';
 import { CUE_CLIP_LIMITS } from '../shared/visualCue';
-import { runShortsJobTool } from './shortsAgentTools';
-import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from './publishAgentTools';
+import { runShortsJobTool } from '../features/shorts/main/shortsAgentTools';
+import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from '../features/publishing/main/publishAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
 import {
   GOOGLE_FLOW_IMAGE_TOOL,
@@ -19,7 +19,7 @@ import {
   GOOGLE_FLOW_VIDEO_TOOL,
   googleFlowImageInput,
   googleFlowVideoInput
-} from './googleFlowVideo';
+} from '../features/ai-video/main/googleFlowVideo';
 import { AGENT_AREAS, OPEN_EDITING_TOOLS, isAgentArea } from '../shared/agentAreas';
 import type { AgentEditFocus } from '../shared/agentEditFocus';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';

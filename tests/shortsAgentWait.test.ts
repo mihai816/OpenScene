@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { settleShortsJob, runShortsJobTool } from '../src/main/shortsAgentTools';
-import type { ShortsJob } from '../src/shared/shortsTypes';
+import { settleShortsJob, runShortsJobTool } from '../src/features/shorts/main/shortsAgentTools';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
 
 const job: ShortsJob = { id: 'job', sourceProjectId: 'project', sourceAssetId: 'asset', stage: 'creating', cleanupComplete: false, items: [], createdAt: '', updatedAt: '' };
 it('never starts approved provider work after its conversation has already been cancelled', async () => {

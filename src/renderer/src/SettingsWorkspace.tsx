@@ -1,7 +1,7 @@
-import { SpeechGenerationSettings } from './SpeechGenerationSettings';
+import { SpeechGenerationSettings } from '../../features/voice/renderer/SpeechGenerationSettings';
 import { translate, useI18n } from './i18n';
 import { ClaudeFootageConsent } from './ClaudeFootageConsent';
-import { ClipNotesSettings } from './ClipNotesSettings';
+import { ClipNotesSettings } from '../../features/clip-notes/renderer/ClipNotesSettings';
 import { ExportFolderRow } from './ExportFolderRow';
 import { aiDomainModelSelectionKey } from '../../shared/aiDomainModels';
 import type { ProviderAccount, ProviderAccountAction } from '../../shared/providerAccounts';
@@ -26,8 +26,8 @@ import { classNames } from './ui/classNames';
 import { UpdatesSettings } from './UpdatesSettings';
 import { EditorLayoutSettings } from './EditorLayoutSettings';
 import { LocalChatRuntimeSettings, PROVIDER_LOCAL_RUNTIMES } from './LocalChatRuntimeSettings';
-import { PublishingAccountsSettings } from './PublishingAccountsSettings';
-import { VideoGenerationSettings } from './VideoGenerationSettings';
+import { PublishingAccountsSettings } from '../../features/publishing/renderer/PublishingAccountsSettings';
+import { VideoGenerationSettings } from '../../features/ai-video/renderer/VideoGenerationSettings';
 const SETTINGS_GROUPS = ['Workspace', 'AI', 'System'] as const;
 
 const SETTINGS_SECTIONS = [

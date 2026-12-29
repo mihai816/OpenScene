@@ -3,11 +3,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { INSTAGRAM_API, sendVideo } from '../src/main/publishVideo';
-import { createPublishingService } from '../src/main/publishingService';
+import { INSTAGRAM_API, sendVideo } from '../src/features/publishing/main/publishVideo';
+import { createPublishingService } from '../src/features/publishing/main/publishingService';
 import { ok } from '../src/main/ipcResponses';
-import { authorizePublishAccount, oauthPlatforms } from '../src/main/publishOAuth';
-import type { PublishVideo } from '../src/shared/publishing';
+import { authorizePublishAccount, oauthPlatforms } from '../src/features/publishing/main/publishOAuth';
+import type { PublishVideo } from '../src/features/publishing/shared/publishing';
 
 let directory: string;
 let file: string;

@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isStoredTurned, readColourFrames } from '../src/main/colourFrames';
-import type { ColourFrame } from '../src/main/faceReader';
+import { isStoredTurned, readColourFrames } from '../src/features/people/main/colourFrames';
+import type { ColourFrame } from '../src/features/people/main/faceReader';
 
 const run = (...args: string[]) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { windowsHide: true });
 const available = run('-version').status === 0;

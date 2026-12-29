@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import { localizedVideoTabLabel } from '../src/renderer/src/agentChatSessions';
 import { projectAssetReference } from '../src/renderer/src/editor/mediaAssetDrag';
-import { formatShortsStageLabel } from '../src/renderer/src/editor/shorts/shortsReviewState';
+import { formatShortsStageLabel } from '../src/features/shorts/renderer/shortsReviewState';
 import { translate, type Translate } from '../src/renderer/src/i18n';
 import { translations } from '../src/renderer/src/translations';
 import { THEME_PRESETS } from '../src/renderer/src/theme';
 import { UNSELECTED_DOMAIN_MODEL } from '../src/shared/aiDomainModels';
 import { UNSELECTED_LLM_MODEL } from '../src/shared/llmModels';
-import type { ShortsJobStage } from '../src/shared/shortsTypes';
+import type { ShortsJobStage } from '../src/features/shorts/shared/shortsTypes';
 
 const hangul = /\p{Script=Hangul}/u;
 const placeholders = (text: string): string[] => [...text.matchAll(/\{\w+\}/g)].map(match => match[0]).sort();

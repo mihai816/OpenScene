@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { readWebsiteForVideo, readWebsiteMetadata } from '../src/main/websiteProductionSource';
+import { readWebsiteForVideo, readWebsiteMetadata } from '../src/features/ai-video/main/websiteProductionSource';
 
 describe('website scene sources', () => {
   it('extracts metadata and decodes text entities without running the page', () => {

@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { SubtitleCue } from '../shared/narrationPlan';
-import type { FootageEvidence } from '../shared/reelPlan';
+import type { FootageEvidence } from '../features/reels/shared/reelPlan';
 import { isPlainRecord } from '../shared/timelineValidationPrimitives';
 import type { AgentChatModelHandle } from './agentChatGraph';
 import { localProcesses } from './localProcesses';

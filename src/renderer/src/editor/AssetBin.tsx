@@ -6,7 +6,7 @@ import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFil
 import { rangesLength, usableRanges } from '../../../shared/leftOut';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { useI18n, type Translate } from '../i18n';
-import { ClipNoteLabel, ClipNotesBar, useClipNotes } from '../clipNotes';
+import { ClipNoteLabel, ClipNotesBar, useClipNotes } from '../../../features/clip-notes/renderer/clipNotes';
 import { ClipPicture } from './clipPicture';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';

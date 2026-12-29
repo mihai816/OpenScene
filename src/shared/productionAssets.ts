@@ -1,4 +1,4 @@
-import type { GoogleFlowImageAspect, GoogleFlowImageModelId } from './googleFlow';
+import type { GoogleFlowImageAspect, GoogleFlowImageModelId } from '../features/ai-video/shared/googleFlow';
 
 export const PRODUCTION_ASSET_CHANNELS = {
   importReference: 'production:import-reference',

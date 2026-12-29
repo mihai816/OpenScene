@@ -5,10 +5,10 @@ import { open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClipNotesService, noteTimes, parseClipNote, parseClipNotesSettings, registerClipNotesIpc } from '../src/main/clipNotes';
+import { ClipNotesService, noteTimes, parseClipNote, parseClipNotesSettings, registerClipNotesIpc } from '../src/features/clip-notes/main/clipNotes';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { VisualCueError } from '../src/main/visualCueFinder';
-import { CLIP_NOTES_CHANNELS, DEFAULT_CLIP_NOTES_SETTINGS } from '../src/shared/clipNotes';
+import { CLIP_NOTES_CHANNELS, DEFAULT_CLIP_NOTES_SETTINGS } from '../src/features/clip-notes/shared/clipNotes';
 import type { LocalProjectSnapshot, MediaAsset } from '../src/shared/timelineTypes';
 
 const ANSWER = { what: 'Bench press', kind: 'action', summary: 'Someone presses a barbell, then rests.', people: 'one person in a black shirt', moments: [{ picture: 2, seen: 'bar at the chest' }, { picture: 1, seen: 'lifting off' }], best: 2 };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { LocalExportJob } from '../src/shared/exportTypes';
-import type { ShortsJob } from '../src/shared/shortsTypes';
-import { aggregateShortsExports, formatShortsStageLabel, shouldPollShortsJob } from '../src/renderer/src/editor/shorts/shortsReviewState';
+import type { ShortsJob } from '../src/features/shorts/shared/shortsTypes';
+import { aggregateShortsExports, formatShortsStageLabel, shouldPollShortsJob } from '../src/features/shorts/renderer/shortsReviewState';
 
 function makeJob(overrides: Partial<ShortsJob>): ShortsJob {
   return {

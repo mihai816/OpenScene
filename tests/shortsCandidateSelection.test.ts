@@ -3,8 +3,8 @@ import { createServer } from 'node:http';
 import { createAgentChatModel, AgentChatModelConfigurationError } from '../src/main/agentChatModel';
 import type { AgentChatModelHandle } from '../src/main/agentChatGraph';
 import { AIMessage } from '@langchain/core/messages';
-import { selectShortsCandidates, type ShortsSelectionInput } from '../src/shared/shortsCandidateSelection';
-import { createShortsCandidateProvider } from '../src/main/shortsCandidateProvider';
+import { selectShortsCandidates, type ShortsSelectionInput } from '../src/features/shorts/shared/shortsCandidateSelection';
+import { createShortsCandidateProvider } from '../src/features/shorts/main/shortsCandidateProvider';
 import { discoverOllama } from '../src/main/ollamaDiscovery';
 
 // Fixed source fixture: setup/conclusion, repeated passage, and an independent scene.

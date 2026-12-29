@@ -2,10 +2,10 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SpeechGenerationService } from '../src/main/speechGenerationService';
+import { SpeechGenerationService } from '../src/features/voice/main/speechGenerationService';
 import { ProjectStore } from '../src/main/projectStore';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { encodeSpeechWav } from '../src/main/speechGenerationProviders';
+import { encodeSpeechWav } from '../src/features/voice/main/speechGenerationProviders';
 const directories: string[] = [];
 afterEach(async () => { for (const path of directories.splice(0)) await rm(path, { recursive: true, force: true }); });
 async function fixture(synthesize = vi.fn(async () => encodeSpeechWav(Buffer.alloc(48000)))) {

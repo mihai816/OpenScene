@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { ReelReviewService, reviewFacts } from '../src/main/reelReviewService';
-import { parseReelReview, parseReelReviewInput, reviewTimes } from '../src/shared/reelReview';
+import { ReelReviewService, reviewFacts } from '../src/features/reels/main/reelReviewService';
+import { parseReelReview, parseReelReviewInput, reviewTimes } from '../src/features/reels/shared/reelReview';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
 const clip = (start: number, end: number) => ({ id: `c${start}`, assetId: 'a', timelineStartMs: start, timelineEndMs: end, sourceStartMs: 0, sourceEndMs: end - start });

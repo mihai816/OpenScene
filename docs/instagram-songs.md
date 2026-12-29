@@ -45,4 +45,4 @@ The export's provenance file names the tracks that were left out. The agent does
 
 On 2026-12-26, in the real app window on Windows with a throwaway profile and a stand-in for Instagram: listing, preview, choosing, playing a chosen song with the video (within 0.07 seconds of the picture over four seconds), both exports and the publish request. The music was in the first file and absent from the second. **Not checked:** the real Instagram service, a published reel, macOS and Linux. Meta's example attaches a song to a video given as a link, while OpenScene uploads the file, so the first real reel should confirm that the song is there.
 
-The code is in `src/main/instagramSounds.ts`, `src/shared/instagramSounds.ts` and `src/shared/exportSound.ts`.
+The code is in `src/features/music/main/instagramSounds.ts`, `src/features/music/shared/instagramSounds.ts` and `src/shared/exportSound.ts`.

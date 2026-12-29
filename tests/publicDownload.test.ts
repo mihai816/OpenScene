@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { downloadCloudVideoResult, isPublicAddress, type DownloadTransport } from '../src/main/publicDownload';
+import { downloadCloudVideoResult, isPublicAddress, type DownloadTransport } from '../src/features/ai-video/main/publicDownload';
 vi.mock('node:https', () => ({ request: vi.fn(() => { throw new Error('EXTERNAL_NETWORK_FORBIDDEN'); }) }));
 
 const directories: string[] = [];

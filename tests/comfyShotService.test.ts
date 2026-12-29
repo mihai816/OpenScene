@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { ComfyShotService } from '../src/main/comfyShotService';
+import { ComfyShotService } from '../src/features/ai-video/main/comfyShotService';
 import { ProjectStore } from '../src/main/projectStore';
 import { outputFrameFor } from '../src/shared/outputFrame';
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_CHAT_READ_ONLY_TOOL_NAMES, createAgentChatTools, isAgentProposalTool } from '../src/main/agentChatTools';
 import { ok } from '../src/main/ipcResponses';
 import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
-import { createPublishingService } from '../src/main/publishingService';
+import { createPublishingService } from '../src/features/publishing/main/publishingService';
 import { agentApprovalGroup, FULL_ACCESS_LOCAL_MODEL_TOOL_NAMES, FULL_ACCESS_TOOL_NAMES } from '../src/shared/agentApprovalGroups';
 
 afterEach(() => { vi.unstubAllGlobals(); });

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
-import { speechStartSchema, OPENAI_SPEECH_VOICES } from '../src/shared/speechGeneration';
-import { encodeSpeechWav, synthesizeSpeech } from '../src/main/speechGenerationProviders';
+import { speechStartSchema, OPENAI_SPEECH_VOICES } from '../src/features/voice/shared/speechGeneration';
+import { encodeSpeechWav, synthesizeSpeech } from '../src/features/voice/main/speechGenerationProviders';
 const input = { projectId: 'project', provider: 'openai_tts' as const, connectionId: 'connection', voiceId: 'marin', script: '안녕하세요.', delivery: 'calm' as const, speed: 1, approved: true as const };
 it('requires exact paid consent and rejects arbitrary endpoints, keys and oversized scripts', () => {
   expect(speechStartSchema.safeParse(input).success).toBe(true);

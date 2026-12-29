@@ -17,4 +17,4 @@ What happens on each platform:
 
 The numbers are sent to the selected chat model. Nothing is stored, so the agent knows only the videos named in the conversation.
 
-The code is in `src/main/publishAgentTools.ts`, `src/main/publishStats.ts` and `src/main/publishingService.ts`.
+The code is in `src/features/publishing/main/publishAgentTools.ts`, `src/features/publishing/main/publishStats.ts` and `src/features/publishing/main/publishingService.ts`.

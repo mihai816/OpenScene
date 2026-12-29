@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseCast } from '../src/main/templateReelService';
+import { parseCast } from '../src/features/reels/main/templateReelService';
 import { effectCssTransform, panelPictureStyle } from '../src/renderer/src/editor/clipEffectControls';
 import { picturePointAt } from '../src/shared/clipFraming';
 import { applyEditorOperations } from '../src/shared/editorOperations';

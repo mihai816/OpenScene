@@ -423,7 +423,7 @@ it('keeps active editor, analysis, project and export chrome on shared theme rol
   expect(rendererStyles).not.toContain('background: #253044');
   expect(rendererStyles).not.toContain('--workspace-accent: #');
   expect(desktopNavigationStyles).toContain('background: var(--os-ui-sidebar-surface)');
-  const shortsExport = readFileSync(new URL('../src/renderer/src/editor/shorts/ShortsBatchExportPanel.tsx', import.meta.url), 'utf8');
+  const shortsExport = readFileSync(new URL('../src/features/shorts/renderer/ShortsBatchExportPanel.tsx', import.meta.url), 'utf8');
   expect(shortsExport).not.toContain('--danger, #ef4444');
   expect(shortsExport).toContain('var(--os-ui-danger)');
 });

@@ -9,8 +9,8 @@ const chat = { reasoningEffort: undefined, setReasoningEffort: vi.fn(), setLocal
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => chat }));
 vi.mock('../src/renderer/src/AgentModelPicker', () => ({ AgentModelPicker: () => 'model picker' }));
 vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => ({ providerConfig: { ollamaBaseUrl: 'http://localhost:11434' } }) }));
-const { ReelTemplateStudio } = await import('../src/renderer/src/ReelTemplateStudio');
-const { forgetReelChoices } = await import('../src/renderer/src/reelChoices');
+const { ReelTemplateStudio } = await import('../src/features/reels/renderer/ReelTemplateStudio');
+const { forgetReelChoices } = await import('../src/features/reels/renderer/reelChoices');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let cleanup = async (): Promise<void> => {};
@@ -240,7 +240,7 @@ it('makes several versions to watch and choose from, and deletes the others only
 });
 
 it('makes the reel for the chosen Instagram song and hands the song over to it', async () => {
-  const store = await import('../src/renderer/src/editor/instagramSongPreference');
+  const store = await import('../src/features/music/renderer/instagramSongPreference');
   localStorage.setItem('openscene.instagram.song.v1', JSON.stringify({ gym: { id: '123', title: 'Big Drop', by: 'Someone', songVolume: 90, videoVolume: 40, chosenAt: '2026-01-01T00:00:00.000Z' } }));
   try {
     const { host, button, start } = await mount([video(1), video(2), video(3)]);

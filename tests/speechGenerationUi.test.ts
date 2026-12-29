@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-const modulePath = '../src/renderer/src/GenerateSpeechDialog';
+const modulePath = '../src/features/voice/renderer/GenerateSpeechDialog';
 const i18nPath = '../src/renderer/src/i18n';
 const { setLanguage } = await import(i18nPath);
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -48,7 +48,7 @@ it('cancels a start response that arrives after closing the dialog',async()=>{
   expect(api.speechCancel).toHaveBeenCalledWith({projectId:'project',jobId:'late'});expect(api.speechImport).not.toHaveBeenCalled();
 });
 it('clears API keys on provider changes and never exposes saved secrets in connection rows',async()=>{
-  const settingsPath='../src/renderer/src/SpeechGenerationSettings';const {SpeechGenerationSettings}=await import(settingsPath);setLanguage('en');
+  const settingsPath='../src/features/voice/renderer/SpeechGenerationSettings';const {SpeechGenerationSettings}=await import(settingsPath);setLanguage('en');
   const configure=vi.fn(async()=>({ok:true,value:[{provider:'elevenlabs',id:'saved',label:'ElevenLabs'}]}));
   Object.assign(window,{videoTool:{speechConnections:async()=>({ok:true,value:[]}),speechConfigure:configure}});
   const host=document.createElement('div');document.body.append(host);const root=createRoot(host);cleanup=async()=>{await act(async()=>root.unmount());host.remove();};

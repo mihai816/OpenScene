@@ -11,7 +11,7 @@ import { ProjectStore } from '../src/main/projectStore';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import { ExportJobStore } from '../src/main/exportJobStore';
 import { ExportIpcService } from '../src/main/exportIpcService';
-import { ShortsService } from '../src/main/shortsService';
+import { ShortsService } from '../src/features/shorts/main/shortsService';
 import { TranscriptionService } from '../src/main/transcriptionService';
 import { startFfmpegExportProcess } from '../src/main/ffmpegExportProcess';
 import { measureExportedFile } from '../src/main/exportMeasurement';
@@ -19,7 +19,7 @@ import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { createAgentChatTools, agentChatMutatingToolNames, AGENT_CHAT_SPEND_TOOL_NAMES } from '../src/main/agentChatTools';
 import { buildAgentChatGraph } from '../src/main/agentChatGraph';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
-import { getPrimaryShortsClip, updateShortsClipSourceRange, updateShortsClipTransform, updateShortsTitle, aggregateShortsExports } from '../src/renderer/src/editor/shorts/shortsReviewState';
+import { getPrimaryShortsClip, updateShortsClipSourceRange, updateShortsClipTransform, updateShortsTitle, aggregateShortsExports } from '../src/features/shorts/renderer/shortsReviewState';
 // @ts-ignore JS verifier reused from existing product integration.
 import { run, verify } from '../scripts/shorts-media.mjs';
 

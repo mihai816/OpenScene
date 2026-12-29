@@ -70,15 +70,15 @@ Decoding uses an NVIDIA card when there is one, then other graphics hardware, th
 
 | Part | Where |
 |---|---|
-| Finding and comparing faces | `src/main/faceReader.ts` |
-| Finding bodies and the colours they wear | `src/main/bodyReader.ts` |
-| Running both in workers | `src/main/faceWorker.ts`, `facePool.ts` |
-| Reading frames | `src/main/colourFrames.ts` |
-| Who is who | `src/shared/peopleGrouping.ts` |
-| How long somebody stays | `src/shared/bodyTracking.ts` |
-| What is left out for a choice | `src/shared/peopleRemoval.ts` |
+| Finding and comparing faces | `src/features/people/main/faceReader.ts` |
+| Finding bodies and the colours they wear | `src/features/people/main/bodyReader.ts` |
+| Running both in workers | `src/features/people/main/faceWorker.ts`, `facePool.ts` |
+| Reading frames | `src/features/people/main/colourFrames.ts` |
+| Who is who | `src/features/people/shared/peopleGrouping.ts` |
+| How long somebody stays | `src/features/people/shared/bodyTracking.ts` |
+| What is left out for a choice | `src/features/people/shared/peopleRemoval.ts` |
 | Marks on files, on the timeline and in an export | `src/shared/leftOut.ts`, `usableFootage.ts` |
-| Search, choice and marks of a project | `src/main/peopleRemovalService.ts` |
-| Page | `src/renderer/src/PeopleStudio.tsx` |
+| Search, choice and marks of a project | `src/features/people/main/peopleRemovalService.ts` |
+| Page | `src/features/people/renderer/PeopleStudio.tsx` |
 
 The networks are in `resources/face-models`. Their sources and licences are in `THIRD_PARTY_NOTICES.md`.

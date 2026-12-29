@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {expect,it} from 'vitest';
-import {motionTitleComposition,hyperframesTitleSchema} from '../src/main/hyperframesTool';
-import {motionTitlePreview} from '../src/compositions/motionTitleComposition';
+import {motionTitleComposition,hyperframesTitleSchema} from '../src/features/ai-video/main/hyperframesTool';
+import {motionTitlePreview} from '../src/features/ai-video/shared/motionTitleComposition';
 it('validates distinct chapter layout, number, accent and motion controls',()=>{
   const parsed=hyperframesTitleSchema.parse({title:'Code Is Memory',chapterNumber:1,design:'editorial',accentColor:'#ffbe68',motion:'subtle',durationSeconds:2});
   expect(parsed).toMatchObject({chapterNumber:1,design:'editorial',accentColor:'#ffbe68'});

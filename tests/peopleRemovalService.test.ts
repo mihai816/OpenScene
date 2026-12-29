@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { PeopleRemovalService } from '../src/main/peopleRemovalService';
+import { PeopleRemovalService } from '../src/features/people/main/peopleRemovalService';
 import { ProjectStore } from '../src/main/projectStore';
-import { FRESH_CHOICE, type PeopleChoice, type PeopleScan } from '../src/shared/peopleRemoval';
+import { FRESH_CHOICE, type PeopleChoice, type PeopleScan } from '../src/features/people/shared/peopleRemoval';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
 let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot;

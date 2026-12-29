@@ -3,12 +3,12 @@ import { act, createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setLanguage } from '../src/renderer/src/i18n';
-import type { ClipNotesStatus } from '../src/shared/clipNotes';
+import type { ClipNotesStatus } from '../src/features/clip-notes/shared/clipNotes';
 
 const llm = { providerConfig: { ollamaBaseUrl: '' }, connectOllama: vi.fn(), ollama: { status: 'connected', models: [{ name: 'qwen3.5:9b', tools: true, vision: true }, { name: 'coder:7b', tools: true, vision: false }] } };
 vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => llm }));
-const { ClipNotesSettings } = await import('../src/renderer/src/ClipNotesSettings');
-const { ClipNoteLabel, ClipNotesBar, useClipNotes } = await import('../src/renderer/src/clipNotes');
+const { ClipNotesSettings } = await import('../src/features/clip-notes/renderer/ClipNotesSettings');
+const { ClipNoteLabel, ClipNotesBar, useClipNotes } = await import('../src/features/clip-notes/renderer/clipNotes');
 const { OPEN_SETTINGS_EVENT } = await import('../src/renderer/src/openSettings');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
