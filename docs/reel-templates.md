@@ -139,7 +139,7 @@ OPENSCENE_TRIAL_FOOTAGE=E:/clips OPENSCENE_TRIAL_OUT=E:/trial OPENSCENE_TRIAL_MO
 - It imports the clips and songs once into a project store under the output folder, never into OpenScene's own data, and writes the clip notes with the first model.
 - Every request is put to every model in a chat of its own. It approves saving the reel and edits to it, and nothing else.
 - The newest version each chat saved is exported to `reels/`, with a text file of every step beside it. `review.html` shows the reels of one request side by side, with a choice, a box for notes and a button that copies the review as text.
-- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), and `clean` asks for reels without text, in each of the three ways and to a named song. A second run makes only the reels that are missing.
+- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), `clean` and `clean2` ask for reels without text, in each of the three ways and to a named song, and `long` asks for the same at 45 to 90 seconds. A second run makes only the reels that are missing.
 - It sends pictures of the footage to the model that is named, as the app does once **Let Claude look at my footage** is on.
 
 ### How this was checked
@@ -184,6 +184,13 @@ The choice changes only shots that fill the screen and come from a video that is
 *Clean cut* keeps the whole picture over a soft copy of itself when nothing is chosen, so **Whole picture, soft behind** is its empty choice and **Fill the screen** has to be chosen. Below each other its shots turn sooner and all stay equally long, because three are in view at once.
 
 In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is 1080 by 1920, except for the wide video just described. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
+
+On the same day, at the revision that added *Clean cut*:
+
+- **Automated:** tests cover the order of the clips, the opening and the ending, two clips at once in each picture layout, the song's lift, light moments, a clip's own sound coming up and the music stepping back, even light, the fade, the wide output, moments in which nobody moves, where a song starts, and the decoder limit of the export. The whole suite passed except one test of a licence file's line endings, which this work does not touch. Both type checks and the build passed.
+- **Made with a real model, without the app window:** twelve reels from the same fifteen clips with Claude Sonnet through Claude Code: five `clean`, five `clean2` and the first two of five `long`, cut to five songs of the user's. The `clean` and `clean2` reels are 29 to 33 seconds long. One wide reel was measured at 1920 by 1080. Picture strips of six reels were looked at.
+- **What that showed, and what was changed:** the person whose clips they are rated the first twenty reels 2 to 5 out of 10, the `clean` reels 5 to 6 and the `clean2` reels 5.5 to 6. Their notes led to the wide output, to two clips at once, to the clips' own sound and to the calmer pace. Three faults were found in the `clean2` reels and fixed afterwards: with three pictures below each other the wrong second of a clip was heard, two reels to a song with a long quiet opening had next to no music for eleven seconds, and two shots showed somebody standing still. The export of a reel with twenty-two 4K clips took 13.7 GB of memory and was stopped by Windows once. With two decoder threads for each clip it takes 5.9 GB, as long as before, and writes the same file byte for byte.
+- **Not checked:** the three fixes were checked by tests and by planning the same reels again from saved measurements, not yet by new reels. The first two `long` reels came out at 38 and 40 seconds instead of 45. Nobody on the development side has heard a reel: levels were measured, not listened to. The **Clean cut** card, the wide preview and the **Picture** choice have not been looked at in the app window. The mobile type check was not run.
 
 ## How long the reel is
 
