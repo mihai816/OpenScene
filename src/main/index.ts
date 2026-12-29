@@ -354,6 +354,7 @@ const templateReels = new TemplateReelService({
   },
   directory: join(app.getPath('userData'), 'reel-plans'), cacheDirectory: join(app.getPath('userData'), 'footage-index'), projects: projectStore, onChildSaved: notifyProjectTimelineChanged,
   openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), readFrames: readMotionFrames, readFlicker, readSound: async (ffmpegPath, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal }))?.full ?? null,
+  readFrameRate: async (ffmpegPath, filePath) => (await measureExportedFile({ ffmpegPath, filePath }))?.frameRate ?? null,
   readVoice: async (ffmpegPath, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal, band: VOICE_BAND }))?.full ?? null, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
   ffmpegPath: async () => {
     const ffmpeg = await discoverFfmpeg();

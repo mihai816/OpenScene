@@ -54,6 +54,7 @@ Film with the camera on a stand for the exercise templates. A moving camera hide
 - **Even light.** How light the person is, where the movement is or where the moment was found, is compared between the clips. A clip that is dark there, such as someone against a window, is lifted by up to 0.12, and a very bright one is taken down by up to 0.05.
 - **The ending.** The picture and the sound fade out over the last two beats, 0.9 seconds at most.
 - **Nothing dead.** A moment in which the picture hardly moves compared with the rest of its video, because somebody gets ready, waits or has just left, is passed over for one in which something happens, or the shot moves to the liveliest part that still shows it. That goes for a smile too: from far away, a smile on somebody who stands still looks like waiting.
+- **Slow motion only when there are pictures for it.** *Restless* and *Composed* slow one moment to half speed. That is done only with a clip filmed at 48 pictures a second or more. A clip filmed at 25 would show twelve, which stutters, so it stays at its speed and the plan says so.
 - **Longer than 40 seconds.** Every shot gets more time, about three seconds, or two when three are below each other, because a longer video is watched more like a film. Each clip may show more than three moments when there are few clips for the length.
 
 ### Six ways to cut it
@@ -63,15 +64,16 @@ Film with the camera on a stand for the exercise templates. A moving camera hide
 | Style | What it does | Colour |
 |---|---|---|
 | **Calm** | Unhurried shots in the order you filmed them, longer before the song lifts and shorter after it. The usual way | As filmed |
-| **Two threads** | Cuts back and forth between the first and the second half of the day. The shots get shorter, from about four seconds to one, until two clips are on screen at once. No light moments on the way, and it ends on a hard cut | Dramatic |
+| **Two threads** | Cuts back and forth between the first and the second half of the day. The shots get shorter, from about four seconds to one, until two clips are on screen at once. No light moments on the way, and it ends on a hard cut | As filmed |
 | **Restless** | A cut about every second. Most moments are shown and then shown closer. One long take in the middle, and the best moment after the song lifts at half speed | As filmed |
-| **Faces** | Light moments first, up to every second shot. Long shots that slowly move closer. Only one pair of clips at once | Soft |
+| **Faces** | Light moments first, up to every second shot. Long shots, each shown whole and then closer. Only one pair of clips at once | Soft |
 | **Chapters** | Starts with a glimpse of the ending. Then the day in parts, with a beat of black between them: one long take that is heard as it was, then quick cuts. It ends on a hard cut | Vivid |
-| **Composed** | Black and white. A moment is shown whole and then closer, without moving on in between. The best moment after the song lifts is at half speed. The last picture stays for up to six seconds and fades for longer | Black & white |
+| **Composed** | A moment is shown whole and then closer, without moving on in between. The best moment after the song lifts is at half speed. The last picture stays for up to six seconds and fades for longer | As filmed |
 
 - A **Look** you choose yourself wins over the colour of the style.
 - Going closer cuts into the picture, so it shows in a wide video and when the picture fills the screen. With **Whole picture, soft behind** and **Three below each other** the picture stays whole and the style keeps its order and its pace only.
 - With three below each other, *Chapters* has no black between its parts.
+- Most styles keep the colours as you filmed them. The first tries had a dark look for *Two threads* and black and white for *Composed*: over clips filmed against windows the machines went solid black and the windows white, and the person whose clips they were called it low quality.
 - The other formats have one way of cutting, and **Style** says so.
 
 ## What to film
@@ -182,7 +184,7 @@ On 29 December 2026, on Windows 11, at the revision that added the recipe:
 
 You can go to another page while the reel is made. It keeps being made, and its progress and your settings are there when you come back. Each project keeps its own settings until you close OpenScene. Closing OpenScene stops a reel that is not finished.
 
-Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
+The exported video has as many pictures a second as your clips, [when they agree](export-folder.md). Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
 
@@ -253,7 +255,9 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 
 The built-in beats are generated by OpenScene, so they carry no copyright. Posting apps favour their own trending sounds: choose **No music**, or with the beat low, and add the trending sound when you post.
 
-A song of yours is started so that its biggest lift, the beat after which it gets much louder and stays loud, falls on the big moment of the reel. A reel does not wait in a quiet opening for that for more than about four seconds. When the biggest lift follows a long quiet opening, another lift with the song already playing is used, or else the big one comes in a few seconds into the reel. The result says where the song starts.
+A song of yours is started so that its biggest lift, the beat after which it gets much louder and stays loud, falls on the big moment of the reel. A reel does not wait in a quiet opening for that for more than about four seconds. When the biggest lift follows a long quiet opening, another lift with the song already playing is used, or else the big one comes in a few seconds into the reel, on a cut. The result says where the song starts.
+
+Every cut is on a beat that the song really has. A reel is planned at the average tempo of the song, and a band speeds up and slows down: one of the songs the reels were tried with goes from 91 to 97 beats a minute. Planned at the average alone, the cuts were up to a third of a second away from the beats. So the time of every cut is counted in beats from the cut on which the lift lands, and moved to where the song has that beat. Shots get up to a few hundredths of a second longer or shorter for that, and no clip changes its speed. The beats of the first seven minutes of a song are listened to.
 
 *Clean cut* has no built-in beat. Choose one of your imported songs under **Sound** and the cuts follow its tempo. With nothing chosen the clips are heard as they are, the cuts come every two seconds or so, and the result tells you to add a song.
 

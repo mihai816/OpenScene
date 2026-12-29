@@ -81,6 +81,8 @@ export type ClipFacts = {
   readonly soundRange?: number;
   /** The level of the voices and knocks in its own sound, in dB, one value for every `VOICE_HOP_MS`. */
   readonly voice?: readonly number[];
+  /** Pictures a second in the file. A clip is slowed down only when it has enough of them. */
+  readonly frameRate?: number;
   readonly looks?: readonly ReelLook[];
   /** The same word for the same person in different clips. */
   readonly person?: string;
@@ -109,15 +111,16 @@ export function withoutSteadySound(story: Storyboard, clips: readonly ClipFacts[
 
 /**
  * Ways of cutting the same clips. Each is a handful of habits that film editors are known for, said as what is done
- * to the clips. `look` is the colour that goes with it, unless the user chose one.
+ * to the clips. `look` is the colour that goes with it, unless the user chose one. Most keep the colours as filmed:
+ * a dark or a black and white look over clips filmed against windows loses the people in them.
  */
 export const REEL_STYLES = [
   { id: 'calm', label: 'Calm', look: 'original', hint: 'Unhurried shots in the order you filmed them, longer before the song lifts and shorter after it.' },
-  { id: 'converging', label: 'Two threads', look: 'dramatic', hint: 'Cuts back and forth between the first and the second half of the day, faster and faster, until both are on screen at once. No smiles on the way, and it ends on a hard cut.' },
+  { id: 'converging', label: 'Two threads', look: 'original', hint: 'Cuts back and forth between the first and the second half of the day, faster and faster, until both are on screen at once. No smiles on the way, and it ends on a hard cut.' },
   { id: 'kinetic', label: 'Restless', look: 'original', hint: 'Quick cuts, each moment shown and then shown closer, one long take in the middle to breathe, and the best moment after it slowed down.' },
-  { id: 'faces', label: 'Faces', look: 'soft', hint: 'Stays with the people: smiles, looks and effort in long shots that slowly move closer.' },
+  { id: 'faces', label: 'Faces', look: 'soft', hint: 'Stays with the people: smiles, looks and effort in long shots, each shown whole and then closer.' },
   { id: 'chapters', label: 'Chapters', look: 'vivid', hint: 'Starts with a glimpse of the ending. Then the day in parts with a beat of black between them: one long take with its own sound, then a burst of quick cuts. It ends on a hard cut.' },
-  { id: 'composed', label: 'Composed', look: 'monochrome', hint: 'Black and white. Each moment is shown whole and then closer, without moving on in between. The best moment after the song lifts is slowed down, and the last picture stays long.' }
+  { id: 'composed', label: 'Composed', look: 'original', hint: 'Each moment is shown whole and then closer, without moving on in between. The best moment after the song lifts is slowed down, and the last picture stays long.' }
 ] as const;
 export type ReelStyle = (typeof REEL_STYLES)[number]['id'];
 export const isReelStyle = (value: unknown): value is ReelStyle => REEL_STYLES.some(item => item.id === value);
@@ -184,6 +187,50 @@ export function onBeatsOf(story: Storyboard, firstBeatMs: number): Storyboard {
     texts: story.texts.map(text => ({ ...text, startMs: at(text.startMs), endMs: at(text.endMs) })),
     shots: story.shots.map(shot => ({ ...shot, startMs: at(shot.startMs), endMs: at(shot.endMs),
       ...(shot.startMs === 0 && by < 0 ? { sourceEndMs: Math.round(shot.sourceStartMs + (shot.sourceEndMs - shot.sourceStartMs) * (shot.endMs + by) / shot.endMs) } : {}) })) };
+}
+
+/** A clip is slowed to half speed only with at least this many pictures a second, so that 24 are left. */
+export const SLOW_FRAME_RATE = 48;
+
+/**
+ * Moves every cut onto a beat that the song really has.
+ *
+ * A reel is planned at one tempo, the average of the song. A band speeds up and slows down, and no song is at its
+ * average to the millisecond, so some seconds on the cuts fall between the beats. Here every time in the reel is
+ * counted in beats from one cut that is known to land on a beat of the song, and moved to where that beat is. The
+ * song then starts where the first beat of the reel is. No clip changes its speed: a shot that gets longer starts a
+ * little earlier in its clip, and one that gets shorter ends earlier.
+ * `null` when the beats do not fit the tempo of the reel, or do not reach.
+ */
+export function onSongBeats(story: Storyboard, beatsMs: readonly number[], anchor: { /** In the reel. */ readonly atMs: number; /** In the song. */ readonly songMs: number }): { readonly story: Storyboard; /** Where in the song the reel starts. */ readonly startMs: number } | null {
+  if (beatsMs.length < 9) return null;
+  const beat = 60_000 / story.bpm, gaps = beatsMs.slice(1).map((at, index) => at - beatsMs[index]!).sort((left, right) => left - right), usual = gaps[gaps.length >> 1]!;
+  // A reel is cut at half or double the tempo of a very fast or very slow song.
+  const step = [0.5, 1, 2].find(value => Math.abs(beat / usual / value - 1) < 0.08);
+  if (!step) return null;
+  const last = beatsMs.length - 1, spacing = (to: number): number => (beatsMs[to]! - beatsMs[to - 8]!) / 8;
+  // Past either end the song goes on as it was going.
+  const timeAt = (index: number): number => {
+    if (index <= 0) return beatsMs[0]! + index * spacing(8);
+    if (index >= last) return beatsMs[last]! + (index - last) * spacing(last);
+    const whole = Math.floor(index);
+    return beatsMs[whole]! + (index - whole) * (beatsMs[whole + 1]! - beatsMs[whole]!);
+  };
+  const near = beatsMs.reduce((best, at, index) => Math.abs(at - anchor.songMs) < Math.abs(beatsMs[best]! - anchor.songMs) ? index : best, 0);
+  const songAt = (ms: number): number => timeAt(near + (ms - anchor.atMs) / beat * step), startMs = Math.round(songAt(0));
+  if (startMs < 0) return null;
+  const at = (ms: number): number => Math.max(0, Math.round(songAt(ms) - startMs));
+  const shots = story.shots.map(shot => {
+    const startsAt = at(shot.startMs), endsAt = at(shot.endMs), was = shot.endMs - shot.startMs, now = endsAt - startsAt, speed = (shot.sourceEndMs - shot.sourceStartMs) / was;
+    const more = Math.round((now - was) * speed), early = Math.min(shot.sourceStartMs, Math.max(0, more)), later = Math.round(early / speed);
+    return { ...shot, startMs: startsAt, endMs: endsAt, sourceStartMs: shot.sourceStartMs - early, sourceEndMs: shot.sourceEndMs + more - early,
+      ...(shot.speaks ? { speaks: { ...shot.speaks, fromMs: Math.min(now, shot.speaks.fromMs + later), toMs: Math.min(now, shot.speaks.toMs + later) } } : {}),
+      ...(shot.follow ? { follow: shot.follow.map(point => ({ ...point, atMs: point.atMs + later })) } : {}) };
+  });
+  // Beats that were found wrongly would bend a shot out of shape. Then the reel stays as it was planned.
+  if (shots.some((shot, index) => { const was = story.shots[index]!.endMs - story.shots[index]!.startMs, now = shot.endMs - shot.startMs; return now < 150 || Math.abs(now / was - 1) > 0.2; })) return null;
+  return { startMs, story: { ...story, shots, durationMs: at(story.durationMs), dropMs: at(story.dropMs), accents: story.accents.map(at), ...(story.hush ? { hush: { fromMs: at(story.hush.fromMs), toMs: at(story.hush.toMs) } } : {}),
+    texts: story.texts.map(text => ({ ...text, startMs: at(text.startMs), endMs: at(text.endMs) })) } };
 }
 
 export type ReelPlace =
@@ -1480,12 +1527,13 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   }
   if (style === 'kinetic' || style === 'composed') {
     // The best moment after the lift is slowed down to half speed, when it is long enough to take that.
-    slowed = alone.filter(index => index > peak && lengths[index]! * board.beat >= 1_200 && !said.has(turns[index]!.moment.look) && !turns[index]!.moment.look.reaction).reduce((best, index) => best < 0 || turns[index]!.moment.look.interest > turns[best]!.moment.look.interest ? index : best, -1);
+    // Only a clip with enough pictures a second: at half speed one filmed at 25 shows twelve, and stutters.
+    slowed = alone.filter(index => index > peak && lengths[index]! * board.beat >= 1_200 && !said.has(turns[index]!.moment.look) && !turns[index]!.moment.look.reaction && (turns[index]!.moment.clip.frameRate ?? 0) >= SLOW_FRAME_RATE).reduce((best, index) => best < 0 || turns[index]!.moment.look.interest > turns[best]!.moment.look.interest ? index : best, -1);
   }
   // The last picture of Composed stays, six seconds at most.
   if (style === 'composed') lengths[turns.length - 1] = Math.max(beats * 2, [beats * 3, beats * 2.5].find(value => value * board.beat <= 6_000) ?? beats * 2);
   // Shown and then shown closer: how much closer, in the styles that do that.
-  const closer = style === 'kinetic' ? 1.35 : style === 'composed' ? 1.5 : 0;
+  const closer = style === 'kinetic' ? 1.35 : style === 'composed' ? 1.5 : style === 'faces' ? 1.3 : 0;
 
   // Everybody about as light as the others: dark against a window comes up, and a very bright clip comes down a little.
   const lights = new Map(kept.flatMap(clip => { const light = subjectLight(clip); return light === null ? [] : [[clip, light] as const]; })), usualLight = middle([...lights.values()]);
@@ -1523,7 +1571,7 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
       const slow = index === slowed, piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : partOf(clip, look, slow ? length / 2 : length), loud = slow ? null : telling(clip, piece.fromMs, piece.toMs);
       if (loud) heard.push({ ...loud, atMs: loud.atMs - piece.fromMs, shot: board.shots.length });
       // Shown and then shown closer, on a beat: the same moment goes on, only nearer. Not what is heard, which would be cut in two.
-      const nearer = closer > 0 && !slow && !loud && !look.reaction && index > 0 && !last && own >= 2 && length >= 1_000 && !(style === 'kinetic' && own === held && held > beats), firstMs = Math.floor(own / 2) * board.beat, cutMs = piece.fromMs + (piece.toMs - piece.fromMs) * firstMs / length;
+      const nearer = closer > 0 && !slow && !loud && (!look.reaction || style === 'faces') && index > 0 && !last && own >= 2 && length >= 1_000 && !(style === 'kinetic' && own === held && held > beats), firstMs = Math.floor(own / 2) * board.beat, cutMs = piece.fromMs + (piece.toMs - piece.fromMs) * firstMs / length;
       // The long take of a chapter is heard as it was, with the music behind it.
       const take = style === 'chapters' && !loud && own === held && held > beats && (clip.voice?.length ?? 0) > 0;
       board.put(clip, nearer ? [{ fromMs: piece.fromMs, toMs: cutMs, forMs: firstMs }, { fromMs: cutMs, toMs: piece.toMs, forMs: length - firstMs }] : [{ fromMs: piece.fromMs, toMs: piece.toMs, forMs: length }], at, { point: look.point ?? MIDDLE, heard: 0.35, ...even(clip), ...(nearer ? { zooms: [1, closer] } : {}), ...(style === 'faces' && !last ? { hit: 'push' as const } : {}), ...(take ? { speaks: { fromMs: 0, toMs: length, level: 0.6 } } : {}), reason: slow ? `Slowed down: ${look.seen}` : index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${look.seen}` : look.reaction && look.seen !== 'A light moment' ? `A light moment: ${look.seen}` : look.seen });
@@ -1549,6 +1597,7 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   const fadeMs = style === 'converging' || style === 'chapters' ? 0 : Math.round(style === 'composed' ? Math.min(1_200, 3 * board.beat) : Math.min(900, 2 * board.beat));
   const result: StoryResult & { readonly success: true } = { success: true, story: { ...made.story, ...(fadeMs ? { fadeMs } : {}), warnings: [...made.story.warnings,
     ...(style === 'calm' ? [] : [`Cut the "${way.label}" way. ${way.hint}`]),
+    ...((style === 'kinetic' || style === 'composed') && slowed < 0 && seen.every(clip => (clip.frameRate ?? 0) < SLOW_FRAME_RATE) ? [`Nothing is slowed down: ${seen.some(clip => clip.frameRate) ? `your clips have ${Math.round(Math.max(...seen.map(clip => clip.frameRate ?? 0)))} pictures a second, and at half speed they would stutter` : 'how many pictures a second your clips have is not known'}. Film at 50 or more for slow motion.`] : []),
     ...(shown.length ? [`Two clips of the same exercise are shown at once at ${shown.map(shot => clock(shot.startMs)).join(' and ')}, with a repetition of each lined up.`] : []),
     ...(spoken.length ? [`${HEARD_NOTE} ${spoken.map(shot => clock(shot.startMs + shot.speaks!.fromMs)).join(' and ')}, where a voice or a knock stands out, and the music steps back for it.`] : [])] } };
   if (goal === undefined || choices.moments !== undefined) return result;
