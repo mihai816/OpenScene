@@ -10,7 +10,7 @@ import { createAgentChatModel } from '../src/main/agentChatModel';
 import { AgentChatSessionManager } from '../src/main/agentChatSession';
 import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from '../src/main/agentChatTools';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { readSoundEnergy } from '../src/main/audioAnalysis';
+import { readSoundEnergy, VOICE_BAND } from '../src/main/audioAnalysis';
 import { claudeFootageModel } from '../src/main/claudeFootageModel';
 import { ClipNotesService } from '../src/main/clipNotes';
 import { customTitleFonts } from '../src/main/customTitleFonts';
@@ -42,7 +42,7 @@ import { trialLabel, trialReviewPage, type TrialReel } from './eval/reelTrialRev
  * run starts where the first one stopped and makes only the reels that are missing.
  *
  * It sends pictures of the footage to the model that is named, as the app does once "Let Claude look at my footage" is on.
- * OPENSCENE_TRIAL_SET: recipe (default), framing or clean. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
+ * OPENSCENE_TRIAL_SET: recipe (default), framing, clean or clean2. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
  * OPENSCENE_TRIAL_BRIEFS: a JSON file with [{ "id": "...", "text": "..." }] in place of the briefs below.
  */
 const env = process.env, footage = env.OPENSCENE_TRIAL_FOOTAGE, out = env.OPENSCENE_TRIAL_OUT;
@@ -73,6 +73,14 @@ const BRIEF_SETS: Readonly<Record<string, readonly Brief[]>> = {
     { id: 'clean-stack-manele', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Trage de fiare. ${RECIPE}` },
     { id: 'clean-plain-metal', text: `Make a clean, cinematic reel of our chest day without any text. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` },
     { id: 'clean-soft-botea', text: `Make a clean reel of our chest day without any text, the whole picture over a blurred background, cut to the Alex Botea song. ${RECIPE}` }
+  ],
+  // After the second review: the same requests once the clean cut pairs two sets, follows the song, keeps light moments, brings up a clip's own sound, evens out the light and fades out.
+  clean2: [
+    { id: 'clean2-open', text: `Make a feel-good reel from my videos. ${RECIPE}` },
+    { id: 'clean2-stack-rock', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Back In Black. ${RECIPE}` },
+    { id: 'clean2-wide-metal', text: `Make a clean, cinematic reel of our chest day without any text. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` },
+    { id: 'clean2-soft-rock', text: `Make a clean reel of our chest day without any text, the whole picture over a blurred background, cut to Back In Black. ${RECIPE}` },
+    { id: 'clean2-stack-metal', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Indestructible. ${RECIPE}` }
   ]
 };
 const BRIEFS = BRIEF_SETS[env.OPENSCENE_TRIAL_SET ?? 'recipe'] ?? [];
@@ -156,6 +164,7 @@ describe.skipIf(!footage || !out || models.length === 0)('reels from real footag
     const templateReels = new TemplateReelService({
       directory: join(root, 'reel-plans'), cacheDirectory: join(root, 'footage-index'), projects, openAsset, readFrames: readMotionFrames, readFlicker, readSharpness,
       readSound: async (path, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath: path, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal }))?.full ?? null,
+      readVoice: async (path, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath: path, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal, band: VOICE_BAND }))?.full ?? null,
       extractFrames: extractVideoFrames, extractSheet: extractContactSheet, ffmpegPath: async () => ffmpegPath
     });
     const exports = new ExportIpcService({ projects, assets, jobs: new ExportJobStore(), exportsRoot: join(root, 'exports'), openPath: async () => '' });

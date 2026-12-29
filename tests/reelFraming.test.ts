@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameStory, REEL_FRAMINGS, WIDE_NOTE, type ReelFraming } from '../src/shared/reelFraming';
 import { compileStoryboard } from '../src/shared/reelStoryboard';
-import { planReelTemplate, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
+import { planReelTemplate, withoutSteadySound, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
 import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import type { MediaAsset } from '../src/shared/timelineTypes';
@@ -117,10 +117,10 @@ describe('a clean cut', () => {
     const shots = [...story.shots].sort((left, right) => left.startMs - right.startMs), lengths = shots.map(shot => shot.endMs - shot.startMs);
     for (const shot of shots) expect((shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs)).toBeCloseTo(1, 1);
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(2_000);
-    // The opening and the liveliest stay longer than a plain shot, a third of them at most, and the ending longest. To this beat twice as long would drag.
+    // The opening stays longer than a plain shot, and so does the liveliest before the song lifts: a third of them at most. After the lift the cuts are quick, and the ending is longest.
     expect(lengths[0]! / Math.min(...lengths)).toBeCloseTo(1.5, 1);
     expect(Math.max(...lengths) - lengths.at(-1)!).toBeLessThanOrEqual(2);
-    expect(shots.filter(shot => shot.endMs - shot.startMs > Math.min(...lengths) * 1.25).map(shot => shot.assetId)).toEqual(['clip-3', 'clip-7', 'clip-8']);
+    expect(shots.filter(shot => shot.endMs - shot.startMs > Math.min(...lengths) * 1.25).map(shot => shot.assetId)).toEqual(['clip-3', 'clip-1', 'clip-8']);
     expect(story.look).toBe('original');
     expect(shots.every(shot => !shot.hit && shot.zoom === 1)).toBe(true);
   });
@@ -194,5 +194,129 @@ describe('a clean cut', () => {
     expect(stacked.texts).toEqual([]);
     compiles(stacked, session);
     compiles(frameStory(calm, 'soft', session), session);
+  });
+});
+
+describe('what makes a clean cut more than a row of shots', () => {
+  const SIDE = 48, scene = (place: number, light = 120): number[] => Array.from({ length: SIDE * SIDE }, (_, index) => Math.max(0, Math.min(255, light + (index * (place + 2)) % 23 - 11 + place * 17 % 9)));
+  // Repetitions every three seconds from the fourth second on: the far end a second and a half in.
+  const lifting = (place: number, light = 120): NonNullable<ClipFacts['motion']> => ({ rate: 12, movement: [], scene: scene(place, light), focus: { x: 0.5, y: 0.5, width: 0.4, height: 0.5 }, swing: [],
+    reps: Array.from({ length: 6 }, (_, index) => ({ startMs: 4_000 + index * 3_000, turnMs: 5_500 + index * 3_000, endMs: 7_000 + index * 3_000, swing: 1, usual: 1 })) });
+  const still = (place: number, light = 120): NonNullable<ClipFacts['motion']> => ({ rate: 12, movement: [], scene: scene(place, light), focus: null, swing: [], reps: [] });
+  const clip = (index: number, interest: number, motion: NonNullable<ClipFacts['motion']>, more: Partial<ClipFacts> = {}): ClipFacts => wide(index, { motion, looks: [6, 14, 22].map((second, order) => ({ timeMs: second * 1_000, seen: `Clip ${index}, moment ${order}`, interest: Math.max(0, interest - order * 2), point: { x: 0.5, y: 0.5 } })), ...more });
+  // Arriving, two sets on the same bench, a machine, and a pose at the end.
+  const gym = [clip(0, 4, still(0)), clip(1, 7, lifting(1)), clip(2, 6, lifting(1)), clip(3, 5, still(2)), clip(4, 3, still(2)), clip(5, 8, still(3))];
+  const clean = (footage: readonly ClipFacts[], choices: Parameters<typeof planReelTemplate>[2] = {}): Storyboard => { const made = planReelTemplate('clean-cut', footage, choices); if (!made.success) throw new Error(made.error); return made.story; };
+  const built = (story: Storyboard, footage: readonly ClipFacts[], song = false) => {
+    const made = compileStoryboard(story, 'plan-1234', createInitialTimeline(), [...footage.map(asset), ...(song ? [{ ...asset(footage[0]!), id: 'song', kind: 'audio' as const, displayName: 'song.mp3', mimeType: 'audio/mpeg', metadata: { durationMs: 200_000 } }] : [])], song ? { assetId: 'song' } : null);
+    if (!made.success) throw new Error(made.error);
+    return made;
+  };
+
+  it('shows two sets of the same exercise at once, with a repetition of each reaching its far end together', () => {
+    const story = clean(gym), two = story.shots.filter(shot => shot.together);
+    expect(two.map(shot => [shot.assetId, shot.place])).toEqual([['clip-1', { kind: 'row', row: 1, rows: 2 }], ['clip-2', { kind: 'row', row: 2, rows: 2 }]]);
+    expect(two[0]!.startMs).toBe(two[1]!.startMs);
+    expect(two[0]!.endMs).toBe(two[1]!.endMs);
+    // The last clean repetition of each: its far end is equally far into both shots, and on a beat.
+    const into = two.map(shot => 20_500 - shot.sourceStartMs), beat = 60_000 / story.bpm;
+    expect(into[0]).toBe(into[1]);
+    expect(into[0]! / beat).toBeCloseTo(Math.round(into[0]! / beat), 2);
+    // One, the other, then both: it comes right after the second of them was seen alone.
+    const alone = story.shots.filter(shot => !shot.together && shot.startMs > 0).sort((left, right) => left.startMs - right.startMs), before = alone.filter(shot => shot.endMs <= two[0]!.startMs).at(-1)!;
+    expect(before.assetId).toBe('clip-2');
+    expect(before.endMs).toBe(two[0]!.startMs);
+    // The song lifts there.
+    expect(story.dropMs).toBe(two[0]!.startMs);
+    expect(story.warnings.some(note => note.startsWith('Two clips of the same exercise are shown at once at 0:'))).toBe(true);
+    built(story, gym);
+    // Clips from different places, or without repetitions, are never put together.
+    expect(clean([clip(0, 4, still(0)), clip(1, 7, lifting(1)), clip(2, 6, lifting(4)), clip(3, 5, still(2))]).shots.some(shot => shot.together)).toBe(false);
+  });
+
+  it('keeps two at once whole in every picture: above each other, side by side in a wide video, and as two of three', () => {
+    const story = clean(gym), at = story.shots.find(shot => shot.together)!.startMs;
+    const soft = frameStory(story, 'soft', gym), softTwo = soft.shots.filter(shot => shot.together);
+    expect(softTwo.map(shot => shot.place)).toEqual([{ kind: 'tile', x: 0, y: -310, width: 1_080 }, { kind: 'tile', x: 0, y: 310, width: 1_080 }]);
+    expect(soft.shots.filter(shot => shot.place.kind === 'backdrop' && shot.startMs === at)).toHaveLength(1);
+    built(soft, gym);
+    const wideOne = frameStory(story, 'plain', gym), sideBySide = wideOne.shots.filter(shot => shot.together);
+    expect(wideOne.wide).toBe(true);
+    expect(sideBySide.map(shot => shot.place)).toEqual([{ kind: 'tile', x: -480, y: 0, width: 960 }, { kind: 'tile', x: 480, y: 0, width: 960 }]);
+    expect(built(wideOne, gym).timeline.output).toEqual({ width: 1_920, height: 1_080 });
+    const stack = frameStory(clean(gym, { stacked: true }), 'stack', gym), rows = stack.shots.filter(shot => shot.together);
+    expect(rows).toHaveLength(2);
+    expect(rows.every(shot => shot.place.kind === 'row' && shot.place.rows === 3)).toBe(true);
+    expect(new Set(rows.map(shot => shot.place.kind === 'row' && shot.place.row)).size).toBe(2);
+    expect(rows[0]!.startMs).toBe(rows[1]!.startMs);
+    // Every row has a picture from the first moment to the last.
+    for (const row of [1, 2, 3]) expect(covered(stack, stack.shots.filter(shot => shot.place.kind === 'row' && shot.place.row === row))).toBe(true);
+    built(stack, gym);
+  });
+
+  it('brings up a clip\'s own sound where a voice stands out, and lets the music step back for it', () => {
+    // Steady gym noise, and a shout at 6.4 seconds of the second clip.
+    const shout = (at: number): number[] => Array.from({ length: 300 }, (_, index) => index === at || index === at + 1 ? -28 : -40 + index % 3);
+    const loud = gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 1 ? shout(64) : shout(-10) }));
+    const story = withoutSteadySound(clean(loud), loud), spoken = story.shots.filter(shot => shot.speaks);
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]!.assetId).toBe('clip-1');
+    // The wall around it stays silent, and the shout is inside the shot with room after it.
+    expect(story.shots.every(shot => shot.heard === 0)).toBe(true);
+    const { speaks, startMs, endMs, sourceStartMs } = spoken[0]!;
+    expect(sourceStartMs + speaks!.fromMs).toBeLessThanOrEqual(6_400);
+    expect(sourceStartMs + speaks!.toMs).toBeGreaterThan(6_500);
+    expect(speaks!.toMs).toBeLessThanOrEqual(endMs - startMs);
+    expect(story.warnings.some(note => note.startsWith('Your clips\' own sound is heard at 0:'))).toBe(true);
+    const made = built(story, loud, true), all = made.timeline.tracks.flatMap(track => track.clips), said = all.find(item => item.assetId === 'clip-1' && item.keyframes?.some(frame => frame.property === 'volume'))!;
+    expect(Math.max(...said.keyframes!.filter(frame => frame.property === 'volume').map(frame => frame.value))).toBe(1);
+    expect(said.keyframes!.filter(frame => frame.property === 'volume')[0]!.value).toBe(0);
+    const music = all.find(item => item.assetId === 'song')!;
+    expect(Math.min(...music.keyframes!.filter(frame => frame.property === 'volume').map(frame => frame.value))).toBe(0.3);
+    // A soft copy behind a picture says nothing, and three below each other keep the moment where it was.
+    expect(frameStory(story, 'soft', loud).shots.filter(shot => shot.speaks)).toHaveLength(1);
+    const stacked = frameStory(withoutSteadySound(clean(loud, { stacked: true }), loud), 'stack', loud);
+    for (const shot of stacked.shots.filter(item => item.speaks)) expect(shot.sourceStartMs + shot.speaks!.fromMs).toBeLessThanOrEqual(6_400);
+    built(stacked, loud, true);
+    // Without a level that stands out nothing is brought up.
+    expect(clean(gym.map(item => ({ ...item, voice: shout(-10) }))).shots.some(shot => shot.speaks)).toBe(false);
+  });
+
+  it('keeps a laugh as a breather, even when the clip has better pictures', () => {
+    const light = gym.map((item, index) => index === 3 ? { ...item, looks: [...item.looks!, { timeMs: 27_000, seen: 'They laugh', interest: 1, reaction: true as const }] } : item);
+    const story = clean(light, { seconds: 20 }), easy = story.shots.filter(shot => shot.reason.startsWith('A light moment'));
+    expect(easy).toHaveLength(1);
+    expect(easy[0]!.assetId).toBe('clip-3');
+    // It is a short one, and the clip it comes from is not dropped for being dull.
+    expect(easy[0]!.endMs - easy[0]!.startMs - Math.min(...story.shots.map(shot => shot.endMs - shot.startMs))).toBeLessThanOrEqual(2);
+    expect(clean(gym, { seconds: 20 }).shots.some(shot => shot.reason.startsWith('A light moment'))).toBe(false);
+  });
+
+  it('makes everybody about as light as the others, and fades out at the end', () => {
+    // The fourth clip is dark where the person is, and the first very bright.
+    const uneven = gym.map((item, index) => index === 3 ? { ...item, motion: still(2, 50) } : index === 0 ? { ...item, motion: still(0, 215) } : item);
+    const story = clean(uneven), lift = (id: string): number | undefined => story.shots.find(shot => shot.assetId === id)!.lift;
+    expect(lift('clip-3')).toBeGreaterThanOrEqual(0.03);
+    expect(lift('clip-0')).toBeLessThan(0);
+    expect(lift('clip-0')).toBeGreaterThanOrEqual(-0.05);
+    expect(lift('clip-1') || 0).toBe(0);
+    const made = built(story, uneven, true), all = made.timeline.tracks.flatMap(track => track.clips), last = all.filter(item => item.assetId !== 'song').sort((left, right) => right.timelineStartMs - left.timelineStartMs)[0]!;
+    expect(all.find(item => item.assetId === 'clip-3')!.effects.brightness).toBeGreaterThan(0);
+    expect(all.find(item => item.assetId === 'clip-0')!.effects.brightness).toBeLessThan(0);
+    // The picture and the sound of the last shot fade, and so does the song.
+    expect(story.fadeMs).toBeGreaterThan(300);
+    expect(last.effects.fadeOutMs).toBe(story.fadeMs);
+    expect(all.find(item => item.assetId === 'song')!.effects.fadeOutMs).toBe(story.fadeMs);
+    expect(all.filter(item => item.effects.fadeOutMs).length).toBe(2);
+  });
+
+  it('is calm before the song lifts and quick after it', () => {
+    const story = clean(gym), shots = story.shots.filter(shot => !shot.together).sort((left, right) => left.startMs - right.startMs), plain = Math.min(...shots.map(shot => shot.endMs - shot.startMs));
+    const after = shots.filter(shot => shot.startMs >= story.dropMs).slice(0, -1);
+    for (const shot of after) expect(shot.endMs - shot.startMs - plain).toBeLessThanOrEqual(2);
+    expect(shots.filter(shot => shot.endMs <= story.dropMs).some(shot => shot.endMs - shot.startMs > plain * 1.3)).toBe(true);
+    // The lift is somewhere in the middle, not on the first cut.
+    expect(story.dropMs).toBeGreaterThan(story.durationMs * 0.25);
+    expect(story.dropMs).toBeLessThan(story.durationMs * 0.8);
   });
 });

@@ -16,6 +16,15 @@ it('keeps a laugh apart from what there is to choose', () => {
   expect(found.get('b')).toHaveLength(1);
 });
 
+it('marks a light moment on the picture it is, or adds it as one more', () => {
+  const found = parseGlance(JSON.stringify({ clips: [{ ...answer(1, 3, 2), light: 2, more: [1, 2] }, { ...answer(2, 1, 1), light: 2 }] }), clips)!;
+  // The second best picture of the first clip is the light one, and it is not listed twice.
+  expect(found.get('a')!.map(look => [look.timeMs, look.reaction ?? false])).toEqual([[2500, false], [1500, true], [500, false]]);
+  expect(found.get('b')!.map(look => [look.timeMs, look.reaction ?? false, look.seen])).toEqual([[900, false, 'A dog jumps'], [1800, true, 'A light moment']]);
+  // No light moment in a clip is 0, and nothing is marked.
+  expect(parseGlance(JSON.stringify({ clips: [{ ...answer(1, 3, 2), light: 0 }] }), clips)!.get('a')!.some(look => look.reaction)).toBe(false);
+});
+
 it('drops pictures and clips that were never shown, and repeats', () => {
   const found = parseGlance(JSON.stringify({ clips: [answer(1, 1, 9), answer(7, 1, 1), answer(1, 2, 1), answer(2, 5, 1)] }), clips)!;
   expect([...found.keys()]).toEqual(['a']);

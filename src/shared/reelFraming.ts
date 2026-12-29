@@ -18,7 +18,9 @@ export const isReelFraming = (value: unknown): value is ReelFraming => REEL_FRAM
 
 type Size = Pick<ClipFacts, 'assetId' | 'durationMs' | 'width' | 'height'>;
 type Room = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-const FRAME = { width: 1080, height: 1920 } as const, ROWS = 3, WIDE = 1.2;
+const FRAME = { width: 1080, height: 1920 } as const, WIDE_FRAME = { width: 1920, height: 1080 } as const, ROWS = 3, WIDE = 1.2;
+/** Between two whole pictures that are shown at once. */
+const PAIR_GAP = 12;
 /** Slower than this and a phone's pictures repeat. */
 const SLOWEST = 0.5;
 /** Each picture changing on its own turn needs at least this many in a row. */
@@ -42,7 +44,7 @@ function whole(shot: ReelShot, layer: number): ReelShot {
 }
 
 function soft(shot: ReelShot, layer: number): ReelShot {
-  const { hit: _hit, follow: _follow, dim: _dim, ...rest } = shot;
+  const { hit: _hit, follow: _follow, dim: _dim, speaks: _speaks, together: _together, ...rest } = shot;
   return { ...rest, id: `${shot.id}b`, layer, zoom: 1, heard: 0, place: { kind: 'backdrop' }, reason: 'A soft copy that fills the frame' };
 }
 
@@ -62,8 +64,11 @@ function longer(shot: ReelShot, startMs: number, endMs: number, durationMs: numb
 function stacked(run: readonly ReelShot[], layer: number, sizes: ReadonlyMap<string, Size>): { readonly shots: readonly ReelShot[]; readonly rows: ReadonlyMap<string, number> } | null {
   const from = run[0]!.startMs, to = run.at(-1)!.endMs, lanes: ReelShot[][] = Array.from({ length: ROWS }, () => []), rows = new Map<string, number>();
   for (const shot of run) {
-    const same = lanes.findIndex(lane => lane.at(-1)?.assetId === shot.assetId), empty = lanes.findIndex(lane => lane.length === 0);
-    const oldest = lanes.reduce((best, lane, index) => (lane.at(-1)?.startMs ?? -1) < (lanes[best]!.at(-1)?.startMs ?? -1) ? index : best, 0);
+    // Two that are shown at once each take a picture of their own: not the one the other just took, and not the one the other is about to continue in.
+    const partner = shot.together ? run.find(other => other !== shot && other.together && other.startMs === shot.startMs) : undefined;
+    const free = (lane: readonly ReelShot[]): boolean => lane.at(-1)?.startMs !== shot.startMs && (!partner || lane.at(-1)?.assetId !== partner.assetId);
+    const same = lanes.findIndex(lane => lane.at(-1)?.assetId === shot.assetId && free(lane)), empty = lanes.findIndex(lane => lane.length === 0);
+    const open = lanes.map((_, index) => index).filter(index => free(lanes[index]!)), oldest = (open.length ? open : lanes.map((_, index) => index)).reduce((best, index) => (lanes[index]!.at(-1)?.startMs ?? -1) < (lanes[best]!.at(-1)?.startMs ?? -1) ? index : best);
     const row = same >= 0 ? same : empty >= 0 ? empty : oldest;
     lanes[row]!.push(shot);
     rows.set(shot.id, row);
@@ -73,8 +78,9 @@ function stacked(run: readonly ReelShot[], layer: number, sizes: ReadonlyMap<str
   for (const [row, lane] of lanes.entries()) for (const [index, shot] of lane.entries()) {
     const span = longer(shot, index === 0 ? from : shot.startMs, lane[index + 1]?.startMs ?? to, sizes.get(shot.assetId)!.durationMs);
     if (!span) return null;
-    const { hit: _hit, follow: _follow, ...rest } = shot;
-    shots.push({ ...rest, ...span, layer: layer + row, zoom: 1, place: { kind: 'row', row: row + 1, rows: ROWS } });
+    const { hit: _hit, follow: _follow, ...rest } = shot, earlier = shot.startMs - span.startMs;
+    // What it says is said at the same moment, however much earlier the picture is there.
+    shots.push({ ...rest, ...span, layer: layer + row, zoom: 1, place: { kind: 'row', row: row + 1, rows: ROWS }, ...(shot.speaks ? { speaks: { fromMs: shot.speaks.fromMs + earlier, toMs: shot.speaks.toMs + earlier } } : {}) });
   }
   return { shots, rows };
 }
@@ -87,10 +93,14 @@ export function frameStory(story: Storyboard, framing: ReelFraming | undefined, 
   const sizes = new Map(clips.map(clip => [clip.assetId, clip]));
   const fills = (shot: ReelShot): boolean => { const size = sizes.get(shot.assetId); return shot.place.kind === 'full' && !shot.dim && size !== undefined && size.width > size.height * WIDE; };
   if (!story.shots.some(fills)) return story;
-  // Without words and with nothing but wide videos an upright frame adds only black. The video takes the shape of what it is made of.
-  if (framing === 'plain' && story.texts.length === 0 && story.shots.every(fills)) return { ...story, wide: true, warnings: [...story.warnings, WIDE_NOTE] };
+  // Two wide videos a template shows at once, one above the other.
+  const pair = (shot: ReelShot): boolean => { const size = sizes.get(shot.assetId); return shot.together === true && shot.place.kind === 'row' && size !== undefined && size.width > size.height * WIDE; };
+  const first = (shot: ReelShot): boolean => shot.place.kind === 'row' && shot.place.row === 1;
+  // Without words and with nothing but wide videos an upright frame adds only black. The video takes the shape of what it is made of, and two at once stand side by side.
+  if (framing === 'plain' && story.texts.length === 0 && story.shots.every(shot => fills(shot) || pair(shot))) return { ...story, wide: true, shots: story.shots.map(shot => pair(shot) ? { ...shot, zoom: 1, place: { kind: 'tile', x: (first(shot) ? -1 : 1) * WIDE_FRAME.width / 4, y: 0, width: WIDE_FRAME.width / 2 } } : shot), warnings: [...story.warnings, WIDE_NOTE] };
   // Room for a soft copy, a picture and two more rows under whatever a template put on top.
   const base = (shot: ReelShot): number => shot.layer * (ROWS + 1);
+  const stackedPairs = new Set<string>();
   const shots: ReelShot[] = [], single = new Set<string>(), row = new Map<string, number>(), spans = new Map<string, { readonly startMs: number; readonly endMs: number }>();
   const alone = (shot: ReelShot): void => {
     single.add(shot.id);
@@ -98,19 +108,28 @@ export function frameStory(story: Storyboard, framing: ReelFraming | undefined, 
     shots.push(whole(shot, base(shot) + 1));
   };
   for (const layer of new Set(story.shots.map(shot => shot.layer))) {
-    const filling = story.shots.filter(shot => shot.layer === layer && fills(shot)).sort((left, right) => left.startMs - right.startMs);
+    // Below each other, two at once are two of the three pictures, so they belong to the run they stand in.
+    const filling = story.shots.filter(shot => shot.layer === layer && fills(shot) || framing === 'stack' && layer === 0 && pair(shot)).sort((left, right) => left.startMs - right.startMs || left.layer - right.layer);
     // Shots that follow each other without a gap make one run.
-    const runs = filling.reduce<ReelShot[][]>((all, shot) => { const run = all.at(-1); if (run && run.at(-1)!.endMs === shot.startMs) run.push(shot); else all.push([shot]); return all; }, []);
+    const runs = filling.reduce<ReelShot[][]>((all, shot) => { const run = all.at(-1); if (run && (run.at(-1)!.endMs === shot.startMs || run.at(-1)!.startMs === shot.startMs)) run.push(shot); else all.push([shot]); return all; }, []);
     for (const run of runs) {
       const below = framing === 'stack' && run.length >= FEWEST ? stacked(run, base(run[0]!), sizes) : null;
-      if (!below) { run.forEach(alone); continue; }
+      if (below) for (const shot of run) if (pair(shot)) stackedPairs.add(shot.id);
+      if (!below) { run.filter(fills).forEach(alone); continue; }
       shots.push(...below.shots);
       for (const shot of below.shots) spans.set(shot.id, shot);
       for (const [id, at] of below.rows) row.set(id, at);
     }
   }
   for (const shot of story.shots) {
-    if (fills(shot)) continue;
+    if (fills(shot) || stackedPairs.has(shot.id)) continue;
+    // Two at once, each whole: one above the middle and one below it, over a soft copy of the upper one.
+    if (pair(shot)) {
+      const tall = FRAME.width * sizes.get(shot.assetId)!.height / sizes.get(shot.assetId)!.width, { hit: _hit, follow: _follow, ...rest } = shot;
+      if (framing !== 'plain' && first(shot)) shots.push(soft(shot, 0));
+      shots.push({ ...rest, layer: base(shot) + 1, zoom: 1, place: { kind: 'tile', x: 0, y: Math.round((first(shot) ? -1 : 1) * (tall + PAIR_GAP) / 2), width: FRAME.width } });
+      continue;
+    }
     // A soft copy from the template has no place on black.
     if (shot.place.kind === 'backdrop' && framing === 'plain') continue;
     // A window a template zoomed into shows the whole picture as well.

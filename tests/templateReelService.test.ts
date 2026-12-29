@@ -227,6 +227,23 @@ describe('a reel from a template', () => {
     expect(made.timeline.titles ?? []).toEqual([]);
     expect(made.timeline.tracks.filter(track => track.kind === 'audio').flatMap(track => track.clips)).toEqual([]);
   });
+  it('asks for the light moments of a clean cut, and brings up a voice that stands out of a clip', async () => {
+    await importVideos(4);
+    let asked = '', voices = 0;
+    // A wall of noise with one shout, three seconds in.
+    const voice = Array.from({ length: 4_000 }, (_, index) => index >= 300 && index < 320 ? 1e-2 : 1e-4 * (1 + index % 2));
+    const reels = service({ readVoice: async () => { voices += 1; return voice; }, readSound: async () => voice.map(() => 1e-4) });
+    const model = seeing(4), invoke = model.handle.invoke.bind(model.handle);
+    model.handle.invoke = (async (messages, options) => { const first = String(messages[0]!.content); if (first.includes('moments worth watching')) asked = first; return invoke(messages, options); }) satisfies typeof invoke;
+    const plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut' }, model, live()));
+    expect(asked).toContain('light is the picture in which someone laughs');
+    expect(voices).toBe(4);
+    const { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
+    expect(story.fadeMs).toBeGreaterThan(0);
+    // Measured once: the second plan reads it from what was kept.
+    ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', seconds: 15 }, model, live()));
+    expect(voices).toBe(4);
+  });
   it('leaves out a video that cannot be read or is too short, and names it', async () => {
     await importVideos(5);
     await library.updateMetadata({ projectId: project.id, assetId: project.assets[3]!.id, durationMs: 400, width: 1920, height: 1080 });

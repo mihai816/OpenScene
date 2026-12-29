@@ -77,6 +77,8 @@ export type ClipFacts = {
   readonly mirrored?: boolean;
   /** Decibels between the loud and quiet parts of its own sound. */
   readonly soundRange?: number;
+  /** The level of the voices and knocks in its own sound, in dB, one value for every `VOICE_HOP_MS`. */
+  readonly voice?: readonly number[];
   readonly looks?: readonly ReelLook[];
   /** The same word for the same person in different clips. */
   readonly person?: string;
@@ -98,6 +100,7 @@ export const STEADY_SOUND_DB = 10.5;
 export function withoutSteadySound(story: Storyboard, clips: readonly ClipFacts[]): Storyboard {
   const steady = new Set(clips.filter(clip => clip.soundRange !== undefined && clip.soundRange < STEADY_SOUND_DB).map(clip => clip.assetId));
   if (!story.shots.some(shot => shot.heard > 0 && steady.has(shot.assetId))) return story;
+  // What a shot says is still heard: only the wall around it goes.
   return { ...story, shots: story.shots.map(shot => steady.has(shot.assetId) ? { ...shot, heard: 0 } : shot),
     warnings: [...story.warnings, 'Clips with only steady noise or music in the background are silent, so they do not play over the beat. Raise a clip\'s volume in the editor to hear it.'] };
 }
@@ -127,6 +130,10 @@ export type ReelShot = {
   readonly point: PicturePoint; readonly place: ReelPlace; readonly zoom: number;
   /** Where the subject goes while the camera moves, by the time in the shot. The picture moves along. */ readonly follow?: readonly { readonly atMs: number; readonly x: number }[];
   readonly hit?: 'jolt' | 'push'; /** Dark and soft, to carry words. */ readonly dim?: true; /** Added brightness for a dark clip. */ readonly lift?: number; /** Filmed under lamps that flicker. */ readonly flickers?: true; /** Shown with left and right swapped back. */ readonly mirrored?: true; readonly heard: number; readonly reason: string;
+  /** The stretch of the shot, counted from its start, in which its own sound says something. It is heard there and nowhere else, also in a clip that is otherwise steady noise, and the music steps back. */
+  readonly speaks?: { readonly fromMs: number; readonly toMs: number };
+  /** One of two clips shown at once, one above the other. */
+  readonly together?: true;
 };
 export type ReelTextRole = 'hook' | 'number' | 'count' | 'label' | 'name' | 'tile-number' | 'tile-name' | 'vote' | 'ending';
 export type ReelText = { readonly id: string; readonly role: ReelTextRole; readonly text: string; readonly startMs: number; readonly endMs: number; readonly x?: number; readonly y?: number; /** The room for the words, when it is not the usual width. */ readonly width?: number; readonly height?: number };
@@ -136,6 +143,8 @@ export type Storyboard = {
   readonly dropMs: number; readonly look: string; readonly accents: readonly number[];
   /** When the music steps back for the sound of the clip. */ readonly hush?: { readonly fromMs: number; readonly toMs: number };
   readonly shots: readonly ReelShot[]; readonly texts: readonly ReelText[]; readonly warnings: readonly string[];
+  /** The picture and the sound fade out over this long at the end. */
+  readonly fadeMs?: number;
   /** The video is wide like the videos it is made of, 1920 by 1080, and not upright. Only without words and with nothing but wide videos. */
   readonly wide?: true;
 };
@@ -1153,6 +1162,42 @@ function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choic
   return board.story(template, at, 4, sound, bpm, choices.look ?? 'vivid');
 }
 
+/** Ten levels of a clip's voices and knocks a second. */
+export const VOICE_HOP_MS = 100;
+/** This far above what a clip usually sounds like, a voice or a knock is something to hear. */
+const TELLING_DB = 7;
+/** How long a clip's own sound is up for: the shout or the knock, and what follows it. */
+const TELLING_MS = { before: 250, after: 950 } as const;
+
+/** When, in a stretch of a clip, something is heard over its usual sound: a shout, a laugh, plates. Null where it is one steady wall. */
+function telling(clip: ClipFacts, fromMs: number, toMs: number): { readonly atMs: number; readonly by: number } | null {
+  const levels = clip.voice;
+  if (!levels?.length) return null;
+  const usual = middle(levels);
+  let best: { readonly atMs: number; readonly by: number } | null = null;
+  // With room around it in the shot, or it would be cut off as it starts.
+  for (let index = Math.max(0, Math.ceil((fromMs + TELLING_MS.before) / VOICE_HOP_MS)); index < Math.min(levels.length, Math.floor((toMs - TELLING_MS.after / 2) / VOICE_HOP_MS)); index += 1) {
+    const by = levels[index]! - usual;
+    if (by >= TELLING_DB && (!best || by > best.by)) best = { atMs: index * VOICE_HOP_MS, by };
+  }
+  return best;
+}
+
+/** How light the person in a clip is, 0 to 1: where the movement is, or else where a moment was found. The window behind someone does not count. */
+function subjectLight(clip: ClipFacts): number | null {
+  const scene = clip.motion?.scene;
+  if (!scene || scene.length !== REP_PROFILE.width * REP_PROFILE.height) return null;
+  const focus = clip.motion?.focus, point = clip.looks?.[0]?.point;
+  const room = focus ? { x: focus.x, y: focus.y, width: Math.max(0.3, focus.width), height: Math.max(0.4, focus.height) } : { x: point?.x ?? 0.5, y: point?.y ?? 0.5, width: 0.45, height: 0.7 };
+  let sum = 0, count = 0;
+  for (let row = 0; row < REP_PROFILE.height; row += 1) for (let column = 0; column < REP_PROFILE.width; column += 1) {
+    const x = (column + 0.5) / REP_PROFILE.width, y = (row + 0.5) / REP_PROFILE.height;
+    if (Math.abs(x - room.x) > room.width / 2 || Math.abs(y - room.y) > room.height / 2) continue;
+    sum += scene[row * REP_PROFILE.width + column]!; count += 1;
+  }
+  return count ? sum / count / 255 : null;
+}
+
 /** Clips that follow each other and were filmed from the same place belong to one part of the day. */
 function partsOf(clips: readonly ClipFacts[]): readonly number[] {
   let part = 0;
@@ -1163,10 +1208,18 @@ function partsOf(clips: readonly ClipFacts[]): readonly number[] {
   });
 }
 
+/** One turn of a clean cut: a moment, or two clips of the same exercise at once. */
+type CleanTurn = { readonly moment: Moment; readonly with?: undefined } | { readonly moment: Moment; readonly with: { readonly one: Lifter; readonly oneRep: Rep; readonly other: Lifter; readonly otherRep: Rep } };
+
 /**
- * The day in the order it was filmed, without a word on screen. It opens on the best moment and then goes through the
- * clips as they were filmed, one shot at its real speed for each, twice as long for the liveliest and for the last one. When there
- * are more clips than the length allows, the dullest go first, but every part of the day keeps one.
+ * The day in the order it was filmed, without a word on screen.
+ *
+ * It opens on the best moment and then goes through the clips as they were filmed, at their real speed. The cuts are
+ * calm until the song lifts and quick after it. Two clips of the same exercise from the same place are shown at once
+ * for a moment, with a repetition of each reaching its far end together. A laugh or a look at the camera is kept as a
+ * breather. Where a voice or a knock stands out of a clip's sound, that is heard and the music steps back. Every
+ * person is about as light as in the other clips, and the picture and the sound fade at the end.
+ * When there are more clips than the length allows, the dullest go first, but every part of the day keeps one.
  */
 function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
   const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length);
@@ -1174,51 +1227,124 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
   const calm = choices.stacked ? 1_400 : 2_200, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
-  // The liveliest moments stay twice as long, so the reel breathes instead of ticking. Not when three are in view, and not when that would drag.
-  // To a slow song twice as long is too long, and half as long again is enough.
+  // The liveliest moments stay longer, so the reel breathes instead of ticking. Not when three are in view. To a slow song twice as long is too long, and half as long again is enough.
   const long = choices.stacked ? beats : [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats;
-  const goal = goalOf(choices, bpm), count = goal === undefined ? Math.min(seen.length, template.maxClips) : Math.max(template.minClips, Math.round((goal - beats) / (beats + (long - beats) / 3)));
-  const parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
-  let kept = [...seen];
+  const goal = goalOf(choices, bpm), parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
   // The best moment opens the reel and the last clip of the day ends it, however short the reel is.
   const ending = seen.at(-1)!, opener = seen.slice(0, -1).reduce((best, clip) => most(clip) > most(best) ? clip : best, seen[0]!);
+
+  // Two clips that follow each other, filmed from the same place, each with repetitions: the same exercise, by two people or in two sets.
+  const together = (goal === undefined ? long : Math.max(long, [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats)), togetherMs = together * board.beat, meet = Math.floor(together / 2) * board.beat;
+  const pairs = seen.slice(0, -1).flatMap((clip, index) => {
+    const next = seen[index + 1]!;
+    if (next === ending || part(clip) !== part(next)) return [];
+    const [one, other] = lineUpLifters([clip, next]);
+    if (!one || !other || one.clip !== clip || other.clip !== next) return [];
+    // The last clean repetition of a set is the hard one.
+    const hard = (lifter: Lifter): Rep | undefined => { const odd = oddOnes(lifter.reps); return lifter.reps.filter((_, at) => !odd[at]).at(-1); }, oneRep = hard(one), otherRep = hard(other);
+    // Both far ends at the same instant, and enough of both clips around them.
+    if (!oneRep || !otherRep || [[clip, oneRep] as const, [next, otherRep] as const].some(([shown, rep]) => rep.turnMs < meet || shown.durationMs - rep.turnMs < togetherMs - meet)) return [];
+    return [{ one, oneRep, other, otherRep, interest: most(clip) + most(next) }];
+  }).sort((left, right) => right.interest - left.interest);
+  const paired: (typeof pairs)[number][] = [];
+  for (const pair of pairs) {
+    if (paired.length >= (goal === undefined ? 1 : Math.max(1, Math.floor(goal * board.beat / 15_000)))) break;
+    if (paired.every(other => other.one.clip !== pair.one.clip && other.one.clip !== pair.other.clip && other.other.clip !== pair.one.clip && other.other.clip !== pair.other.clip)) paired.push(pair);
+  }
+  const inPair = (clip: ClipFacts): boolean => paired.some(pair => pair.one.clip === clip || pair.other.clip === clip);
+
+  const count = Math.max(template.minClips, (goal === undefined ? Math.min(seen.length, template.maxClips) : Math.round((goal - beats) / (beats + (long - beats) / 3))) - paired.length);
+  // A clip with a light moment is worth more than its best picture says.
+  const worth = (clip: ClipFacts): number => most(clip) + (clip.looks!.some(look => look.reaction) ? 2 : 0);
+  let kept = [...seen];
   while (kept.length > count) {
-    const free = kept.filter(clip => clip !== ending && clip !== opener);
+    const free = kept.filter(clip => clip !== ending && clip !== opener && !inPair(clip));
     if (free.length === 0) break;
     // A part of the day with one clip left keeps it while others have more.
     const spare = free.filter(clip => kept.some(other => other !== clip && part(other) === part(clip))), from = spare.length ? spare : free;
-    const dullest = from.reduce((worst, clip) => most(clip) <= most(worst) ? clip : worst);
+    const dullest = from.reduce((worst, clip) => worth(clip) <= worth(worst) ? clip : worst);
     kept = kept.filter(clip => clip !== dullest);
   }
   const chosen: Moment[] = kept.map(clip => ({ clip, look: ranked(clip)[0]! }));
+  // Two moments close together would show the same thing twice.
+  const apart = (moment: Moment): boolean => chosen.every(other => other.clip !== moment.clip || Math.abs(other.look.timeMs - moment.look.timeMs) >= beats * board.beat * 1.5);
+  // A laugh or a look at the camera is a breather between the work: one for each part of the day, before anything else gets a second moment.
+  const easy = kept.flatMap(clip => clip === ending ? [] : clip.looks!.filter(look => look.reaction).slice(0, 1).map(look => ({ clip, look })));
+  for (const moment of easy) {
+    if (chosen.filter(other => other.look.reaction).length >= Math.max(1, Math.round(count / 5))) break;
+    if (chosen.some(other => other.look === moment.look)) continue;
+    if (apart(moment) && !chosen.some(other => other.look.reaction && part(other.clip) === part(moment.clip)) && chosen.length < count + 1) chosen.push(moment);
+  }
   // With room left, the liveliest clips show a second and a third moment, never more.
   const further = kept.flatMap(clip => ranked(clip).slice(1, 3).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
   for (const moment of further) {
     if (chosen.length >= count) break;
-    // Two moments close together would show the same thing twice.
-    if (chosen.every(other => other.clip !== moment.clip || Math.abs(other.look.timeMs - moment.look.timeMs) >= beats * board.beat * 1.5)) chosen.push(moment);
+    if (apart(moment)) chosen.push(moment);
   }
   const inOrder = [...chosen].sort((left, right) => kept.indexOf(left.clip) - kept.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
-  // The first second decides whether someone stays, so the best moment comes first. The last clip of the day stays where it is: that is the ending.
-  // Never a moment of the last clip: the ending would be given away, and seen twice. Another version opens on the next best.
+  // The first second decides whether someone stays, so the best moment comes first. Never a moment of the last clip: the ending would be given away, and seen twice. Another version opens on the next best.
   const openings = inOrder.filter(moment => moment.clip !== ending).sort((left, right) => right.look.interest - left.look.interest), strongest = openings[(choices.turn ?? 0) % Math.max(1, openings.length)] ?? inOrder[0]!;
-  const list = [strongest, ...inOrder.filter(moment => moment !== strongest)];
-  // Which ones stay long: the opening first, then by how much there is to see. Without a length a third of them, with one as many as it has room for.
-  const lengths = list.map((_, index) => index === list.length - 1 ? beats * 2 : beats), total = (): number => lengths.reduce((sum, value) => sum + value, 0);
-  const lively = list.map((_, index) => index).slice(0, -1).sort((left, right) => (left === 0 ? -1 : right === 0 ? 1 : 0) || list[right]!.look.interest - list[left]!.look.interest);
+  const turns: CleanTurn[] = [strongest, ...inOrder.filter(moment => moment !== strongest)].map(moment => ({ moment }));
+  // Two at once come right after the second of them was seen alone: one, the other, then both.
+  for (const pair of paired) {
+    const after = turns.reduce((last, turn, index) => !turn.with && index > 0 && turn.moment.clip === pair.other.clip ? index : last, -1), at = after >= 0 ? after : turns.reduce((last, turn, index) => !turn.with && index > 0 && turn.moment.clip === pair.one.clip ? index : last, 0);
+    turns.splice(Math.min(at + 1, turns.length - 1), 0, { moment: { clip: pair.other.clip, look: ranked(pair.other.clip)[0]! }, with: pair });
+  }
+
+  // Where the song lifts: on the first two at once, or else on the liveliest moment of the middle. Calm before it, quick after it.
+  const middleOnes = turns.map((_, index) => index).filter(index => index >= Math.max(1, Math.ceil(turns.length * 0.3)) && index <= Math.min(turns.length - 2, Math.floor(turns.length * 0.75)));
+  const firstPair = turns.findIndex(turn => turn.with), peak = firstPair >= 0 ? firstPair : middleOnes.reduce((best, index) => turns[index]!.moment.look.interest > turns[best]!.moment.look.interest ? index : best, middleOnes[0] ?? Math.min(1, turns.length - 1));
+  const lengths = turns.map((turn, index) => turn.with ? together : index === turns.length - 1 ? beats * 2 : beats), total = (): number => lengths.reduce((sum, value) => sum + value, 0);
+  // Which ones stay long: the opening first, then what comes before the lift by how much there is to see, and after it only when the length asks for more. Without a length a third of them.
+  const lively = turns.map((_, index) => index).slice(0, -1).filter(index => !turns[index]!.with && !turns[index]!.moment.look.reaction)
+    .sort((left, right) => (left === 0 ? -1 : right === 0 ? 1 : 0) || Number(left > peak) - Number(right > peak) || turns[right]!.moment.look.interest - turns[left]!.moment.look.interest);
   for (const [turn, index] of lively.entries()) {
-    if (long === beats || (goal === undefined ? turn >= Math.floor((list.length - 1) / 3) : total() + long - beats > goal + beats / 2)) break;
+    if (long === beats || (goal === undefined ? turn >= Math.floor((turns.length - 1) / 3) : total() + long - beats > goal + beats / 2)) break;
     lengths[index] = long;
   }
-  let at = 0;
-  for (const [index, moment] of list.entries()) {
+
+  // Everybody about as light as the others: dark against a window comes up, and a very bright clip comes down a little.
+  const lights = new Map(kept.flatMap(clip => { const light = subjectLight(clip); return light === null ? [] : [[clip, light] as const]; })), usualLight = middle([...lights.values()]);
+  const even = (clip: ClipFacts): { readonly lift?: number } => {
+    const light = lights.get(clip);
+    if (light === undefined || lights.size < 2) return {};
+    const lift = Math.round(Math.max(-0.05, Math.min(0.12, (usualLight - light) * 0.5)) * 100) / 100;
+    return Math.abs(lift) >= 0.02 ? { lift } : { lift: 0 };
+  };
+
+  let at = 0, dropBeat = 0;
+  const heard: { readonly atMs: number; readonly by: number; readonly shot: number }[] = [];
+  for (const [index, turn] of turns.entries()) {
     // The reel ends on a whole bar.
-    const last = index === list.length - 1, own = lengths[index]! + (last ? (4 - (at + lengths[index]!) % 4) % 4 : 0), length = own * board.beat;
-    if (index > 0 && part(moment.clip) !== part(list[index - 1]!.clip)) board.accent(at);
-    board.put(moment.clip, [{ ...settle(moment.clip, moment.look, Math.min(length, moment.clip.durationMs)), forMs: length }], at, { point: moment.look.point ?? MIDDLE, heard: 0.35, reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${moment.look.seen}` : moment.look.seen });
+    const last = index === turns.length - 1, own = lengths[index]! + (last ? (4 - (at + lengths[index]!) % 4) % 4 : 0), length = own * board.beat, { clip, look } = turn.moment;
+    if (index === peak) dropBeat = at;
+    if (index > 0 && part(clip) !== part(turns[index - 1]!.moment.clip)) board.accent(at);
+    if (turn.with) {
+      // Both repetitions reach their far end on the same beat, in the middle of the shot.
+      for (const [row, lifter, rep] of [[1, turn.with.one, turn.with.oneRep], [2, turn.with.other, turn.with.otherRep]] as const) {
+        board.put(lifter.clip, [{ ...around(lifter.clip, rep.turnMs - meet, length), forMs: length }], at, { layer: row - 1, place: { kind: 'row', row, rows: 2 }, point: lifter.point, together: true, heard: 0.35, ...even(lifter.clip), reason: row === 1 ? 'Two at once, with a repetition of each reaching its far end together' : 'The other of the two' });
+      }
+      board.accent(at + Math.floor(together / 2));
+    } else {
+      const piece = settle(clip, look, Math.min(length, clip.durationMs)), loud = telling(clip, piece.fromMs, piece.toMs);
+      if (loud) heard.push({ ...loud, atMs: loud.atMs - piece.fromMs, shot: board.shots.length });
+      board.put(clip, [{ ...piece, forMs: length }], at, { point: look.point ?? MIDDLE, heard: 0.35, ...even(clip), reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${look.seen}` : look.reaction ? `A light moment: ${look.seen}` : look.seen });
+    }
     at += own;
   }
-  return board.story(template, at, Math.min(beats, at), sound, bpm, choices.look ?? 'original');
+  // A clip's own sound comes up where a voice or a knock stands out of it, and the music steps back for that. Rarely, so it stays an event.
+  const most2 = Math.max(1, Math.round(at * board.beat / 15_000));
+  for (const loud of [...heard].sort((left, right) => right.by - left.by).slice(0, most2)) {
+    const shot = board.shots[loud.shot]!, room = shot.endMs - shot.startMs;
+    board.shots[loud.shot] = { ...shot, speaks: { fromMs: Math.max(0, loud.atMs - TELLING_MS.before), toMs: Math.min(room, loud.atMs + TELLING_MS.after) } };
+  }
+  const made = board.story(template, at, Math.min(dropBeat || beats, at), sound, bpm, choices.look ?? 'original');
+  if (!made.success) return made;
+  const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  const spoken = made.story.shots.filter(shot => shot.speaks), shown = made.story.shots.filter(shot => shot.together && shot.place.kind === 'row' && shot.place.row === 1);
+  return { success: true, story: { ...made.story, fadeMs: Math.round(Math.min(900, 2 * board.beat)), warnings: [...made.story.warnings,
+    ...(shown.length ? [`Two clips of the same exercise are shown at once at ${shown.map(shot => clock(shot.startMs)).join(' and ')}, with a repetition of each lined up.`] : []),
+    ...(spoken.length ? [`Your clips' own sound is heard at ${spoken.map(shot => clock(shot.startMs + shot.speaks!.fromMs)).join(' and ')}, where a voice or a knock stands out, and the music steps back for it.`] : [])] } };
 }
 
 const turned = <Item>(list: readonly Item[], by: number): readonly Item[] => list.map((_, index) => list[(index + by) % list.length]!);

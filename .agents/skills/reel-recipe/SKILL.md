@@ -79,7 +79,7 @@ Call `watchProjectEdit` once on the saved reel, with `atMs`: 0, 1000, 2000, then
 6. Does the feeling from step 1 arrive? If a stranger would not feel it, say that plainly.
 7. Does it read as one story: does each picture follow from the one before, and does the last one feel like an ending?
 
-For `clean-cut`, questions 1 and 5 are about the pictures only: there are no words to read.
+For `clean-cut`, questions 1 and 5 are about the pictures only: there are no words to read. Its plan notes say when two clips are shown at once and when a clip's own sound comes up over the music. You cannot hear the reel, so repeat those times in the hand-over and ask the user to listen to them.
 
 ## 5. Fix once
 
