@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import { REEL_FRAMINGS, type ReelFraming } from '../shared/reelFraming';
 import { REEL_LIMITS } from '../shared/reelPlan';
-import { REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplateId } from '../shared/reelTemplates';
+import { CLIP_SOUNDS, REEL_SOUNDS, REEL_STYLES, REEL_TEMPLATES, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplateId } from '../shared/reelTemplates';
 import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEXT_LIMIT, REEL_WEIGHT_LIMIT, REEL_WISH_LIMIT } from '../shared/reelTemplateTypes';
 import { REEL_FEEL_GOOD } from '../shared/reelVoice';
 import { toolProgressReporter } from './agentToolProgress';
@@ -117,6 +117,8 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
       sound: z.enum(['none', ...REEL_SOUNDS.map(item => item.id)] as ['none', ...ReelSoundId[]]).optional().describe('A built-in beat, or none when the user will add a song in the app they post to.'),
       musicAssetId: z.string().min(1).optional().describe('An imported song to cut to.'),
       framing: z.enum(REEL_FRAMINGS.map(item => item.id) as [ReelFraming, ...ReelFraming[]]).optional().describe(`How a video filmed wide sits in the upright frame. Omit unless the user says how: ${REEL_FRAMINGS.map(item => `${item.id} (${item.hint})`).join(' ')}`),
+      style: z.enum(REEL_STYLES.map(item => item.id) as [ReelStyle, ...ReelStyle[]]).optional().describe(`For clean-cut only: the way the clips are cut. Omit for calm. ${REEL_STYLES.map(item => `${item.id} (${item.hint})`).join(' ')}`),
+      clipSound: z.enum(CLIP_SOUNDS.map(item => item.id) as [ClipSound, ...ClipSound[]]).optional().describe(`How the clips' own sound goes with the music. Omit unless the user says how: ${CLIP_SOUNDS.map(item => `${item.id} (${item.hint})`).join(' ')}`),
       seconds: z.number().int().min(REEL_SECONDS.min).max(REEL_SECONDS.max).optional().describe('About how long the video should be. Pass it whenever the user names a length or says an earlier one was too short or too long. Omit for as short as the format allows, 6 to 15 seconds.')
     }).strict()
   });

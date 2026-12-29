@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { audioProbeArgs, probeSaysAudible } from '../shared/audibleAssets';
 import type { ApiResponse } from '../shared/models';
-import { EXPORT_DEFAULTS, type LocalExportJob, type LocalFfmpegRuntimeStatus, type StartExportJobInput } from '../shared/exportTypes';
+import { EXPORT_DEFAULTS, footageFrameRate, type LocalExportJob, type LocalFfmpegRuntimeStatus, type StartExportJobInput } from '../shared/exportTypes';
 import { createDeliveryProvenance } from '../shared/exportProvenance';
 import {
   DEFAULT_METADATA_PRIVACY_MODE,
@@ -18,7 +18,7 @@ import { timelineWithoutAudioTracks } from '../shared/exportSound';
 import { timelineWithoutLeftOut } from '../shared/leftOut';
 import { parseExportJobActionInput, parseStartExportJobInput } from '../shared/exportValidators';
 import { outputFrameFor } from '../shared/outputFrame';
-import type { LocalProjectSnapshot } from '../shared/timelineTypes';
+import type { LocalProjectSnapshot, TimelineDocument } from '../shared/timelineTypes';
 import { shownTimeline } from '../shared/trackVisibility';
 import type { OpenedAssetPlaybackSource } from './assetLibraryStore';
 import { ExportAssetStagingError, removeExportStaging, stageExportAssets, type StagedExportAssets } from './exportAssetStaging';
@@ -63,6 +63,8 @@ type ExportIpcServiceDependencies = {
   readonly inspectContainerMetadata?: (input: InspectContainerMetadataInput) => Promise<MetadataTagInventory>;
   readonly inspectCaptionSupport?: (executablePath: string) => Promise<boolean>;
   readonly inspectEncoders?: (executablePath: string) => Promise<string>;
+  /** Pictures a second in a video file. Left out, the files are asked, except under a stand-in process. */
+  readonly readFrameRate?: (executablePath: string, filePath: string) => Promise<number | undefined>;
   /** A finished video the user keeps, not one the app makes for itself. */
   readonly onExported?: (projectId: string, at: Date) => void;
   readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
@@ -357,13 +359,21 @@ export class ExportIpcService {
     return audible;
   }
 
+  /** The rate the videos on the timeline were filmed at, when they agree. An export that names no rate keeps it. */
+  private async footageRate(executablePath: string, timeline: TimelineDocument, project: LocalProjectSnapshot, assetPaths: ReadonlyMap<string, string>): Promise<number | undefined> {
+    const read = this.dependencies.readFrameRate ?? (this.dependencies.startProcess === undefined ? async (ffmpegPath: string, filePath: string) => (await measureExportedFile({ ffmpegPath, filePath }))?.frameRate : undefined);
+    if (!read) return undefined;
+    const videos = new Set(project.assets.filter(asset => asset.kind === 'video').map(asset => asset.id));
+    const shown = [...new Set(timeline.tracks.flatMap(track => track.clips.map(clip => clip.assetId)).filter(id => videos.has(id)))];
+    return footageFrameRate(await Promise.all(shown.map(async id => { const path = assetPaths.get(id); return path ? read(executablePath, path).catch(() => undefined) : undefined; })));
+  }
+
   private async prepareExport(input: PrepareExportInput): Promise<PreparedExport> {
     const { exportsRoot, folder } = this.dependencies;
     const outputDirectory = folder === undefined || input.options.temporary
       ? exportsRoot : await folder.directoryFor(input.options.ownerProjectId ?? input.savedProject.id);
     const outputPath = await prepareExportOutputPath(outputDirectory, input.jobId, outputDirectory === exportsRoot ? 'private' : 'shared');
     const dimensions = this.outputDimensions(input.request, input.project);
-    const frameRate = input.request.frameRate ?? EXPORT_DEFAULTS.frameRate;
     let staged: StagedExportAssets | null = null;
     const assertPreparing = (): void => {
       if (this.dependencies.jobs.get(input.jobId)?.state.kind !== 'queued') {
@@ -386,6 +396,8 @@ export class ExportIpcService {
       });
       assertPreparing();
       const audibleAssetIds = await this.audibleAssets(input.executablePath, staged.assetPaths);
+      assertPreparing();
+      const frameRate = input.request.frameRate ?? await this.footageRate(input.executablePath, exportTimeline, input.project, staged.assetPaths) ?? EXPORT_DEFAULTS.frameRate;
       assertPreparing();
       const { titleFontPaths, titleFontBytes } = await prepareTimelineTitleFonts(input.executablePath, exportTimeline.titles ?? []);
       assertPreparing();

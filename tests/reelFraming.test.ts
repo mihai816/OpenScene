@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameStory, REEL_FRAMINGS, WIDE_NOTE, type ReelFraming } from '../src/shared/reelFraming';
 import { compileStoryboard } from '../src/shared/reelStoryboard';
-import { liveliness, planReelTemplate, withoutSteadySound, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
+import { liveliness, mixClipSound, onSongBeats, planReelTemplate, REEL_STYLES, withoutSteadySound, type ClipFacts, type ReelStyle, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
 import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import type { MediaAsset } from '../src/shared/timelineTypes';
@@ -252,6 +252,135 @@ describe('what makes a clean cut more than a row of shots', () => {
     // Every row has a picture from the first moment to the last.
     for (const row of [1, 2, 3]) expect(covered(stack, stack.shots.filter(shot => shot.place.kind === 'row' && shot.place.row === row))).toBe(true);
     built(stack, gym);
+  });
+
+  it('cuts the same clips in six ways', () => {
+    const speed = (shot: Storyboard['shots'][number]): number => (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs), length = (shot: Storyboard['shots'][number]): number => shot.endMs - shot.startMs;
+    const way = (style: ReelStyle, more: Parameters<typeof planReelTemplate>[2] = {}): Storyboard => clean(gym, { seconds: 45, bpm: 120, style, ...more });
+    // Every one of them can be made, in every picture, and says which way it was cut.
+    for (const { id, label } of REEL_STYLES) for (const framing of ['soft', 'plain', 'stack'] as const) {
+      const story = way(id, { stacked: framing === 'stack' });
+      expect(story.warnings.some(note => note.startsWith(`Cut the "${label}" way.`)), id).toBe(id !== 'calm');
+      built(frameStory(story, framing, gym), gym, true);
+    }
+    // Two threads: the two halves of the day in turn, shorter and shorter, the two at once kept for the end, the colours as filmed and no fade.
+    const threads = way('converging'), solo = threads.shots.filter(shot => !shot.together).slice(1, -1), half = (shot: Storyboard['shots'][number]): number => Number(shot.assetId.slice(5)) < gym.length / 2 ? 0 : 1;
+    expect(solo.slice(0, 4).map(half)).toEqual([0, 1, 0, 1]);
+    expect(length(solo.at(-1)!)).toBeLessThan(length(solo[0]!));
+    expect(threads.shots.filter(shot => shot.together).every(shot => shot.startMs >= solo.at(-1)!.endMs)).toBe(true);
+    expect(threads).toMatchObject({ look: 'original' });
+    expect(threads.fadeMs).toBeUndefined();
+    // Restless: short shots that go closer, one long take, and one moment at half speed.
+    // Slow motion needs pictures to spare: clips at 50 a second have them.
+    const smooth = gym.map(item => ({ ...item, frameRate: 50 }));
+    const restless = clean(smooth, { seconds: 45, bpm: 120, style: 'kinetic' }), calm = way('calm');
+    // At 25 a second half speed would stutter, so nothing is slowed and the reel says why.
+    const filmed = clean(gym.map(item => ({ ...item, frameRate: 25 })), { seconds: 45, bpm: 120, style: 'kinetic' });
+    expect(filmed.shots.some(shot => speed(shot) < 0.9)).toBe(false);
+    expect(filmed.warnings).toContain('Nothing is slowed down: your clips have 25 pictures a second, and at half speed they would stutter. Film at 50 or more for slow motion.');
+    expect(restless.warnings.some(note => note.startsWith('Nothing is slowed down'))).toBe(false);
+    expect(way('kinetic').warnings.some(note => note.startsWith('Nothing is slowed down: how many pictures a second your clips have is not known'))).toBe(true);
+    expect(restless.shots.length).toBeGreaterThan(calm.shots.length);
+    expect(restless.shots.some(shot => shot.zoom === 1.35)).toBe(true);
+    expect(restless.shots.filter(shot => Math.abs(speed(shot) - 0.5) < 0.02)).toHaveLength(1);
+    expect(Math.max(...restless.shots.filter(shot => !shot.together).slice(1, -1).map(length))).toBeGreaterThanOrEqual(3 * Math.min(...restless.shots.map(length)));
+    // Faces: a shot moves closer slowly or is shown whole and then closer, light moments too, in a softer look.
+    const faces = way('faces');
+    expect(faces.shots.some(shot => shot.hit === 'push' && shot.zoom === 1)).toBe(true);
+    expect(faces).toMatchObject({ look: 'soft' });
+    expect(faces.shots.some(shot => shot.zoom === 1.3)).toBe(true);
+    // Chapters: a glimpse of the last clip first, black between the parts, a hard cut at the end.
+    const chapters = way('chapters'), inOrder = [...chapters.shots].sort((left, right) => left.startMs - right.startMs);
+    expect(inOrder[0]).toMatchObject({ assetId: 'clip-5', reason: 'A glimpse of the ending' });
+    expect(inOrder.some((shot, index) => index > 0 && shot.startMs > Math.max(...inOrder.slice(0, index).map(other => other.endMs)))).toBe(true);
+    expect(chapters.fadeMs).toBeUndefined();
+    expect(way('chapters', { stacked: true }).shots.every((shot, _, all) => shot.startMs === 0 || all.some(other => other.endMs === shot.startMs))).toBe(true);
+    // Composed: the colours as filmed, a closer look at the same moment, a long last picture and a longer fade.
+    const composed = way('composed');
+    expect(composed).toMatchObject({ look: 'original' });
+    expect(composed.shots.some(shot => shot.zoom === 1.5)).toBe(true);
+    expect(composed.fadeMs).toBeGreaterThan(calm.fadeMs!);
+    expect(length(composed.shots.at(-1)!)).toBeGreaterThanOrEqual(length(calm.shots.at(-1)!));
+    // A look the user chose stays, and the wide picture goes closer where the style does.
+    expect(way('composed', { look: 'vivid' })).toMatchObject({ look: 'vivid' });
+    const wideOne = frameStory(composed, 'plain', gym);
+    expect(wideOne.wide).toBe(true);
+    expect(built(wideOne, gym).operations.some(operation => operation.action === 'clip.punch' && operation.zoom === 1.5)).toBe(true);
+  });
+
+  it('moves every cut onto a beat the song really has, without changing the speed of a clip', () => {
+    const story = clean(gym, { seconds: 30, bpm: 120 }), beat = 500;
+    // A band that speeds up: beats 530 ms apart at first and 470 at the end, 500 on average.
+    const beats: number[] = [];
+    for (let index = 0, at = 1_000; index < 300; index += 1, at += 530 - 60 * index / 299) beats.push(Math.round(at));
+    const anchor = { atMs: story.dropMs, songMs: beats[150]! }, moved = onSongBeats(story, beats, anchor)!;
+    expect(moved).not.toBeNull();
+    // The cut that carried the lift is on its beat, and so is every other cut that was on a beat of the plan.
+    expect(moved.startMs + moved.story.dropMs).toBe(beats[150]);
+    const offBeat = (shot: Storyboard['shots'][number]): number => Math.min(...beats.map(at => Math.abs(at - moved.startMs - shot.startMs)));
+    const whole = moved.story.shots.filter((_, index) => story.shots[index]!.startMs % beat === 0);
+    expect(whole.length).toBeGreaterThan(5);
+    expect(Math.max(...whole.map(offBeat))).toBeLessThanOrEqual(1);
+    // Planned at the average, the same cuts were well away from them.
+    expect(Math.max(...story.shots.filter(shot => shot.startMs % beat === 0).map(shot => Math.min(...beats.map(at => Math.abs(at - (beats[150]! - story.dropMs) - shot.startMs)))))).toBeGreaterThan(60);
+    // Nothing overlaps or opens up, two at once still start and end together, and no clip runs faster or slower.
+    const speedOf = (shot: Storyboard['shots'][number]): number => (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs);
+    for (const [index, shot] of moved.story.shots.entries()) {
+      const was = story.shots[index]!;
+      expect(Math.abs(speedOf(shot) - speedOf(was))).toBeLessThan(0.01);
+      expect(shot.sourceStartMs).toBeGreaterThanOrEqual(0);
+      for (const other of story.shots.filter(item => item.startMs === was.endMs)) expect(moved.story.shots[story.shots.indexOf(other)]!.startMs).toBe(shot.endMs);
+      if (shot.speaks) expect(shot.speaks.toMs).toBeLessThanOrEqual(shot.endMs - shot.startMs);
+    }
+    expect(moved.story.durationMs).toBe(Math.max(...moved.story.shots.map(shot => shot.endMs)));
+    built(frameStory(moved.story, 'stack', gym), gym, true);
+    built(frameStory(onSongBeats(clean(gym, { seconds: 30, bpm: 120, stacked: true }), beats, anchor)!.story, 'stack', gym), gym, true);
+    // A reel cut at double the tempo of a slow song lands on its beats and between them.
+    const slowSong = beats.map(at => at * 2);
+    expect(onSongBeats(story, slowSong, { atMs: story.dropMs, songMs: slowSong[75]! })).not.toBeNull();
+    // Beats at another tempo, too few of them, or a start before the song: the reel stays as planned.
+    expect(onSongBeats(story, beats.map(at => Math.round(at * 1.4)), anchor)).toBeNull();
+    expect(onSongBeats(story, beats.slice(0, 5), anchor)).toBeNull();
+    expect(onSongBeats(story, beats, { atMs: story.durationMs, songMs: beats[2]! })).toBeNull();
+  });
+
+  it('mixes the clips\' own sound with the music as it was chosen', () => {
+    const shout = (at: number): number[] => Array.from({ length: 300 }, (_, index) => index === at || index === at + 1 ? -28 : index === 220 ? -33.5 : -40 + index % 3);
+    const moving = Array.from({ length: 360 }, (_, index) => index / 12 >= 12 ? 0.4 : 0.05);
+    const loud = gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 1 ? shout(64) : shout(-10), motion: { ...item.motion!, movement: moving } })), story = clean(loud, { seconds: 30, bpm: 120 });
+    // Nothing chosen: as the format made it.
+    expect(mixClipSound(story, loud, undefined)).toBe(story);
+    // Not heard: only the music, and it says so.
+    const off = mixClipSound(story, loud, 'off');
+    expect(off.shots.every(shot => shot.heard === 0 && !shot.speaks)).toBe(true);
+    expect(off.warnings).toContain('Your clips are not heard. Only the music is.');
+    expect(off.warnings.some(note => note.startsWith('Your clips\' own sound is heard at'))).toBe(false);
+    // Follows the action: every clip under the music, lower where little moves, and more of what stands out, each by as much as it does.
+    const follow = mixClipSound(story, loud, 'follow'), front = follow.shots.filter(shot => shot.place.kind !== 'backdrop');
+    expect(front.every(shot => shot.heard >= 0.05 && shot.heard <= 0.3)).toBe(true);
+    expect(new Set(front.map(shot => shot.heard)).size).toBeGreaterThan(1);
+    const still = front.filter(shot => shot.sourceEndMs <= 12_000 && !shot.together), lively = front.filter(shot => shot.sourceStartMs >= 12_000 && !shot.together);
+    expect(Math.max(...still.map(shot => shot.heard))).toBeLessThan(Math.min(...lively.map(shot => shot.heard)));
+    expect(follow.shots.filter(shot => shot.speaks).length).toBeGreaterThan(story.shots.filter(shot => shot.speaks).length);
+    expect(follow.shots.some(shot => shot.speaks?.level !== undefined && shot.speaks.level < 1)).toBe(true);
+    expect(follow.warnings.some(note => note.startsWith('Your clips are heard under the music all the way'))).toBe(true);
+    // The music steps back by as much as a clip comes up.
+    const music = built(follow, loud, true).timeline.tracks.flatMap(track => track.clips).find(item => item.assetId === 'song')!, levels = music.keyframes!.filter(frame => frame.property === 'volume').map(frame => frame.value);
+    expect(Math.min(...levels)).toBe(0.3);
+    expect(levels.some(value => value > 0.3 && value < 1)).toBe(true);
+    // Another format, which brings nothing up by itself, gets its stand-out moments when asked.
+    const plain = { ...story, shots: story.shots.map(({ speaks: _speaks, ...shot }) => shot) };
+    expect(mixClipSound(plain, loud, 'moments').shots.filter(shot => shot.speaks)).toHaveLength(story.shots.filter(shot => shot.speaks).length);
+  });
+
+  it('comes out about as long as asked, with what is heard and the light moments counted in', () => {
+    // A shout in two clips and a laugh in two more: each adds a moment that the length has to make room for.
+    const shout = (at: number): number[] => Array.from({ length: 300 }, (_, index) => index === at || index === at + 1 ? -28 : -40 + index % 3);
+    const full = gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 1 ? shout(250) : index === 3 ? shout(180) : shout(-10), looks: item.looks!.map((look, order) => order === 2 && (index === 2 || index === 4) ? { ...look, reaction: true as const } : look) }));
+    for (const bpm of [94.5, 120.5, 128]) for (const seconds of [15, 30, 45]) for (const stacked of [false, true]) {
+      const story = clean(full, { seconds, bpm, stacked });
+      expect(Math.abs(story.durationMs - seconds * 1_000), `${seconds} s at ${bpm}${stacked ? ', three below each other' : ''}: ${story.durationMs}`).toBeLessThanOrEqual(4_500);
+    }
   });
 
   it('passes over a moment in which nobody moves for one in which something happens', () => {

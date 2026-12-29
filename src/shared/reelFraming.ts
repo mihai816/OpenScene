@@ -81,7 +81,7 @@ function stacked(run: readonly ReelShot[], layer: number, sizes: ReadonlyMap<str
     const { hit: _hit, follow: _follow, speaks, ...rest } = shot, room = span.endMs - span.startMs;
     // What is heard is the same part of the video, wherever that now is in the longer shot. Near the end of a video the longer shot starts earlier in it.
     const was = (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs), now = (span.sourceEndMs - span.sourceStartMs) / room;
-    const when = (ms: number): number => Math.round((shot.sourceStartMs + ms * was - span.sourceStartMs) / now), said = speaks ? { fromMs: Math.max(0, when(speaks.fromMs)), toMs: Math.min(room, when(speaks.toMs)) } : undefined;
+    const when = (ms: number): number => Math.round((shot.sourceStartMs + ms * was - span.sourceStartMs) / now), said = speaks ? { ...speaks, fromMs: Math.max(0, when(speaks.fromMs)), toMs: Math.min(room, when(speaks.toMs)) } : undefined;
     shots.push({ ...rest, ...span, layer: layer + row, zoom: 1, place: { kind: 'row', row: row + 1, rows: ROWS }, ...(said && said.toMs - said.fromMs >= 300 ? { speaks: said } : {}) });
   }
   return { shots, rows };

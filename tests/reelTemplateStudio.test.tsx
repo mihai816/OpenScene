@@ -218,6 +218,31 @@ it('makes a clean cut without words: the fields for words are switched off and s
   expect(start.mock.lastCall![0]).toMatchObject({ templateId: 'clean-cut', framing: 'fill' });
 });
 
+it('offers a style for the format that has several, and the clips\' sound for every format', async () => {
+  const { host, button, start } = await mount([video(1), video(2), video(3)]);
+  const select = (name: string) => [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!;
+  const pick = async (name: string, value: string) => act(async () => { const input = select(name); input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  // Another format has one way of cutting. The control is there and says so.
+  expect(select('Style').disabled).toBe(true);
+  expect(select('Style').closest('label')!.title).toBe('This format has one way of cutting. Clean cut has several.');
+  expect([...select('Your clips\' sound').options].map(option => option.textContent)).toEqual(['Usual for this format', 'Where something stands out', 'Follows the action', 'Not heard']);
+  await pick('Your clips\' sound', 'follow');
+  expect(select('Your clips\' sound').title).toContain('lower where little happens');
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).toMatchObject({ clipSound: 'follow' });
+  expect(start.mock.lastCall![0]).not.toHaveProperty('style');
+  // Clean cut has six, each with what it does on hover.
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Clean cut')!.click());
+  expect(select('Style').disabled).toBe(false);
+  expect([...select('Style').options].map(option => option.textContent)).toEqual(['Calm', 'Two threads', 'Restless', 'Faces', 'Chapters', 'Composed']);
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).not.toHaveProperty('style');
+  await pick('Style', 'chapters');
+  expect(select('Style').title).toContain('Starts with a glimpse of the ending');
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).toMatchObject({ templateId: 'clean-cut', style: 'chapters', clipSound: 'follow' });
+});
+
 it('makes a feel-good reel from its own card, with every other choice still there', async () => {
   const { host, button, start, type, field } = await mount([video(1), video(2), video(3)]);
   const card = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Feel-good reel')!;

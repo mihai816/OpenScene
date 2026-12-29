@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { footageFrameRate } from '../src/shared/exportTypes';
 import { ExportIpcService } from '../src/main/exportIpcService';
 import { ExportJobStore } from '../src/main/exportJobStore';
 import type { FfmpegExecution, StartFfmpegExportProcessInput } from '../src/main/ffmpegExportProcess';
@@ -84,6 +85,40 @@ describe('export IPC service', () => {
     expect(readiness).toEqual({ ok: true, value: { kind: 'configured' } });
     expect(JSON.stringify(readiness)).not.toContain(root);
     expect(JSON.stringify(readiness)).not.toMatch(/executablePath|argv|args/);
+  });
+
+  it('keeps the frame rate the videos were filmed at when none is asked for', async () => {
+    expect(footageFrameRate([25, 25])).toBe(25);
+    expect(footageFrameRate([29.97])).toBe(30);
+    expect(footageFrameRate([23.976, 24])).toBe(24);
+    // Above 30 half is kept, which shows every second picture and repeats none.
+    expect(footageFrameRate([50, 25])).toBe(25);
+    expect(footageFrameRate([59.94])).toBe(30);
+    // Videos that differ, or one that could not be read: the usual rate.
+    expect(footageFrameRate([25, 30])).toBeUndefined();
+    expect(footageFrameRate([25, undefined])).toBeUndefined();
+    expect(footageFrameRate([17])).toBeUndefined();
+    expect(footageFrameRate([])).toBeUndefined();
+    const root = await mkdtemp(join(tmpdir(), 'export-service-'));
+    const sourcePath = join(root, 'source.webm');
+    await writeFile(sourcePath, 'clip');
+    const run = async (rate: number | undefined, request: { frameRate?: number } = {}): Promise<readonly string[]> => {
+      const backgroundTasks: Promise<void>[] = [], processInputs: StartFfmpegExportProcessInput[] = [];
+      const service = new ExportIpcService({
+        projects: { open: async () => SNAPSHOT }, assets: { openPlaybackSource: async () => openSource(sourcePath) }, jobs: new ExportJobStore(), exportsRoot: join(root, 'exports'),
+        discoverFfmpeg: async () => ({ kind: 'system', executablePath: process.execPath }), readFrameRate: async () => rate,
+        startProcess: (input): FfmpegExecution => { processInputs.push(input); return { completion: writeFile(input.args.at(-1)!, 'mp4'), cancel: () => undefined }; },
+        runInBackground: (task) => backgroundTasks.push(task()), openPath: async () => ''
+      });
+      expect(await service.startExportJob({ projectId: 'project_01', ...request })).toMatchObject({ ok: true });
+      await Promise.all(backgroundTasks);
+      return processInputs[0]!.args;
+    };
+    const rateOf = (args: readonly string[]): string | undefined => args.join(' ').match(/color=c=black:s=\d+x\d+:r=(\d+)/u)?.[1];
+    expect(rateOf(await run(25))).toBe('25');
+    expect(rateOf(await run(undefined))).toBe('30');
+    // A rate that was asked for is the one used.
+    expect(rateOf(await run(25, { frameRate: 60 }))).toBe('60');
   });
 
   it('runs a background export, polls path-free state, and opens only the completed known result', async () => {

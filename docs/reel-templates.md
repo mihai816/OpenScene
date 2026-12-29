@@ -54,7 +54,27 @@ Film with the camera on a stand for the exercise templates. A moving camera hide
 - **Even light.** How light the person is, where the movement is or where the moment was found, is compared between the clips. A clip that is dark there, such as someone against a window, is lifted by up to 0.12, and a very bright one is taken down by up to 0.05.
 - **The ending.** The picture and the sound fade out over the last two beats, 0.9 seconds at most.
 - **Nothing dead.** A moment in which the picture hardly moves compared with the rest of its video, because somebody gets ready, waits or has just left, is passed over for one in which something happens, or the shot moves to the liveliest part that still shows it. That goes for a smile too: from far away, a smile on somebody who stands still looks like waiting.
+- **Slow motion only when there are pictures for it.** *Restless* and *Composed* slow one moment to half speed. That is done only with a clip filmed at 48 pictures a second or more. A clip filmed at 25 would show twelve, which stutters, so it stays at its speed and the plan says so.
 - **Longer than 40 seconds.** Every shot gets more time, about three seconds, or two when three are below each other, because a longer video is watched more like a film. Each clip may show more than three moments when there are few clips for the length.
+
+### Six ways to cut it
+
+**Style** on **Make a reel** changes how *Clean cut* puts the same clips together. Each style is a handful of habits that film editors are known for, said as what is done to your clips. In the chat, name a style or a filmmaker whose way of cutting you have in mind, and the agent takes the nearest style and says which habits it took.
+
+| Style | What it does | Colour |
+|---|---|---|
+| **Calm** | Unhurried shots in the order you filmed them, longer before the song lifts and shorter after it. The usual way | As filmed |
+| **Two threads** | Cuts back and forth between the first and the second half of the day. The shots get shorter, from about four seconds to one, until two clips are on screen at once. No light moments on the way, and it ends on a hard cut | As filmed |
+| **Restless** | A cut about every second. Most moments are shown and then shown closer. One long take in the middle, and the best moment after the song lifts at half speed | As filmed |
+| **Faces** | Light moments first, up to every second shot. Long shots, each shown whole and then closer. Only one pair of clips at once | Soft |
+| **Chapters** | Starts with a glimpse of the ending. Then the day in parts, with a beat of black between them: one long take that is heard as it was, then quick cuts. It ends on a hard cut | Vivid |
+| **Composed** | A moment is shown whole and then closer, without moving on in between. The best moment after the song lifts is at half speed. The last picture stays for up to six seconds and fades for longer | As filmed |
+
+- A **Look** you choose yourself wins over the colour of the style.
+- Going closer cuts into the picture, so it shows in a wide video and when the picture fills the screen. With **Whole picture, soft behind** and **Three below each other** the picture stays whole and the style keeps its order and its pace only.
+- With three below each other, *Chapters* has no black between its parts.
+- Most styles keep the colours as you filmed them. The first tries had a dark look for *Two threads* and black and white for *Composed*: over clips filmed against windows the machines went solid black and the windows white, and the person whose clips they were called it low quality.
+- The other formats have one way of cutting, and **Style** says so.
 
 ## What to film
 
@@ -139,7 +159,7 @@ OPENSCENE_TRIAL_FOOTAGE=E:/clips OPENSCENE_TRIAL_OUT=E:/trial OPENSCENE_TRIAL_MO
 - It imports the clips and songs once into a project store under the output folder, never into OpenScene's own data, and writes the clip notes with the first model.
 - Every request is put to every model in a chat of its own. It approves saving the reel and edits to it, and nothing else.
 - The newest version each chat saved is exported to `reels/`, with a text file of every step beside it. `review.html` shows the reels of one request side by side, with a choice, a box for notes and a button that copies the review as text.
-- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), `clean` and `clean2` ask for reels without text, in each of the three ways and to a named song, and `long` asks for the same at 45 to 90 seconds. A second run makes only the reels that are missing.
+- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), `clean` and `clean2` ask for reels without text, in each of the three ways and to a named song, `long` asks for the same at 45 to 90 seconds, `styles` asks for one wide video in each of five [styles](#six-ways-to-cut-it) by the name of a filmmaker, and `sound` asks for the clips to be heard under the song all the way. A second run makes only the reels that are missing.
 - It sends pictures of the footage to the model that is named, as the app does once **Let Claude look at my footage** is on.
 
 ### How this was checked
@@ -158,13 +178,13 @@ On 29 December 2026, on Windows 11, at the revision that added the recipe:
 2. Say what you want, and keep **Your own words** or choose a template. Untick clips that do not belong.
 3. Write your own opening words, or leave them empty.
 4. Choose a sound: a built-in beat, a song from the project, or none. A song sets the tempo of the cuts, and its drop lands on the big moment of the reel.
-5. Choose a look, and [how a wide video sits in the frame](#how-a-wide-video-sits-in-the-frame).
+5. Choose a look, [how a wide video sits in the frame](#how-a-wide-video-sits-in-the-frame), how [your clips' sound](#sound) goes with the music and, for *Clean cut*, a [style](#six-ways-to-cut-it).
 6. Choose [how many versions](#several-versions-to-choose-from) to make.
 7. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
 
 You can go to another page while the reel is made. It keeps being made, and its progress and your settings are there when you come back. Each project keeps its own settings until you close OpenScene. Closing OpenScene stops a reel that is not finished.
 
-Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
+The exported video has as many pictures a second as your clips, [when they agree](export-folder.md). Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
 
@@ -235,9 +255,22 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 
 The built-in beats are generated by OpenScene, so they carry no copyright. Posting apps favour their own trending sounds: choose **No music**, or with the beat low, and add the trending sound when you post.
 
-A song of yours is started so that its biggest lift, the beat after which it gets much louder and stays loud, falls on the big moment of the reel. A reel does not wait in a quiet opening for that for more than about four seconds. When the biggest lift follows a long quiet opening, another lift with the song already playing is used, or else the big one comes in a few seconds into the reel. The result says where the song starts.
+A song of yours is started so that its biggest lift, the beat after which it gets much louder and stays loud, falls on the big moment of the reel. A reel does not wait in a quiet opening for that for more than about four seconds. When the biggest lift follows a long quiet opening, another lift with the song already playing is used, or else the big one comes in a few seconds into the reel, on a cut. The result says where the song starts.
+
+Every cut is on a beat that the song really has. A reel is planned at the average tempo of the song, and a band speeds up and slows down: one of the songs the reels were tried with goes from 91 to 97 beats a minute. Planned at the average alone, the cuts were up to a third of a second away from the beats. So the time of every cut is counted in beats from the cut on which the lift lands, and moved to where the song has that beat. Shots get up to a few hundredths of a second longer or shorter for that, and no clip changes its speed. The beats of the first seven minutes of a song are listened to.
 
 *Clean cut* has no built-in beat. Choose one of your imported songs under **Sound** and the cuts follow its tempo. With nothing chosen the clips are heard as they are, the cuts come every two seconds or so, and the result tells you to add a song.
+
+**Your clips' sound** on **Make a reel** says how the sound of your clips goes with the music, in every format:
+
+| Choice | What you hear |
+|---|---|
+| **Usual for this format** | What the format does by itself, as described below |
+| **Where something stands out** | A clip is heard for about a second where a voice or a knock stands 7 dB or more out of it, and the music steps back to a third. Once for every 15 seconds at most |
+| **Follows the action** | Every clip is heard under the music, between 8% and 24% of its level by how much the picture moves compared with the rest of that clip, and two at once each a little lower. What stands 5 dB or more out of a clip comes to the front, by more the more it stands out, up to once every six seconds, and the music steps back by as much. Clips with steady noise are not silenced |
+| **Not heard** | Only the music |
+
+*Follows the action* is new and has been heard by nobody on the development side. Try it on one reel before you rely on it: in a room with its own music, that music is under your song all the way.
 
 A clip's own sound plays under the beat only when it says something, such as a laugh, a voice or a dropped weight. Clips recorded in a room with constant noise or music are silent, because pieces of another song would change with every cut. The result says so, and a clip's volume in the editor brings it back. With **No music** the clips keep their own sound, so turn that down in the posting app when you add a trending sound there.
 

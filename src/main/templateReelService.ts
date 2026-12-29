@@ -7,7 +7,7 @@ import { findBeats, LEVEL_HOP_MS, songStart, soundRangeDb } from '../shared/audi
 import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
-import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
+import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
 import { isReelDraft, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
@@ -26,7 +26,7 @@ import type { ContactSheet, extractContactSheet, ExtractedFrame, ExtractFramesIn
 
 type CastMember = { readonly person: string; readonly activity: string; readonly peak?: 'turn' | 'start'; readonly clear?: number; readonly style?: string; readonly load?: string; readonly mirrored?: boolean; readonly face?: NonNullable<ClipFacts['face']> };
 type Cast = { readonly people: ReadonlyMap<string, CastMember>; readonly words: ReelWords };
-type Measured = { readonly motion: RepMotion; readonly flicker: number; readonly soundRange?: number; /** Voices and knocks in its sound, in dB, ten values a second. */ readonly voice?: readonly number[] };
+type Measured = { readonly motion: RepMotion; readonly flicker: number; /** Pictures a second in the file. */ readonly frameRate?: number; readonly soundRange?: number; /** Voices and knocks in its sound, in dB, ten values a second. */ readonly voice?: readonly number[] };
 type Progress = (stage: ReelTemplateStage, percent?: number) => void;
 /** The loudest of every tenth of a second, which is fine enough to place a shout and small enough to keep. */
 const voiceLevels = (levels: readonly number[]): readonly number[] => {
@@ -45,6 +45,8 @@ type Dependencies = {
   readonly readSound: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<readonly number[] | null>;
   /** The same for the part of the sound where voices and knocks are. Without it no clip's own sound is brought up. */
   readonly readVoice?: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<readonly number[] | null>;
+  /** How many pictures a second a video has. Without it no clip is slowed down, because one with few would stutter. */
+  readonly readFrameRate?: (ffmpegPath: string, filePath: string, signal: AbortSignal) => Promise<number | null>;
   readonly readFlicker: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<number>;
   readonly readSharpness: (ffmpegPath: string, filePath: string, timeMs: number, signal: AbortSignal, point?: NonNullable<ReelLook['point']>) => Promise<NonNullable<ReelLook['sharp']>>;
   readonly extractFrames: (input: ExtractFramesInput) => Promise<readonly ExtractedFrame[]>;
@@ -62,6 +64,8 @@ type TemplatePlan = {
 export class TemplateReelError extends Error {}
 const PLAN_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const MOTION_VERSION = 7;
+/** How much of a song is listened to for its beats, and in how much of it the start of a reel is looked for. */
+const SONG_READ_MS = 420_000, SONG_START_MS = 180_000;
 /** Raised when the question to the model changes. */
 const CAST_VERSION = 38;
 const GLANCE_VERSION = 26;
@@ -279,13 +283,22 @@ export class TemplateReelService {
       if (words && input.voice) words = { ...words, hooks: kindHooks(words.hooks) };
       onProgress?.('planning');
       const turn = input.made?.filter(id => id === template.id).length ?? 0, beat = input.sound ?? (music.kind !== 'beat' ? undefined : input.voice ? gentleSound(template.sound, turn) : turn ? turnedSound(template.sound, turn) : undefined);
-      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
+      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', ...(template.styles && input.style ? { style: input.style } : {}), picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
       if (!planned.success) throw new TemplateReelError(planned.error);
       if (words) words = { ...words, caption: numbered(words.caption, planned.story) };
-      const song = music.kind === 'asset' ? music.start(planned.story) : null;
+      const found = music.kind === 'asset' ? music.start(planned.story) : null;
+      // A lift that comes early in the reel comes on a cut: the last one before it, or else the first one after.
+      const cuts = [...new Set(planned.story.shots.map(shot => shot.startMs))].filter(at => at >= 1_500).sort((left, right) => left - right);
+      const landing = found?.landsMs === undefined ? undefined : cuts.filter(at => at <= found.landsMs! + 500).at(-1) ?? cuts[0];
+      // Every cut on a beat the song really has, counted from the cut on which its lift lands.
+      const beaten = found && music.kind === 'asset' ? onSongBeats(planned.story, music.beatsMs, { atMs: landing ?? found.landsMs ?? planned.story.dropMs, songMs: found.dropMs }) : null;
+      const fits = beaten && music.kind === 'asset' && beaten.startMs + beaten.story.durationMs <= music.lengthMs ? beaten : null;
+      const song = found && fits ? { ...found, startMs: fits.startMs, ...(found.landsMs !== undefined ? { landsMs: found.dropMs - fits.startMs } : {}) } : found;
       // Without music the clips are all there is to hear.
-      const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : planned.story;
-      const mixed = frameStory(music.kind === 'none' ? timed : withoutSteadySound(timed, clips), framing, clips);
+      const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : fits ? fits.story : planned.story;
+      // The clips' own sound as it was chosen. Followed all the way, a steady room is wanted under the music, not silenced.
+      const sounded = music.kind === 'none' ? (input.clipSound === 'off' ? mixClipSound(timed, clips, 'off') : timed) : mixClipSound(input.clipSound === 'follow' || input.clipSound === 'off' ? timed : withoutSteadySound(timed, clips), clips, input.clipSound);
+      const mixed = frameStory(sounded, framing, clips);
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...lengthNote(input.seconds, mixed.durationMs), ...mixed.warnings, ...(song ? [song.landsMs !== undefined ? `The song starts at ${clock(song.startMs)}, so it is not quiet for long. Its biggest lift at ${clock(song.dropMs)} comes ${Math.round(song.landsMs / 1000)} seconds into the reel.` : `The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer song or a shorter length.');
@@ -307,7 +320,7 @@ export class TemplateReelService {
     return plan.music.kind === 'none' ? null : plan.music.kind === 'beat' ? { assetId: beatId } : { assetId: plan.music.assetId, startMs: plan.music.startMs };
   }
 
-  private async music(project: LocalProjectSnapshot, input: TemplateReelInput, ffmpegPath: string, signal: AbortSignal): Promise<{ readonly kind: 'none' | 'beat' } | { readonly kind: 'instagram'; readonly tempo: SongTempo | null } | { readonly kind: 'asset'; readonly assetId: string; readonly bpm: number; readonly start: (story: Storyboard) => ReturnType<typeof songStart> }> {
+  private async music(project: LocalProjectSnapshot, input: TemplateReelInput, ffmpegPath: string, signal: AbortSignal): Promise<{ readonly kind: 'none' | 'beat' } | { readonly kind: 'instagram'; readonly tempo: SongTempo | null } | { readonly kind: 'asset'; readonly assetId: string; readonly bpm: number; readonly lengthMs: number; readonly beatsMs: readonly number[]; readonly start: (story: Storyboard) => ReturnType<typeof songStart> }> {
     if (input.instagramSongId) {
       const tempo = await this.deps.songTempo?.(input.instagramSongId, signal).catch(() => null) ?? null;
       signal.throwIfAborted();
@@ -319,12 +332,13 @@ export class TemplateReelService {
     const opened = await this.deps.openAsset(project.id, asset.id);
     if (!opened) throw new TemplateReelError('The song is no longer available.');
     try {
-      const energy = await readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: 0, endMs: Math.min(lengthMs, 180_000), signal });
-      const beats = energy && findBeats(energy.bass, energy.full);
+      // The beats of the whole song, because a reel may run past the part in which its start is looked for.
+      const whole = await readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: 0, endMs: Math.min(lengthMs, SONG_READ_MS), signal });
+      const beats = whole && findBeats(whole.bass, whole.full), hops = SONG_START_MS / LEVEL_HOP_MS, energy = whole && { bass: whole.bass.slice(0, hops), full: whole.full.slice(0, hops) };
       if (!beats) throw new TemplateReelError('No steady beat was found in that song. Choose another one, or use a built-in beat.');
       // Half and double time read the same to a listener, and a middle tempo cuts best.
       const bpm = beats.bpm < 85 ? beats.bpm * 2 : beats.bpm > 170 ? beats.bpm / 2 : beats.bpm;
-      return { kind: 'asset', assetId: asset.id, bpm, start: story => songStart(energy, beats.beatsMs, { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }) };
+      return { kind: 'asset', assetId: asset.id, bpm, lengthMs, beatsMs: beats.beatsMs, start: story => songStart(energy!, beats.beatsMs.filter(at => at < SONG_START_MS), { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }) };
     } finally { await opened.file.close(); }
   }
 
@@ -356,23 +370,32 @@ export class TemplateReelService {
   private async motion(project: LocalProjectSnapshot, clip: ClipFacts, ffmpegPath: string, signal: AbortSignal): Promise<Measured | null> {
     const part = sourceOfClip(clip.assetId), asset = project.assets.find(item => item.id === part.assetId)!, directory = join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), file = join(directory, `motion-${clip.assetId}.json`);
     const stamp = [MOTION_VERSION, asset.byteLength, clip.durationMs].join(':');
-    try { const known = JSON.parse(await readFile(file, 'utf8')) as Measured & { readonly stamp: string; /** Whether its sound was measured too. */ readonly sound?: boolean; readonly voiceRead?: boolean }; if (known.stamp === stamp && Array.isArray(known.motion.reps) && typeof known.flicker === 'number' && known.sound === true && (!this.deps.readVoice || known.voiceRead === true)) return { motion: known.motion, flicker: known.flicker, ...(typeof known.soundRange === 'number' ? { soundRange: known.soundRange } : {}), ...(Array.isArray(known.voice) ? { voice: known.voice } : {}) }; } catch { /* Measured below. */ }
+    try { const known = JSON.parse(await readFile(file, 'utf8')) as Measured & { readonly stamp: string; /** Whether its sound was measured too. */ readonly sound?: boolean; readonly voiceRead?: boolean; readonly rateRead?: boolean }; if (known.stamp === stamp && Array.isArray(known.motion.reps) && typeof known.flicker === 'number' && known.sound === true && (!this.deps.readVoice || known.voiceRead === true)) {
+        const kept: Measured = { motion: known.motion, flicker: known.flicker, ...(typeof known.soundRange === 'number' ? { soundRange: known.soundRange } : {}), ...(Array.isArray(known.voice) ? { voice: known.voice } : {}), ...(typeof known.frameRate === 'number' ? { frameRate: known.frameRate } : {}) };
+        if (!this.deps.readFrameRate || known.rateRead === true) return kept;
+        // Measured before frame rates were. Only that is added, the rest is not measured again.
+        const source = await this.deps.openAsset(project.id, asset.id), frameRate = source && await this.deps.readFrameRate(ffmpegPath, source.filePath, signal).catch(() => null).finally(() => source.file.close());
+        await writeFile(file, JSON.stringify({ ...known, rateRead: true, ...(frameRate ? { frameRate } : {}) }), { mode: 0o600 }).catch(() => undefined);
+        return { ...kept, ...(frameRate ? { frameRate } : {}) };
+      }
+    } catch { /* Measured below. */ }
     const opened = await this.deps.openAsset(project.id, asset.id);
     if (!opened) throw new TemplateReelError(`${asset.displayName} is no longer available.`);
-    let motion: RepMotion, flicker: number, sound: readonly number[] | null, voice: readonly number[] | null = null;
+    let motion: RepMotion, flicker: number, sound: readonly number[] | null, voice: readonly number[] | null = null, frameRate: number | null = null;
     try {
       motion = findRepMotion(await this.deps.readFrames(ffmpegPath, opened.filePath, signal, asset.leftOut ? { fromMs: part.fromMs, durationMs: clip.durationMs } : undefined));
       // Steadier light is a bonus. A clip that cannot be measured is used as it is.
       flicker = await this.deps.readFlicker(ffmpegPath, opened.filePath, clip.durationMs, signal, part.fromMs).catch(() => 0);
       sound = await this.deps.readSound(ffmpegPath, opened.filePath, clip.durationMs, signal, part.fromMs).catch(() => null);
       if (this.deps.readVoice) voice = await this.deps.readVoice(ffmpegPath, opened.filePath, clip.durationMs, signal, part.fromMs).catch(() => null);
+      if (this.deps.readFrameRate) frameRate = await this.deps.readFrameRate(ffmpegPath, opened.filePath, signal).catch(() => null);
       signal.throwIfAborted();
     }
     catch (error) { signal.throwIfAborted(); void error; return null; }
     finally { await opened.file.close(); }
-    const measured: Measured = { motion, flicker, ...(sound?.length ? { soundRange: Math.round(soundRangeDb(levelsDb(sound)) * 10) / 10 } : {}), ...(voice?.length ? { voice: voiceLevels(levelsDb(voice)) } : {}) };
+    const measured: Measured = { motion, flicker, ...(sound?.length ? { soundRange: Math.round(soundRangeDb(levelsDb(sound)) * 10) / 10 } : {}), ...(voice?.length ? { voice: voiceLevels(levelsDb(voice)) } : {}), ...(frameRate ? { frameRate } : {}) };
     // Remembering is a convenience. The reel does not depend on it.
-    await mkdir(directory, { recursive: true, mode: 0o700 }).then(() => writeFile(file, JSON.stringify({ stamp, sound: true, ...(this.deps.readVoice ? { voiceRead: true } : {}), ...measured }), { mode: 0o600 })).catch(() => undefined);
+    await mkdir(directory, { recursive: true, mode: 0o700 }).then(() => writeFile(file, JSON.stringify({ stamp, sound: true, ...(this.deps.readVoice ? { voiceRead: true } : {}), ...(this.deps.readFrameRate ? { rateRead: true } : {}), ...measured }), { mode: 0o600 })).catch(() => undefined);
     return measured;
   }
 
