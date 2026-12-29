@@ -2,6 +2,7 @@ import { useI18n } from './i18n';
 import { readActiveVideo, writeActiveVideo } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
+import { timelineSummary } from '../../shared/timelineLogic';
 import type { EditAgentProjectContext } from '../../shared/editAgentContext';
 import type { AgentChatRestoreRequest } from './AgentChatContext';
 import { AppShell } from './AppShell';
@@ -70,6 +71,18 @@ export function App(): ReactElement {
   }, [savedVideo]);
   const sourcePreview = previewSelection?.projectId === projectId && previewSelection.source;
   const rootEditId = editor.project?.editVersion?.rootProjectId ?? projectId;
+  const refreshProjects = editor.refreshProjects;
+  // The list shows what an edit became, so it is read again once the edit is left.
+  const listedProjectId = useRef(projectId);
+  useEffect(() => {
+    if (listedProjectId.current !== null && listedProjectId.current !== projectId) void refreshProjects();
+    listedProjectId.current = projectId;
+  }, [projectId, refreshProjects]);
+  // The open edit is ahead of the saved list.
+  const listedProjects = useMemo(() => {
+    const open = editor.project;
+    return open === null ? editor.projects : editor.projects.map(item => item.id === open.id ? { ...item, updatedAt: open.updatedAt, ...timelineSummary(open.timeline) } : item);
+  }, [editor.project, editor.projects]);
   useEffect(() => {
     if (!restoringVideo) writeActiveVideo(projectId === null ? null : { projectId, source: false, view: editorView });
   }, [restoringVideo, projectId, editorView]);
@@ -440,7 +453,7 @@ export function App(): ReactElement {
               </div>
             ))}
           </nav>
-          <ProjectSidebar projects={editor.projects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
+          <ProjectSidebar projects={listedProjects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
             editTabPending={editTabPending}
             onExportVideo={id => { void withEditTabNavigation(async () => {
               if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
@@ -459,6 +472,7 @@ export function App(): ReactElement {
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
             onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject}
             onRemoveEdits={removeEdits}
+            onStarEdit={async (id, starred) => { const response = await window.videoTool.starEdit({ projectId: id, starred }); await editor.refreshProjects(); return response.ok; }}
             onGroupEdits={async input => { const response = await window.videoTool.groupProjectEdits(input); await editor.refreshProjects(); return response.ok; }} />
           {editor.project && (
             <RequestedShortsWorkflow

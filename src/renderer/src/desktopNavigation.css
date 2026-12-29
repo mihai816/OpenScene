@@ -241,7 +241,8 @@
 .desktop-projects__empty { padding: 8px; font-size: var(--os-font-size-sm); color: var(--os-ui-fg-muted); }
 .desktop-projects__form { display: flex; flex-direction: column; gap: 14px; }
 .desktop-projects__form .os-ui-input { inline-size: 100%; }
-.desktop-projects__group { margin-inline-start: 12px; color: var(--os-ui-fg-muted); }
+.desktop-projects__tools { display: flex; flex-wrap: wrap; margin: 0 0 var(--os-space-2) var(--os-space-3); }
+.desktop-projects__group { color: var(--os-ui-fg-muted); }
 .desktop-projects__edits { display: grid; gap: var(--os-space-1); max-block-size: 40vh; margin: 0; padding: var(--os-space-2); overflow-y: auto; border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-md); list-style: none; }
 .desktop-projects__edits label { display: flex; align-items: center; gap: var(--os-space-2); min-inline-size: 0; }
 .desktop-projects__edits :is(li, label > span) { min-inline-size: 0; overflow-wrap: anywhere; }
@@ -285,7 +286,7 @@
 .desktop-project-sessions__list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .desktop-project-sessions__list .desktop-project-sessions__list {
   margin-inline-start: var(--os-space-2);
-  padding-inline-start: var(--os-space-2);
+  padding-inline-start: var(--os-space-1);
   border-inline-start: 1px solid var(--os-ui-border);
 }
 .desktop-project-video-row { display: flex; align-items: center; min-inline-size: 0; }
@@ -304,6 +305,18 @@
   padding-inline: var(--os-space-1);
   text-align: start;
 }
+.desktop-project-sessions .desktop-project-sessions__session:has(> .edit-card__picture) { block-size: auto; gap: var(--os-space-2); padding-block: var(--os-space-1); }
+.edit-card__picture { display: grid; flex: 0 0 auto; place-items: center; inline-size: 36px; block-size: 48px; overflow: hidden; border-radius: var(--os-ui-radius-xs); background: var(--os-ui-media-surface); color: var(--os-ui-fg-muted); }
+.edit-card__picture > img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.edit-card__text { display: grid; flex: 1 1 0; gap: 1px; min-inline-size: 0; }
+.edit-card__facts { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; color: var(--os-ui-fg-muted); font-size: var(--os-font-size-xs); font-weight: 400; white-space: nowrap; }
+.edit-card__origin { display: flex; flex-wrap: wrap; column-gap: var(--os-space-1); }
+/* Pictures need the width more than the indent does. */
+.desktop-project-sessions:has(.edit-card__picture) { margin-inline-start: var(--os-space-1); padding-inline-start: var(--os-space-1); }
+.edit-card__exported { flex: 0 0 auto; padding-inline: var(--os-space-1); border-radius: var(--os-ui-radius-xs); background: var(--os-ui-ok-bg); color: var(--os-ui-ok); }
+.edit-card__from { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.edit-card__actions { display: flex; flex: 0 0 auto; flex-direction: column-reverse; }
+.edit-card__star[aria-pressed="true"] { color: var(--os-ui-warn); }
 .desktop-project-sessions__title { flex: 1; }
 .desktop-project-sessions__tab { flex: 0 0 auto; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
 .desktop-project-sessions__tab + .desktop-project-sessions__title {

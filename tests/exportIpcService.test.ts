@@ -92,6 +92,7 @@ describe('export IPC service', () => {
     await writeFile(sourcePath, 'clip');
     const backgroundTasks: Promise<void>[] = [];
     const opened: string[] = [];
+    const exported: string[] = [];
     const revealed: string[] = [];
     const processInputs: StartFfmpegExportProcessInput[] = [];
     const service = new ExportIpcService({
@@ -113,13 +114,15 @@ describe('export IPC service', () => {
         opened.push(path);
         return '';
       },
-      revealPath: (path) => revealed.push(path)
+      revealPath: (path) => revealed.push(path),
+      onExported: (projectId) => exported.push(projectId)
     });
 
     const started = await service.startExportJob({ projectId: 'project_01', width: 640, height: 360, frameRate: 24 });
     expect(started).toMatchObject({ ok: true, value: { id: 'export_01', state: { kind: 'queued' } } });
     expect(JSON.stringify(started)).not.toContain(root);
     await Promise.all(backgroundTasks);
+    expect(exported).toEqual(['project_01']);
 
     const completed = await service.getExportJob({ jobId: 'export_01' });
     service.cancelAll();

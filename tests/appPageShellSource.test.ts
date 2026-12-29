@@ -31,7 +31,7 @@ describe('app page shell source contract', () => {
 
     expect(appShell).toContain('onPageChange: (pageId: AppPageId) => void;');
     expect(appShell).not.toContain('app-page-panel-home');
-    expect(app).toContain('<ProjectSidebar projects={editor.projects}');
+    expect(app).toContain('<ProjectSidebar projects={listedProjects}');
     expect(app).not.toContain('<ProjectsPage');
     expect(appShell).toContain('desktop-icon-button desktop-shell__settings');
     expect(appShell).toContain("onPageChange(activePage.id === 'settings' ? 'edit' : 'settings')");

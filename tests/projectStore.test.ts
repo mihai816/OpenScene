@@ -241,6 +241,8 @@ describe('project store', () => {
           projectType: 'editing',
           createdAt: created.createdAt,
           updatedAt: created.updatedAt,
+          durationMs: 0,
+          clipCount: 0,
           storage: 'internal'
         }
       ]);
@@ -439,6 +441,8 @@ describe('folder-backed project store', () => {
           projectType: 'editing',
           createdAt: created.createdAt,
           updatedAt: created.updatedAt,
+          durationMs: 0,
+          clipCount: 0,
           storage: 'external',
           folderName: 'My Cutdown'
         }

@@ -2,14 +2,16 @@ import { useI18n } from './i18n';
 import { useRef, useState, type ReactElement } from 'react';
 import { SidebarIcon } from './SidebarIcon';
 import { AgentChatSessionPicker } from './AgentChatSessionPicker';
-import { localizedVideoTabLabel, videoChatFolderProjectIds, type VideoChatFolder, type VideoChatTab, type VideoChatTreeNode } from './agentChatSessions';
-import type { GroupProjectEditsInput, ProjectEditVersion } from '../../shared/timelineTypes';
+import { EditCard, StarButton } from './EditCard';
+import { compareEdits, editTree, type ListedEdit } from './editList';
+import { localizedVideoTabLabel, videoChatFolderProjectIds, type VideoChatFolder, type VideoChatTab } from './agentChatSessions';
+import type { GroupProjectEditsInput } from '../../shared/timelineTypes';
 import {
   Button, Input, Dialog, DialogContent, DialogTitle, DialogDescription,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger
 } from '../components/ui';
 
-type Project = { readonly id: string; readonly name: string; readonly storage?: string; readonly editVersion?: ProjectEditVersion };
+type Project = ListedEdit & { readonly storage?: string };
 type Props = {
   readonly projects: readonly Project[];
   readonly activeProjectId: string | null;
@@ -27,58 +29,12 @@ type Props = {
   readonly onRemove: (id: string) => Promise<boolean>;
   readonly onRemoveEdits?: (rootProjectId: string, ids: readonly string[]) => Promise<boolean>;
   readonly onGroupEdits?: (input: GroupProjectEditsInput) => Promise<boolean>;
+  readonly onStarEdit?: (id: string, starred: boolean) => Promise<boolean>;
 };
 type Action = { kind: 'create' } | { kind: 'rename' | 'delete'; project: Project }
   | { kind: 'deleteEdits'; rootId: string; ids: readonly string[]; title: string }
+  | { kind: 'cleanUp'; rootId: string }
   | { kind: 'group'; rootId: string; previousName?: string };
-
-function editTree(project: Project, children: readonly Project[]): readonly VideoChatTab[] {
-  type Branch = VideoChatTab & { children: VideoChatTreeNode[] };
-  type Run = { runId: string; group?: string; children: VideoChatTreeNode[] };
-  const root: Branch = { projectId: project.id, chatTab: 'edit', label: project.editVersion ? project.name : '편집 1', children: [] };
-  const branches = new Map([[project.id, root]]);
-  const runs = new Map<string, Run>();
-  const groupOf = new Map<string, string | undefined>([[project.id, undefined]]);
-  const parentOf = new Map(children.map(child => [child.id, child.editVersion!.parentProjectId ?? project.id]));
-  // An edit sits under its nearest ancestor in the same group, so a group folder shows exactly its members.
-  const ancestorInGroup = (child: Project): Branch | undefined => {
-    const visited = new Set([child.id]);
-    for (let id = parentOf.get(child.id); id !== undefined && !visited.has(id); id = parentOf.get(id)) {
-      visited.add(id);
-      if (branches.has(id) && groupOf.get(id) === child.editVersion!.group) return branches.get(id);
-    }
-    return undefined;
-  };
-  for (const child of [...children].sort((a, b) => a.editVersion!.number - b.editVersion!.number)) {
-    const branch: Branch = { projectId: child.id, chatTab: 'edit', label: child.name, children: [] };
-    const { group, autoClipRunId: runId } = child.editVersion!;
-    let parent: { projectId: string; children: VideoChatTreeNode[] } = ancestorInGroup(child) ?? root;
-    if (group !== undefined && parent === root) {
-      let folder = runs.get(`group:${group}`);
-      if (!folder) {
-        folder = { runId: `group:${group}`, group, children: [] };
-        runs.set(folder.runId, folder);
-        root.children.push(folder);
-      }
-      parent = { projectId: folder.runId, children: folder.children };
-    }
-    groupOf.set(child.id, group);
-    if (runId) {
-      const key = `${parent.projectId}:${runId}`;
-      let run = runs.get(key);
-      if (!run) {
-        run = { runId, children: [] };
-        runs.set(key, run);
-        parent.children.push(run);
-      }
-      run.children.push(branch);
-    } else {
-      parent.children.push(branch);
-    }
-    branches.set(child.id, branch);
-  }
-  return [root];
-}
 
 export function ProjectSidebar(props: Props): ReactElement {
   const { t } = useI18n();
@@ -88,6 +44,7 @@ export function ProjectSidebar(props: Props): ReactElement {
   const [action, setAction] = useState<Action | null>(null);
   const [name, setName] = useState('');
   const [ungroupFailed, setUngroupFailed] = useState(false);
+  const [starFailed, setStarFailed] = useState(false);
   const [members, setMembers] = useState<readonly string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -101,25 +58,41 @@ export function ProjectSidebar(props: Props): ReactElement {
   };
   const editsOf = (rootId: string): readonly Project[] => props.projects
     .filter(project => project.id !== rootId && project.editVersion?.rootProjectId === rootId)
-    .sort((a, b) => a.editVersion!.number - b.editVersion!.number);
+    .sort(compareEdits);
   const editLabel = (id: string): string => localizedVideoTabLabel(projectIndex.get(id)?.name ?? id, t);
   const openGroup = (rootId: string, selected: readonly string[], previousName?: string, trigger?: HTMLElement): void => {
     openAction({ kind: 'group', rootId, ...(previousName === undefined ? {} : { previousName }) }, trigger);
     setMembers(selected); setName(previousName ?? '');
   };
-  const deleting = action?.kind === 'delete' || action?.kind === 'deleteEdits';
-  const incomplete = !deleting && (!name.trim() || (action?.kind === 'group' && members.length === 0));
+  /** What an edit was made from. Nothing for the original, or when that edit is gone. */
+  const madeFrom = (edit: Project): string | undefined => {
+    const parentId = edit.editVersion?.parentProjectId;
+    if (parentId === undefined || !projectIndex.has(parentId)) return undefined;
+    return parentId === edit.editVersion!.rootProjectId ? t('the original') : editLabel(parentId);
+  };
+  const openCleanUp = (rootId: string, trigger: HTMLElement): void => {
+    openAction({ kind: 'cleanUp', rootId }, trigger);
+    // Without a star nothing says which edits matter, so nothing is picked.
+    const edits = editsOf(rootId), anyStar = edits.some(edit => edit.starred);
+    setMembers(anyStar ? edits.filter(edit => !edit.starred && edit.exportedAt === undefined && edit.id !== props.activeProjectId).map(edit => edit.id) : []);
+  };
+  const star = async (id: string, starred: boolean): Promise<void> => {
+    setStarFailed(await props.onStarEdit?.(id, starred).catch(() => false) !== true);
+  };
+  const deleting = action?.kind === 'delete' || action?.kind === 'deleteEdits' || action?.kind === 'cleanUp';
+  const incomplete = action?.kind === 'cleanUp' ? members.length === 0 : !deleting && (!name.trim() || (action?.kind === 'group' && members.length === 0));
   const submit = async (): Promise<void> => {
     if (!action || busy || incomplete) return;
     setPending(true); setError('');
     try {
-      const success = action.kind === 'deleteEdits' ? await props.onRemoveEdits?.(action.rootId, action.ids.filter(id => projectIndex.has(id))) ?? false
+      const success = action.kind === 'deleteEdits' || action.kind === 'cleanUp'
+        ? await props.onRemoveEdits?.(action.rootId, (action.kind === 'cleanUp' ? members : action.ids).filter(id => projectIndex.has(id))) ?? false
         : action.kind === 'group' ? await props.onGroupEdits?.({ rootProjectId: action.rootId, name: name.trim(), projectIds: members,
           ...(action.previousName === undefined ? {} : { previousName: action.previousName }) }) ?? false
         : action.kind === 'delete' ? await props.onRemove(action.project.id)
         : action.kind === 'rename' ? await props.onRename(action.project.id, name.trim()) : await props.onCreate(name.trim());
       if (success) setAction(null);
-      else setError(action.kind === 'deleteEdits' ? 'Some edits could not be deleted. Try again.'
+      else setError(action.kind === 'deleteEdits' || action.kind === 'cleanUp' ? 'Some edits could not be deleted. Try again.'
         : action.kind === 'group' ? 'The group could not be saved. Try again.' : action.kind === 'delete' ? '프로젝트를 삭제하지 못했습니다. 다시 시도하세요.' : '프로젝트 변경을 저장하지 못했습니다. 다시 시도하세요.');
     } catch { setError('프로젝트 작업을 완료하지 못했습니다. 다시 시도하세요.'); }
     finally { setPending(false); }
@@ -198,15 +171,16 @@ export function ProjectSidebar(props: Props): ReactElement {
     </DropdownMenu>;
   };
   const external = action?.kind === 'delete' && action.project.storage === 'external';
-  const externalEdits = action?.kind === 'deleteEdits' && action.ids.some(id => projectIndex.get(id)?.storage === 'external');
+  const externalEdits = (action?.kind === 'deleteEdits' || action?.kind === 'cleanUp') && (action.kind === 'cleanUp' ? members : action.ids).some(id => projectIndex.get(id)?.storage === 'external');
   return <section className="desktop-projects" aria-label={t("프로젝트 목록")}>
     <div className="desktop-projects__heading"><span>{t("프로젝트")}</span><div className="desktop-projects__actions">
       <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t("새 프로젝트")} title={t("새 프로젝트")} disabled={busy} onClick={event => openAction({ kind: 'create' }, event.currentTarget)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></Button>
     </div></div>
     {ungroupFailed && <p role="alert">{t('The group could not be saved. Try again.')}</p>}
+    {starFailed && <p role="alert">{t('The star could not be saved. Try again.')}</p>}
     <div className="desktop-projects__list" onContextMenu={event => {
       const row = (event.target as Element).closest('.desktop-project-row, .desktop-project-video-row, .desktop-project-folder');
-      const trigger = row?.querySelector<HTMLButtonElement>(':scope > [aria-haspopup="menu"]');
+      const trigger = row?.querySelector<HTMLButtonElement>(':scope > [aria-haspopup="menu"], :scope > .edit-card__actions > [aria-haspopup="menu"]');
       if (!trigger || trigger.disabled) return;
       event.preventDefault();
       // Open the row's own menu through its keyboard path, so focus and dismissal work as usual.
@@ -219,13 +193,26 @@ export function ProjectSidebar(props: Props): ReactElement {
         </div>
         {props.onOpenVideoChat ? <AgentChatSessionPicker busy={busy || props.editTabPending === true} onOpenChat={props.onOpenChat}
           videoChatTabs={editTree(project, props.projects.filter(child => child.editVersion?.rootProjectId === project.id))}
-          onOpenVideoChat={props.onOpenVideoChat} renderVideoActions={projectId => {
+          onOpenVideoChat={props.onOpenVideoChat} renderVideoCard={(tab, open) => {
+            const edit = projectIndex.get(tab.projectId);
+            return edit ? <EditCard edit={edit} label={localizedVideoTabLabel(tab.label, t)} madeFrom={madeFrom(edit)} open={open} /> : null;
+          }} renderVideoActions={projectId => {
             const version = projectIndex.get(projectId);
-            return version && (version.id !== project.id || props.onExportVideo || props.onOpenVideo) ? renderProjectMenu(version, version.id === project.id) : null;
+            if (!version) return null;
+            const menu = version.id !== project.id || props.onExportVideo || props.onOpenVideo ? renderProjectMenu(version, version.id === project.id) : null;
+            // The original always has its place at the end, so a star would do nothing there.
+            const starButton = version.id !== project.id && props.onStarEdit
+              ? <StarButton label={editLabel(version.id)} starred={version.starred ?? false} onChange={starred => { void star(version.id, starred); }} /> : null;
+            return menu || starButton ? <span className="edit-card__actions">{starButton}{menu}</span> : null;
           }} renderFolderActions={folder => renderFolderMenu(project.id, folder)} /> : project.id === props.activeProjectId && <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
-        {props.onGroupEdits && editsOf(project.id).length > 0 && <Button variant="ghost" size="sm" className="desktop-projects__group"
+        {editsOf(project.id).length > 0 && <div className="desktop-projects__tools">
+        {props.onGroupEdits && <Button variant="ghost" size="sm" className="desktop-projects__group"
           title={t('Keep several edits in one folder, so you can compare or delete them together')} disabled={busy || props.editTabPending === true}
           onClick={event => openGroup(project.id, [], undefined, event.currentTarget)}><SidebarIcon name="folder" /><span>{t('Group edits…')}</span></Button>}
+        {props.onRemoveEdits && <Button variant="ghost" size="sm" className="desktop-projects__group"
+          title={t('Delete the edits you do not need. You see the list first, and starred edits are kept.')} disabled={busy || props.editTabPending === true}
+          onClick={event => openCleanUp(project.id, event.currentTarget)}><SidebarIcon name="broom" /><span>{t('Clean up…')}</span></Button>}
+        </div>}
         {props.onOpenVideoChat && (project.id === props.activeProjectId || projectIndex.get(props.activeProjectId ?? '')?.editVersion?.rootProjectId === project.id) &&
           <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
       </div>)}
@@ -233,24 +220,26 @@ export function ProjectSidebar(props: Props): ReactElement {
     </div>
     <Dialog open={action !== null} onOpenChange={open => { if (!open && !pending) setAction(null); }}>
       <DialogContent closeLabel={t("프로젝트 작업 닫기")} onCloseAutoFocus={event => { event.preventDefault(); restoreFocus.current?.focus(); }}>
-        <DialogTitle>{action?.kind === 'deleteEdits' ? action.title : action?.kind === 'group' ? t(action.previousName === undefined ? 'Group edits' : 'Edit group') : action?.kind === 'delete' ? t("프로젝트 삭제") : action?.kind === 'rename' ? t("프로젝트 이름 변경") : t("새 프로젝트")}</DialogTitle>
-        <DialogDescription>{action?.kind === 'deleteEdits' ? `${t('These edits are deleted permanently. Your other edits, chats and original videos stay.')}${externalEdits ? ` ${t('Edits saved in your own folders are only removed from the list; their files stay.')}` : ''}`
+        <DialogTitle>{action?.kind === 'deleteEdits' ? action.title : action?.kind === 'cleanUp' ? t('Clean up edits') : action?.kind === 'group' ? t(action.previousName === undefined ? 'Group edits' : 'Edit group') : action?.kind === 'delete' ? t("프로젝트 삭제") : action?.kind === 'rename' ? t("프로젝트 이름 변경") : t("새 프로젝트")}</DialogTitle>
+        <DialogDescription>{action?.kind === 'cleanUp' && !editsOf(action.rootId).some(edit => edit.starred) ? t('Tick the edits to delete. If you star the ones you like first, the rest are ticked for you.')
+          : action?.kind === 'deleteEdits' || action?.kind === 'cleanUp' ? `${action.kind === 'cleanUp' ? `${t('Starred and exported edits and the one you have open are not ticked.')} ` : ''}${t('These edits are deleted permanently. Your other edits, chats and original videos stay.')}${externalEdits ? ` ${t('Edits saved in your own folders are only removed from the list; their files stay.')}` : ''}`
           : action?.kind === 'group' ? t('Choose the edits to keep together. You can delete the whole group later.') : action?.kind === 'delete' ? external ? t('목록에서 제거합니다. 폴더와 파일은 보존됩니다.') : t('앱 저장소의 프로젝트와 복사된 자산을 삭제합니다. 되돌릴 수 없습니다. 외부 원본 파일은 보존됩니다.') : t("프로젝트 이름을 입력하세요.")}</DialogDescription>
         <form className="desktop-projects__form" onSubmit={event => { event.preventDefault(); void submit(); }}>
           {!deleting && <label>{t("이름")}<Input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={busy} /></label>}
-          {action?.kind === 'group' && <fieldset className="desktop-projects__edits" disabled={busy}>
+          {(action?.kind === 'group' || action?.kind === 'cleanUp') && <fieldset className="desktop-projects__edits" disabled={busy}>
             <legend>{t('Edits')}</legend>
             {editsOf(action.rootId).map(edit => <label key={edit.id}>
               <input type="checkbox" checked={members.includes(edit.id)}
                 onChange={event => setMembers(event.target.checked ? [...members, edit.id] : members.filter(id => id !== edit.id))} />
               <span>{editLabel(edit.id)}</span>
-              {edit.editVersion?.group !== undefined && edit.editVersion.group !== action.previousName && <small>{edit.editVersion.group}</small>}
+              {action.kind === 'cleanUp' ? <small>{[edit.starred && t('Starred'), edit.exportedAt !== undefined && t('Exported'), edit.id === props.activeProjectId && t('Open now')].filter(Boolean).join(' · ')}</small>
+                : edit.editVersion?.group !== undefined && edit.editVersion.group !== action.previousName && <small>{edit.editVersion.group}</small>}
             </label>)}
           </fieldset>}
           {action?.kind === 'deleteEdits' && <ul className="desktop-projects__edits">{action.ids.filter(id => projectIndex.has(id)).map(id => <li key={id}>{editLabel(id)}</li>)}</ul>}
           {action?.kind === 'delete' && <strong>{action.project.name}</strong>}
         {error && <p role="alert">{t(error)}</p>}
-          <Button variant="primary" type="submit" disabled={busy || incomplete}>{pending ? t("처리 중…") : action?.kind === 'deleteEdits' ? t("영구 삭제") : action?.kind === 'delete' ? external ? t("목록에서 제거") : t("영구 삭제") : action?.kind === 'create' ? t("폴더 선택") : t("저장")}</Button>
+          <Button variant="primary" type="submit" disabled={busy || incomplete}>{pending ? t("처리 중…") : action?.kind === 'cleanUp' && members.length > 0 ? t(members.length === 1 ? 'Delete 1 edit' : 'Delete {count} edits', { count: members.length }) : action?.kind === 'deleteEdits' || action?.kind === 'cleanUp' ? t("영구 삭제") : action?.kind === 'delete' ? external ? t("목록에서 제거") : t("영구 삭제") : action?.kind === 'create' ? t("폴더 선택") : t("저장")}</Button>
           {action?.kind === 'create' && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setAction(null); props.onOpen(); }}>{t("프로젝트 폴더 열기")}</Button>}
         </form>
       </DialogContent>

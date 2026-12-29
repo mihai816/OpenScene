@@ -25,6 +25,7 @@ import {
   parseListProjectsInput,
   parseOpenProjectInput,
   parseSaveTimelineInput,
+  parseStarEditInput,
   parseUpdateAssetMetadataInput
 } from '../shared/timelineValidators';
 import { assertAssetSelectionCount, AssetImportValidationError, DEFAULT_ASSET_IMPORT_LIMITS } from './assetImportPolicy';
@@ -35,6 +36,8 @@ import {
   type OpenedAssetPlaybackSource
 } from './assetLibraryStore';
 import { supportedAssetDialogExtensions, supportedAssetFormatForExtension } from './assetLibrarySupport';
+import type { EditMarks } from './editMarks';
+import type { EditPictures } from './editPictures';
 import { fail, ok } from './ipcResponses';
 import { ProjectStore } from './projectStore';
 import { ProjectStoreError } from './projectStoreSupport';
@@ -54,6 +57,8 @@ type TimelineIpcServiceDependencies = {
   /** What is kept outside the project about it has to go as well. */
   /** Files the user just added to a project. */
   readonly onAssetsImported?: (projectId: string, assets: readonly MediaAsset[]) => void;
+  readonly marks?: EditMarks;
+  readonly pictures?: EditPictures;
   readonly onProjectsDeleted?: (projectIds: readonly string[]) => Promise<void>;
 };
 
@@ -92,7 +97,10 @@ export class TimelineIpcService {
       return fail('INVALID_INPUT', 'The project list payload was not valid.');
     }
     try {
-      return ok(await this.dependencies.projects.list());
+      const projects = await this.dependencies.projects.list(), { marks } = this.dependencies;
+      if (!marks) return ok(projects);
+      // Marks are extra: the projects are listed even when their marks cannot be read.
+      return ok(await Promise.all(projects.map(async project => ({ ...project, ...await marks.of(project.id).catch(() => ({})) }))));
     } catch (error: unknown) {
       return safeProjectError(error, 'UNKNOWN_ERROR', 'Projects could not be listed.');
     }
@@ -197,6 +205,28 @@ export class TimelineIpcService {
       return ok({ grouped: true });
     } catch (error: unknown) {
       return safeProjectError(error, 'UNKNOWN_ERROR', 'The edits could not be grouped.');
+    }
+  }
+
+  async starEdit(payload: unknown): Promise<ApiResponse<{ readonly starred: boolean }>> {
+    const input = parseStarEditInput(payload);
+    if (input === null || !this.dependencies.marks) return fail('INVALID_INPUT', 'The star payload was not valid.');
+    try {
+      await this.dependencies.marks.setStarred(input.projectId, input.starred);
+      return ok({ starred: input.starred });
+    } catch {
+      return fail('FILE_WRITE_FAILED', 'The star could not be saved. Try again.');
+    }
+  }
+
+  /** Null when the edit has nothing to show yet. */
+  async editPicture(payload: unknown): Promise<ApiResponse<{ readonly dataUrl: string | null }>> {
+    const input = parseOpenProjectInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The edit picture payload was not valid.');
+    try {
+      return ok({ dataUrl: await this.dependencies.pictures?.get(input.projectId) ?? null });
+    } catch {
+      return fail('UNKNOWN_ERROR', 'The picture of this edit could not be made.');
     }
   }
 
