@@ -62,15 +62,14 @@ describe('the surfaces', () => {
   it('draws the same shape on the desktop, read the way that surface can', async () => {
     // The phone drew this first, which left the desktop editing audio blind —
     // the gap "Two Surfaces, One Core" exists to catch. What to draw is shared;
-    // how to read it is each surface's own business, and Chromium already has
-    // the decoders, so this is Web Audio rather than a process per clip.
+    // how to read it is each surface's own business.
     const desktop = await readDesktop('renderer/src/editor/clipWaveform.ts');
     expect(desktop).toContain("from '../../../shared/audioPeaks'");
-    expect(desktop).toContain('decodeAudioData');
-    // One decode per source, not per clip: trimming must not re-read the file.
+    // Never the whole file in this window: ten 4K clips are five gigabytes.
+    expect(desktop).toContain('getAssetSoundPeaks');
+    expect(desktop).not.toMatch(/arrayBuffer\(|decodeAudioData\(/);
+    // One read per source, not per clip: trimming must not re-read the file.
     expect(desktop).toContain('const envelopes = new Map<string, readonly number[]>()');
-    // And every channel, or sound panned hard to one side draws as silence.
-    expect(desktop).toContain('channel < audio.numberOfChannels');
     // Best-effort, like the filmstrip beside it.
     expect(desktop).toMatch(/catch \{[\s\S]{0,300}return \[\] as readonly number\[\]/);
   });
@@ -85,8 +84,9 @@ describe('the surfaces', () => {
     expect(canvas).toContain('function useAssetPlaybackUrl');
     expect(canvas).toContain('setResolved({ assetId, url: response.value.url })');
     expect(canvas).toContain('return resolved?.assetId === assetId ? resolved.url : null;');
-    // Both readers ask the same way, since the filmstrip had the same hole.
-    expect(canvas.match(/useAssetPlaybackUrl\(projectId, assetId\)/g)).toHaveLength(2);
+    expect(canvas.match(/useAssetPlaybackUrl\(projectId, assetId\)/g)).toHaveLength(1);
+    // The waveform asks by id, so there is no address to mix up.
+    expect(await readDesktop('renderer/src/editor/clipWaveform.ts')).toContain('getAssetSoundPeaks({ projectId, assetId })');
   });
 
   it('draws it on video clips there too, the way the phone does', async () => {

@@ -17,6 +17,7 @@ export function registerTimelineIpcHandlers(ipcMain: IpcMain, service: TimelineI
   ipcMain.handle(IPC_CHANNELS.projectAssetMetadataUpdate, (_event, payload: unknown) => service.updateAssetMetadata(payload));
   ipcMain.handle(IPC_CHANNELS.projectAssetRemove, (_event, payload: unknown) => service.removeAsset(payload));
   ipcMain.handle(IPC_CHANNELS.projectAssetPlaybackUrl, (_event, payload: unknown) => service.getAssetPlaybackUrl(payload));
+  ipcMain.handle(IPC_CHANNELS.projectAssetSoundPeaks, (_event, payload: unknown) => service.getAssetSoundPeaks(payload));
   ipcMain.handle(IPC_CHANNELS.projectsRename, (_event, payload: unknown) => service.renameProject(payload));
   ipcMain.handle(IPC_CHANNELS.projectTimelineSave, (_event, payload: unknown) => service.saveTimeline(payload));
   ipcMain.handle(IPC_CHANNELS.projectAiDocumentSave, (_event, payload: unknown) => service.saveAiProjectDocument(payload));

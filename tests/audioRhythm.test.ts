@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AssetLibraryStore } from '../src/main/assetLibraryStore';
-import { levelsDb, readSoundEnergy } from '../src/main/audioAnalysis';
+import { levelsDb, readSoundEnergy, readSoundPeaks } from '../src/main/audioAnalysis';
 import { OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { ProjectStore } from '../src/main/projectStore';
 import { keptRanges, pauseThresholdDb, songStart, speechPauses } from '../src/shared/audioRhythm';
@@ -168,6 +168,19 @@ describe.skipIf(!available)('rendered sound', () => {
     const levels = levelsDb(energy!.full);
     expect(levels[50]! - levels[150]!).toBeGreaterThan(30);
     expect(await readSoundEnergy({ ffmpegPath: ffmpeg, filePath: file('missing.wav'), startMs: 0, endMs: 1000 })).toBeNull();
+  });
+
+  it('reads the shape of a sound, one side alone included', async () => {
+    const path = file('one-side.mov');
+    // Two seconds: silence, then a tone on the right side only.
+    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=10:d=2', '-f', 'lavfi', '-i', "aevalsrc='0|0.5*sin(2*PI*440*t)*gte(t,1)':s=48000:d=2", '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', '-y', path]);
+    const peaks = await readSoundPeaks({ ffmpegPath: ffmpeg, filePath: path, peaksPerSecond: 20 });
+    expect(Math.abs(peaks!.length - 40)).toBeLessThan(2);
+    expect(Math.max(...peaks!.slice(0, 18))).toBeLessThan(0.01);
+    expect(Math.min(...peaks!.slice(22, 38))).toBeGreaterThan(0.4);
+    const silent = file('no-sound.mov');
+    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=10:d=1', '-c:v', 'mpeg4', '-y', silent]);
+    expect(await readSoundPeaks({ ffmpegPath: ffmpeg, filePath: silent, peaksPerSecond: 20 })).toBeNull();
   });
 });
 

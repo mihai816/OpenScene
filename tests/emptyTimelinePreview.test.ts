@@ -23,7 +23,7 @@ vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => nu
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => null }));
 vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({ ReaEditorAnalysisHost: () => null }));
-vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [] }));
+vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [], useClipStill: () => null }));
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 vi.mock('../src/renderer/src/editor/ProgramMonitor', () => ({ ProgramMonitor: () => createElement('div', { 'data-preview': 'edit' }) }));
 vi.mock('../src/renderer/src/editor/SourceMediaPreview', () => ({ SourceMediaPreview: () => createElement('div', { 'data-preview': 'original' }) }));

@@ -15,6 +15,15 @@ export type PeakClip = {
   readonly sourceEndMs: number;
 };
 
+/**
+ * How finely a file's sound is read.
+ *
+ * Fine enough that a bar of a two-second clip is still an average of one frame
+ * rather than of a phrase, and coarse enough that an hour of audio is seventy
+ * thousand numbers rather than a copy of the file.
+ */
+export const PEAKS_PER_SECOND = 20;
+
 /** Narrower than this and a waveform is a smear, so the clip stays a block. */
 export const MIN_WAVEFORM_WIDTH_PX = 24;
 

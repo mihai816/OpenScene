@@ -200,11 +200,9 @@ function ClipWaveform({
   readonly projectId: string;
   readonly widthPercent: number;
 }): ReactElement | null {
-  const url = useAssetPlaybackUrl(projectId, assetId);
-
   const peaks = useClipWaveform({
+    projectId,
     assetId,
-    url,
     clip,
     widthPx: (laneWidthPx * widthPercent) / 100
   });

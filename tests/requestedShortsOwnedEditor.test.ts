@@ -11,7 +11,7 @@ setLanguage('ko');
 import type { ShortsJob } from '../src/shared/shortsTypes';
 
 let App: import('react').ComponentType;
-vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [] }));
+vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [], useClipStill: () => null }));
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 
 vi.mock('../src/renderer/src/editor/useTimelineEditor', async importOriginal => { const mod = await importOriginal<{ useTimelineEditor: () => EditorProbe }>(); return { ...mod, useTimelineEditor: () => { editor = mod.useTimelineEditor(); return editor; } }; });

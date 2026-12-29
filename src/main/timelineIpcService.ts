@@ -49,6 +49,8 @@ type TimelineIpcServiceDependencies = {
   readonly assets: AssetLibraryStore;
   readonly selectMediaFiles?: (input: ImportProjectAssetsDialogInput) => Promise<NativeFileDialogResult>;
   readonly selectProjectDirectory?: () => Promise<NativeFileDialogResult>;
+  /** The shape of a file's sound. Null when it has none. */
+  readonly readSoundPeaks?: (filePath: string) => Promise<readonly number[] | null>;
   /** What is kept outside the project about it has to go as well. */
   /** Files the user just added to a project. */
   readonly onAssetsImported?: (projectId: string, assets: readonly MediaAsset[]) => void;
@@ -318,6 +320,18 @@ export class TimelineIpcService {
     return playbackSource === null
       ? fail('ASSET_NOT_FOUND', 'The requested asset is not available for playback.')
       : ok({ url: `${MEDIA_PLAYBACK_SCHEME}://playback/${input.projectId}/${input.assetId}` });
+  }
+
+  async getAssetSoundPeaks(payload: unknown): Promise<ApiResponse<readonly number[]>> {
+    const input = parseGetAssetPlaybackUrlInput(payload);
+    if (input === null) return fail('INVALID_INPUT', 'The asset sound payload was not valid.');
+    try {
+      const source = await this.resolveAssetPlaybackSource(input.projectId, input.assetId);
+      if (source === null) return fail('ASSET_NOT_FOUND', 'The requested asset is not available.');
+      return ok(await this.dependencies.readSoundPeaks?.(source.filePath) ?? []);
+    } catch {
+      return fail('UNKNOWN_ERROR', 'The sound of this file could not be read.');
+    }
   }
 
   async resolveAssetPlaybackSource(projectId: string, assetId: string): Promise<AssetPlaybackSource | null> {
