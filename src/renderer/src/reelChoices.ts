@@ -1,11 +1,12 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { ReelTemplateId } from '../../shared/reelTemplates';
 import type { REEL_DRAFT } from '../../shared/reelTemplateTypes';
+import type { REEL_FEEL_GOOD } from '../../shared/reelVoice';
 
 /** Everything somebody can set on the Make a reel page. */
 export interface ReelChoices {
   readonly wish: string;
-  readonly templateId: ReelTemplateId | typeof REEL_DRAFT;
+  readonly templateId: ReelTemplateId | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
   readonly leftOut: ReadonlySet<string>;
   readonly onlyClip: string;
   readonly hook: string;

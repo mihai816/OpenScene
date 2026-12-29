@@ -12,6 +12,21 @@ Everything else on the page works with it as with any template: which clips it m
 
 What you write also works with a template. The template then sets the format, and the words on screen follow your text. That needs a model too.
 
+## Feel-good reel
+
+**Feel-good reel** is the second card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
+
+- The opening words, labels, names and the post text are written warm and true to what is seen. An opening that baits, such as "Nobody was ready for this", is neither used nor offered under **Ideas**.
+- *Rep relay*, *Which one are you?* and *Pick one* end on "Send to a friend" in place of "Comment your number".
+- The beat is **Sunny day out** or **Build and drop**, never **Gym phonk**. A second version takes the other one.
+- The post text does not ask for comments.
+
+What you fill in yourself is used as it is: your opening and closing words, your sound and your clips. What you write under "What should the video be about?" counts too, and comes before the voice. It needs a model that can see. In the chat the agent can use it as the format `feel-good`.
+
+The card makes the reel and stops there. Looking at the finished reel and fixing it once is what the [Reel Recipe skill](#the-reel-recipe) does in the chat. A loop that reviews and improves a reel on this page is [planned](planning/2026-12-29-reel-improve-loop.md), not built.
+
+Checked on 29 December 2026 with automated tests and a stand-in model: the voice reaches the model that picks the format and the one that writes the words, a bait opening is dropped, the closing words and the beat change, and what the user fills in stays. It has not made a reel with a real model and real footage, and the card has not been looked at in the app window.
+
 ## Choosing a template
 
 | Template | What it does | Footage it needs |
@@ -45,7 +60,7 @@ Start it in the chat in one of three ways:
 - Type `/` and choose `/reel-recipe`.
 - Ask in your own words for an inspiring, uplifting, feel-good, positive, lifestyle or wholesome reel.
 
-It needs a model that can see, like the templates it uses.
+It needs a model that can see, like the templates it uses. On the **Make a reel** page the same voice is the [Feel-good reel](#feel-good-reel) card, without the look at the finished reel.
 
 | Step | What the agent does |
 |---|---|

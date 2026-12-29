@@ -1,10 +1,11 @@
 import { REEL_SOUNDS, reelTemplate, type ReelSoundId, type ReelTemplateId } from './reelTemplates';
+import { REEL_FEEL_GOOD, type ReelVoice } from './reelVoice';
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
 import { VISUAL_EFFECT_PRESETS } from './visualEffectPresets';
 
 export type TemplateReelInput = {
   readonly projectId: string;
-  /** One of the templates, or REEL_DRAFT to look at everything and decide. */
+  /** One of the templates, or REEL_DRAFT or REEL_FEEL_GOOD to look at everything and decide. */
   readonly templateId: string;
   /** What the user asked for in their own words. */
   readonly wish?: string | undefined;
@@ -23,10 +24,12 @@ export type TemplateReelInput = {
   readonly seconds?: number | undefined;
   /** A song from Instagram. It sets the tempo and is added when the reel is published, so the reel itself stays without music. */
   readonly instagramSongId?: string | undefined;
+  /** Set by the app for the feel-good format, never by the page or the chat: the words, the ending and the beat keep that voice. */
+  readonly voice?: ReelVoice | undefined;
   /** The templates of the versions that already exist. The next one is made to differ from them in what was left open. */
   readonly made?: readonly ReelTemplateId[] | undefined;
 };
-export type ReelTemplateStartInput = Omit<TemplateReelInput, 'made'> & { readonly modelId?: string; readonly ollamaBaseUrl?: string; /** How many to make, to choose from. One when left out. */ readonly versions?: number };
+export type ReelTemplateStartInput = Omit<TemplateReelInput, 'made' | 'voice'> & { readonly modelId?: string; readonly ollamaBaseUrl?: string; /** How many to make, to choose from. One when left out. */ readonly versions?: number };
 export type ReelWords = { /** The clip that the first opening line is about. */ readonly about?: string; readonly hooks: readonly string[]; readonly caption: string; readonly hashtags: readonly string[] };
 export type ReelTemplateJob = {
   readonly id: string; readonly projectId: string; readonly state: 'running' | 'done' | 'failed' | 'cancelled';
@@ -44,6 +47,8 @@ export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-medi
 export const REEL_TEMPLATE_CLIPS = 20, REEL_VERSIONS = 4;
 /** Not a template: the app looks at all the footage and chooses the template, the clips and their order. */
 export const REEL_DRAFT = 'auto', REEL_DRAFT_CLIPS = 60;
+/** The formats that choose a template themselves. */
+export const isReelDraft = (templateId: string): boolean => templateId === REEL_DRAFT || templateId === REEL_FEEL_GOOD;
 /** The lengths that can be asked for, in seconds. */
 export const REEL_SECONDS = { min: 10, max: 90, choices: [15, 30, 45, 60, 90] } as const;
 export const REEL_TEXT_LIMIT = 80, REEL_WEIGHT_LIMIT = 14, REEL_WISH_LIMIT = 500;
@@ -52,8 +57,8 @@ const short = (value: unknown, limit: number): boolean => value === undefined ||
 export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput | null {
   if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
   const { projectId, templateId, assetIds, sound, look } = value;
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || templateId !== REEL_DRAFT && !reelTemplate(templateId)) return null;
-  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (templateId === REEL_DRAFT ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
+  if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || !isReelDraft(templateId) && !reelTemplate(templateId)) return null;
+  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (isReelDraft(templateId) ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
   if (value.versions !== undefined && !(Number.isInteger(value.versions) && (value.versions as number) >= 1 && (value.versions as number) <= REEL_VERSIONS)) return null;
   if (value.seconds !== undefined && !(Number.isInteger(value.seconds) && (value.seconds as number) >= REEL_SECONDS.min && (value.seconds as number) <= REEL_SECONDS.max)) return null;
   if (sound !== undefined && sound !== 'none' && !REEL_SOUNDS.some(item => item.id === sound)) return null;

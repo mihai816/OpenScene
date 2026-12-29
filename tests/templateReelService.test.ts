@@ -286,6 +286,50 @@ describe('a reel from a template', () => {
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, null, live())).toMatchObject({ success: false, error: expect.stringContaining('needs a model that can see your videos') });
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, 'Allow Claude first.', live())).toMatchObject({ success: false, error: 'Allow Claude first.' });
     });
+    it('makes a feel-good reel in a warm voice: no bait to open, no order to comment, no hard beat', async () => {
+      await importVideos(6);
+      const asked: { system: string; said: string }[] = [], base = drafting(6, { template: 'pick-one', second: 'day-in-seconds', clips: [1, 2, 3, 4, 5, 6], why: 'Six things to choose from.', sound: 'phonk', unmet: '' });
+      // The model writes a bait line first, as models like to do.
+      const model = { identity: 'warm', handle: { invoke: async (messages: readonly { readonly content: unknown }[], options: { localOllamaJsonSchema: { required: string[] } }) => {
+        asked.push({ system: String(messages[0]!.content), said: String(messages[1]!.content) });
+        const answer = await (base.handle.invoke as unknown as (...request: unknown[]) => Promise<AIMessage>)(messages, options);
+        return options.localOllamaJsonSchema.required.includes('hooks') ? new AIMessage(JSON.stringify({ ...JSON.parse(String(answer.content)), hooks: ['Nobody was ready for this', 'Six ways to spend a Sunday', 'Pick your Sunday'], caption: 'Tell us' })) : answer;
+      } } } as unknown as FootageModel;
+      const textsOf = (story: Storyboard): readonly string[] => story.texts.map(text => text.text.replace(/\n/gu, ' ').toUpperCase());
+
+      const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'feel-good', wish: 'End with the swim' }, model, live())), story = await shotsOf(plan.planId);
+      expect(story.template).toBe('pick-one');
+      // The format is chosen and the words are written for what the user asked, in that voice.
+      expect(asked.find(item => item.said.includes('The wish: '))!.said).toContain('The wish: End with the swim. Make it an uplifting, feel-good video');
+      const writing = asked.find(item => item.system.includes('hooks: three openings'))!;
+      expect(writing.said).toContain('End with the swim. Make it an uplifting');
+      expect(writing.system).toContain('never tells anyone to comment, like or follow');
+      expect(writing.system).not.toContain('invites comments');
+      expect(textsOf(story)).toContain('SIX WAYS TO SPEND A SUNDAY');
+      expect(textsOf(story).some(text => text.includes('NOBODY'))).toBe(false);
+      expect(plan.otherHooks).toEqual(['Six ways to spend a Sunday', 'Pick your Sunday']);
+      expect(textsOf(story)).toContain('SEND TO A FRIEND');
+      expect(textsOf(story).some(text => text.includes('COMMENT'))).toBe(false);
+      expect(story.sound).toBe('sunny');
+
+      // What the user fills in is used as it is.
+      const own = await shotsOf(ok(await reels.plan({ projectId: project.id, templateId: 'feel-good', wish: 'End with the swim', hook: 'Nobody was ready', ending: 'Comment below', sound: 'phonk' }, model, live())).planId);
+      expect(textsOf(own)).toEqual(expect.arrayContaining(['NOBODY WAS READY', 'COMMENT BELOW']));
+      expect(own.sound).toBe('phonk');
+
+      // A first draft from the same footage is as it was.
+      const draft = await shotsOf(ok(await service().plan({ projectId: project.id, templateId: 'auto', wish: 'End with the swim' }, model, live())).planId);
+      expect(textsOf(draft)).toContain('COMMENT YOUR NUMBER');
+      expect(draft.sound).toBe('phonk');
+      expect(asked.filter(item => item.system.includes('hooks: three openings')).at(-1)!.system).toContain('invites comments');
+    });
+    it('makes a second feel-good version with the other light beat, never the hard one', async () => {
+      await importVideos(6);
+      const model = drafting(6, { template: 'day-in-seconds', second: 'day-in-seconds', clips: [1, 2, 3, 4, 5, 6], why: 'A day.', sound: 'phonk', unmet: '' });
+      const job = await finished(service(), { projectId: project.id, templateId: 'feel-good', versions: 2 }, model);
+      expect(job.state).toBe('done');
+      expect((await storiesOf(job.results)).map(story => story.sound)).toEqual(['sunny', 'tension']);
+    });
   });
   const finished = async (reels: TemplateReelService, input: Parameters<TemplateReelService['start']>[0], model: FootageModel | null) => {
     const { id } = reels.start(input, model);

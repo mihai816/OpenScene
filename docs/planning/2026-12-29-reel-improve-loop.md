@@ -35,7 +35,8 @@ Those gains came from changing the templates, not from changing one reel. Whethe
 | The review on screen | `src/renderer/src/ReelReviewCard.tsx` | A button on a finished reel. The answer is shown and then lost: it is not saved anywhere |
 | The page | `src/renderer/src/ReelTemplateStudio.tsx` | **Make a reel**: formats, clips, words, sound, **How long**, **How many versions**, and the results side by side |
 | Edits to a saved reel | `title.update` and the other operations in `src/shared/editorOperations.ts` | A saved reel is an ordinary edit. Words, clips and framing can be changed without planning it again |
-| The recipe | `.agents/skills/reel-recipe/SKILL.md` | The voice for uplifting reels: true, warm, no bait, no orders to comment. The chat agent follows it. The page and the reviewer do not know it |
+| The recipe | `.agents/skills/reel-recipe/SKILL.md` | The voice for uplifting reels: true, warm, no bait, no orders to comment. The chat agent follows it |
+| The feel-good format | `src/shared/reelVoice.ts`, the **Feel-good reel** card | The same voice on the page: it picks the format, drops bait openings, replaces "Comment your number" and keeps the beat light. It does not look at the finished reel. The reviewer does not know the voice |
 
 ## What the evidence says about the design
 

@@ -189,6 +189,29 @@ it('makes a reel from own words, with every other choice still there', async () 
   expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'auto', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', weight: '20 kg', sound: 'tension', look: 'vivid' }));
 });
 
+it('makes a feel-good reel from its own card, with every other choice still there', async () => {
+  const { host, button, start, type, field } = await mount([video(1), video(2), video(3)]);
+  const card = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Feel-good reel')!;
+  expect(card.textContent).toContain('An uplifting video in a warm voice');
+  expect(card.title).toContain('What you fill in is used as it is.');
+  await act(async () => card.click());
+  expect(host.querySelector('[role="radio"][aria-checked="true"] strong')!.textContent).toBe('Feel-good reel');
+  expect([...host.querySelectorAll('.reel-templates [role="radio"][aria-checked="true"]')]).toHaveLength(1);
+  // It says what it does with the words, and what to film for it.
+  expect(host.textContent).toContain('OpenScene picks the format that carries a warm feeling');
+  expect(host.querySelector('.reel-film summary')!.textContent).toBe('What to film for it: Feel-good reel');
+  expect(host.querySelectorAll('.reel-film li')).toHaveLength(3);
+  await type(host.querySelector('textarea')!, 'Our Sunday run');
+  await act(async () => button('Make reel').click());
+  // All clips and nothing filled in: it decides the rest, as with own words.
+  expect(start).toHaveBeenLastCalledWith({ projectId: 'gym', templateId: 'feel-good', wish: 'Our Sunday run', seconds: 30, modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
+  await vi.waitFor(() => expect(host.querySelector('.reel-make .reel-result')).not.toBeNull());
+  await type(field('Closing words')!, 'See you Sunday');
+  await type(field('Weight')!, '20 kg');
+  await act(async () => button('Make reel').click());
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'feel-good', wish: 'Our Sunday run', ending: 'See you Sunday', weight: '20 kg' }));
+});
+
 it('keeps what was typed when another format is chosen, and uses it for a template too', async () => {
   const { host, button, start, type, field, pick } = await mount([video(1), video(2), video(3)]);
   await type(host.querySelector('textarea')!, 'Something funny');

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import { beatWav } from '../../shared/beatSynth';
 import { needsModel, REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplate, type ReelTemplateId } from '../../shared/reelTemplates';
-import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
+import { isReelDraft, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
+import { FEEL_GOOD, REEL_FEEL_GOOD } from '../../shared/reelVoice';
 import type { MediaAsset } from '../../shared/timelineTypes';
 import { VISUAL_EFFECT_PRESETS } from '../../shared/visualEffectPresets';
 import { Button, Input, Textarea } from '../components/ui';
@@ -31,7 +32,7 @@ const latestJobs = new Map<string, string>();
 const deletedVersions = new Set<string>();
 const NONE: ReadonlySet<string> = new Set();
 /** The format is a choice like any other: a template, or whatever fits what was asked for. */
-type Format = ReelTemplateId | typeof REEL_DRAFT;
+type Format = ReelTemplateId | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
 /** Reels that are made for the Instagram song of their project, and so take it over. */
 const songJobs = new Set<string>();
 /** What each reel was made from, to make the same one with other opening words. */
@@ -40,6 +41,7 @@ const madeFrom = new Map<string, ReelTemplateStartInput>();
 /** Each template drawn as its own rhythm: the shots along the bottom, the picture above. */
 const PICTURES: Record<Format, { readonly beats: readonly number[]; readonly big: string; readonly grid?: true }> = {
   [REEL_DRAFT]: { beats: [3, 1, 2, 1, 1, 4], big: '“…”' },
+  [REEL_FEEL_GOOD]: { beats: [3, 2, 2, 2, 5], big: '☺ ♥' },
   'who-did-it-best': { beats: [1, 1, 1, 1, 3, 3, 3, 7], big: '1 2 3', grid: true },
   'rep-relay': { beats: [4, 4, 2, 2, 2, 1, 1, 1, 1, 4], big: '∞' },
   'which-one-are-you': { beats: [1, 1, 1, 3, 3, 3, 4, 4], big: '☺ ?', grid: true },
@@ -138,7 +140,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const videos = useMemo(() => (project?.assets ?? []).filter(asset => asset.kind === 'video'), [project?.assets]);
   const labels = useMemo(() => shortNames(videos.map(video => video.displayName)), [videos]);
   const songs = (project?.assets ?? []).filter(asset => asset.kind === 'audio');
-  const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', REEL_DRAFT), own = templateId === REEL_DRAFT;
+  const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', REEL_DRAFT), own = isReelDraft(templateId), feelGood = templateId === REEL_FEEL_GOOD;
   const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
   const [leftOut, setLeftOut] = useReelChoice(projectId, 'leftOut', NONE), [onlyClip, setOnlyClip] = useReelChoice(projectId, 'onlyClip', '');
   const [wish, setWish] = useReelChoice(projectId, 'wish', '');
@@ -325,11 +327,15 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
       <h2 id="reel-step-template"><span aria-hidden="true">1</span>{t('Say what you want and choose a format')}</h2>
       <Textarea rows={3} value={wish} maxLength={REEL_WISH_LIMIT} disabled={busy} aria-label={t('What should the video be about? (optional)')}
         placeholder={t('Optional. For example: a funny video of our weekend, end with the jump into the water.')} onChange={event => setWish(event.target.value)} />
-      <p>{t(own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
+      <p>{t(feelGood ? 'OpenScene picks the format that carries a warm feeling, and keeps the words kind. What you write here still counts.' : own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
       <div className="reel-templates" role="radiogroup" aria-labelledby="reel-step-template">
-        <button type="button" role="radio" className="reel-template" aria-checked={own} disabled={busy} title={t('Everything below still works: clips, words, sound and look.')} onClick={() => choose(REEL_DRAFT)}>
+        <button type="button" role="radio" className="reel-template" aria-checked={templateId === REEL_DRAFT} disabled={busy} title={t('Everything below still works: clips, words, sound and look.')} onClick={() => choose(REEL_DRAFT)}>
           <TemplatePicture id={REEL_DRAFT} />
           <strong>{t('Your own words')}</strong><span>{t('Makes what you describe above, in the format that fits it best.')}</span><small>{t('Best with')}: {t('Anything. It looks at your clips and uses the best moments.')}</small>
+        </button>
+        <button type="button" role="radio" className="reel-template" aria-checked={feelGood} disabled={busy} title={t('Everything below still works: clips, words, sound and look. What you fill in is used as it is.')} onClick={() => choose(REEL_FEEL_GOOD)}>
+          <TemplatePicture id={REEL_FEEL_GOOD} />
+          <strong>{t(FEEL_GOOD.name)}</strong><span>{t(FEEL_GOOD.promise)}</span><small>{t('Best with')}: {t(FEEL_GOOD.footage)}</small>
         </button>
         {REEL_TEMPLATES.map(item => <button type="button" role="radio" key={item.id} className="reel-template" aria-checked={item.id === templateId} disabled={busy}
           title={t(item.footage)} onClick={() => choose(item.id)}>
@@ -337,6 +343,10 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <strong>{t(item.name)}</strong><span>{t(item.promise)}</span><small>{t('Best with')}: {t(item.footage)}</small>
         </button>)}
       </div>
+      {feelGood && <details className="reel-film">
+        <summary>{t('What to film for it')}: {t(FEEL_GOOD.name)}</summary>
+        <ul>{FEEL_GOOD.film.map(tip => <li key={tip}>{t(tip)}</li>)}</ul>
+      </details>}
       {template && <details className="reel-film">
         <summary>{t('What to film for it')}: {t(template.name)}</summary>
         <ul>{template.film.map(tip => <li key={tip}>{t(tip)}</li>)}</ul>

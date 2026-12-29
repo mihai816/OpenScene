@@ -32,8 +32,8 @@ Write one sentence: "After this video, somebody feels ___ because they saw ___."
 | A friendly game: "which would I pick?" | People or things that can be compared side by side | `who-did-it-best`, `pick-one` |
 
 - When two rows fit, take the one that uses more of the videos.
-- When no row fits, or the user left everything open, use templateId `auto` and put the feeling in the wish.
-- When no video shows a person, make the reel all the same, with `day-in-seconds` or `auto`. Tell the user in step 6 that it will hold fewer people than one with a face in it, and what to film.
+- When no row fits, or the user left everything open, use templateId `feel-good` and put the feeling in the wish. It chooses the format itself and keeps this voice.
+- When no video shows a person, make the reel all the same, with `day-in-seconds` or `feel-good`. Tell the user in step 6 that it will hold fewer people than one with a face in it, and what to film.
 
 **From a Recipe line.** A message with a line that starts with `Recipe:` repeats an earlier reel on new footage. Take the templateId, the feeling, the seconds and the sound from that line and go to step 3. Pass its ending as it stands, also when it is empty. Do not pass its opening: those words were about other footage. Name its form in the wish instead, such as: Open with a question like "First rep or last rep?".
 
@@ -58,7 +58,7 @@ Plan with `planTemplateReel`:
 - `seconds`: 30, unless the user named a length. "About 45 seconds" names one.
 - `sound`: the first of these that applies. The user brought a song: leave `sound` out and pass `musicAssetId`. The user will add a song in the app they post to: `none`. Everything builds to one moment: `tension`. Anything else: `sunny`. Use `phonk` only when the user asks for something hard.
 - `hook`: on the first plan, only words the user gave. Otherwise leave it out, so the opening comes from what the model sees.
-- `ending`: three formats end by telling viewers to comment a number. When the format is `rep-relay`, `which-one-are-you` or `pick-one`, or `auto` may choose one of them, pass an invitation from step 2 in its place, such as "Send this to a friend". Leave it out for the other formats: their endings already ask kindly.
+- `ending`: three formats end by telling viewers to comment a number. When the format is `rep-relay`, `which-one-are-you` or `pick-one`, pass an invitation from step 2 in its place, such as "Send this to a friend". Leave it out for the other formats: their endings already ask kindly, and `feel-good` replaces such an ending itself.
 - `weight`: only when the user said it.
 
 Read the returned summary. If the opening breaks the voice, plan a second time with the same arguments and, as `hook`, the line of `otherHooks` that keeps the voice. Plans save nothing and take seconds once the clips are looked at. Then call `createReel` with the planId of the plan you want. If the tool says the footage does not fit, use the format it suggests and keep the feeling.

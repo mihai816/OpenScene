@@ -4,6 +4,7 @@ import { parseEditAgentProjectContext } from '../shared/editAgentContext';
 import { REEL_LIMITS } from '../shared/reelPlan';
 import { REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplateId } from '../shared/reelTemplates';
 import { REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEXT_LIMIT, REEL_WEIGHT_LIMIT, REEL_WISH_LIMIT } from '../shared/reelTemplateTypes';
+import { REEL_FEEL_GOOD } from '../shared/reelVoice';
 import { toolProgressReporter } from './agentToolProgress';
 import type { FootageModel } from './footageIndex';
 import type { ReelService } from './reelService';
@@ -102,11 +103,11 @@ export function createReelTools(reels: Pick<ReelService, 'plan' | 'create' | 'mo
   }, {
     name: REEL_TEMPLATE_TOOL,
     description: 'Plan a finished vertical reel from a proven template: opening words, cuts on the beat, music and an ending. Use this first when the user asks for a video, a draft or a viral, engaging or social reel. Saves nothing. Then call createReel with the returned planId. ' +
-      `Use templateId ${REEL_DRAFT} unless the user names a format: it looks at every video and chooses the format, the clips and their order. Pass what the user asked for as wish. Templates: ` +
+      `Use templateId ${REEL_DRAFT} unless the user names a format: it looks at every video and chooses the format, the clips and their order. Pass what the user asked for as wish. ${REEL_FEEL_GOOD} does the same for an uplifting reel: it keeps the words warm and without bait, ends on an invitation instead of an order to comment, and uses a lighter beat. Templates: ` +
       REEL_TEMPLATES.map(item => `${item.id} (${item.promise} Needs: ${item.footage})`).join(' '),
     schema: z.object({
       projectId: z.string().min(1),
-      templateId: z.enum([REEL_DRAFT, ...REEL_TEMPLATES.map(item => item.id)] as [typeof REEL_DRAFT, ...ReelTemplateId[]]),
+      templateId: z.enum([REEL_DRAFT, REEL_FEEL_GOOD, ...REEL_TEMPLATES.map(item => item.id)] as [typeof REEL_DRAFT, typeof REEL_FEEL_GOOD, ...ReelTemplateId[]]),
       wish: z.string().max(REEL_WISH_LIMIT).optional().describe('What the user asked for, in their own words. Omit when they left everything open.'),
       assetIds: z.array(z.string().min(1)).min(1).max(REEL_DRAFT_CLIPS).optional().describe('Imported video asset IDs. Omit to choose from every project video.'),
       hook: z.string().max(REEL_TEXT_LIMIT).optional().describe('Opening words on screen, at most six. Omit unless the user gave their own.'),
