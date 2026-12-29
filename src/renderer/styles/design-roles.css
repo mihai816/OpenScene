@@ -211,7 +211,7 @@ body {
 .desktop-shell h4 { font-size: var(--type-body); }
 
 /* Authored media typography is independent of application UI tracking/fallback sizing. */
-.preview-title, .shorts-crop-viewport__caption-item { letter-spacing: normal; font-size-adjust: none; }
+.preview-title { letter-spacing: normal; font-size-adjust: none; }
 
 /* Conversation cards: quiet surfaces; state is carried by icon, text and badge. */
 :root {

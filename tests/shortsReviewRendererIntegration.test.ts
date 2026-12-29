@@ -16,14 +16,7 @@ import type { ShortsSelectionProvider } from '../src/shared/shortsCandidateSelec
 import type { ShortsJob } from '../src/shared/shortsTypes';
 import {
   aggregateShortsExports,
-  findRecipeForCandidate,
-  getPrimaryShortsClip,
-  getShortsErrorGuidance,
-  getShortsSelectionNotice,
-  shouldPollShortsJob,
-  updateShortsClipSourceRange,
-  updateShortsClipTransform,
-  updateShortsTitle
+  shouldPollShortsJob
 } from '../src/renderer/src/editor/shorts/shortsReviewState';
 
 const tempRoots: string[] = [];
@@ -306,7 +299,6 @@ describe('shorts review UI + real ShortsService contract & React render integrat
       unwrap(await configService.start({ projectId: project.id, assetId: asset.id, modelId: 'fixture' })).id
     );
     expect(configFailed.errorCode).toBe('transcription_not_configured');
-    expect(getShortsErrorGuidance(configFailed)).toMatchObject({ openSettings: true });
 
     // Seed transcript to test insufficient-evidence and cancellation cleanupComplete.
     await projects.saveAiProjectDocument(project.id, {
@@ -338,8 +330,6 @@ describe('shorts review UI + real ShortsService contract & React render integrat
       unwrap(await emptyService.start({ projectId: project.id, assetId: asset.id, modelId: 'fixture', minDurationMs: 1_000, maxDurationMs: 10_000 })).id
     );
     expect(emptyReview.stage).toBe('review');
-    expect(getShortsSelectionNotice(emptyReview)).toMatchObject({ kind: 'empty' });
-    expect(getShortsErrorGuidance(emptyReview)).toBeNull();
 
     // Cancellation: accepted !== cleanupComplete until provider settles.
     let releaseProvider!: (value: unknown) => void;

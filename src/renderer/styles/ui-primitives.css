@@ -768,41 +768,8 @@
   word-break: keep-all;
 }
 
-.os-ui-banner--ok {
-  border-color: var(--os-ui-ok-border);
-  background-color: var(--os-ui-ok-bg);
-  color: var(--os-ui-fg);
-}
-
-.os-ui-banner--warn {
-  border-color: var(--os-ui-warn-border);
-  background-color: var(--os-ui-warn-bg);
-  color: var(--os-ui-fg);
-}
-
-.os-ui-banner--danger {
-  border-color: var(--os-ui-danger-border);
-  background-color: var(--os-ui-danger-bg);
-  color: var(--os-ui-danger-fg);
-}
-
 .os-ui-banner--info {
   border-color: var(--os-ui-info-border);
   background-color: var(--os-ui-info-bg);
   color: var(--os-ui-fg);
-}
-
-.os-ui-empty-state {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--os-space-2);
-  padding: var(--os-space-5);
-  border-radius: var(--os-ui-radius-md);
-  border: 1px dashed var(--os-ui-border-strong);
-  background-color: var(--os-ui-canvas);
-  color: var(--os-ui-fg-muted);
-  font-size: var(--os-font-size-body);
-  word-break: keep-all;
 }

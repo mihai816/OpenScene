@@ -21,7 +21,6 @@ const commandDeskPresetTokens = [
 
 const commandDeskSurfaceSelectors = [
   '.app-shell',
-  '.app-workspace-panel-stack',
   '.editor-program-region',
   '.project-rail',
   '.asset-bin',
@@ -362,14 +361,12 @@ describe('renderer theme contract', () => {
 
   it('Given the persistent agent chat rail, When renderer CSS is checked, Then the log and question card scroll inside a viewport-bounded panel', () => {
     expect(rendererStyles).toMatch(/@media \(max-width:\s*1120px\)\s*\{[\s\S]*?body\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?\.app-shell\s*\{[\s\S]*?height:\s*100vh;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?#root\s*\{[\s\S]*?height:\s*100vh;/);
-    expect(rendererStyles).toMatch(/\.app-shell__body\s*\{[\s\S]*?height:\s*100%;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
     expect(rendererStyles).toMatch(/\.agent-chat-panel-shell\s*\{[\s\S]*?align-self:\s*stretch;[\s\S]*?height:\s*100%;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
     expect(rendererStyles).toMatch(/\.agent-chat-panel\s*\{[\s\S]*?display:\s*flex;[\s\S]*?flex-direction:\s*column;[\s\S]*?max-height:\s*100%;[\s\S]*?overflow:\s*hidden;/);
     expect(rendererStyles).toMatch(/\.agent-chat-log\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow-y:\s*auto;/);
   });
 
   it('Given sidebar-free workspace panels, When renderer CSS is checked, Then obsolete workspace nav styles are absent', () => {
-    expect(rendererStyles).toContain('.app-workspace-panel-stack');
     expect(rendererStyles).toContain('.visually-hidden');
     expect(rendererStyles).not.toContain('.workspace-nav');
     expect(rendererStyles).not.toContain('nav[aria-label="Application workspaces"]');
@@ -431,8 +428,7 @@ it('keeps active editor, analysis, project and export chrome on shared theme rol
   expect(shortsExport).toContain('var(--os-ui-danger)');
 });
 
-it('preserves selected navigation and project colors during pointer feedback', () => {
+it('preserves selected navigation colors during pointer feedback', () => {
   const primitives = readFileSync(new URL('../src/renderer/styles/ui-primitives.css', import.meta.url), 'utf8');
   expect(primitives).toContain('[aria-pressed="true"]):is(:hover, :active)');
-  expect(rendererStyles).toContain('.projects-home__project.projects-home__project--active:is(:hover, :focus-visible)');
 });

@@ -8,7 +8,7 @@ import {
   clampEditorProgramPercent
 } from '../src/renderer/src/editor/editorPanelLayout';
 
-const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/styles.css'), 'utf8');
+const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/editor/workbench/editorWorkbenchLayout.css'), 'utf8');
 
 describe('timeline shrink floor', () => {
   it('gives the timeline row a pixel minimum, not just a percentage one', () => {

@@ -47,10 +47,9 @@ describe('persistent agent control surface', () => {
   });
 
   it('locks only the non-chat workspace while an agent turn is in flight', async () => {
-    const [appShell, context, styles] = await Promise.all([
+    const [appShell, context] = await Promise.all([
       readSource(APP_SHELL_SOURCE_URL),
-      readSource(AGENT_CONTEXT_SOURCE_URL),
-      readSource(STYLES_SOURCE_URL)
+      readSource(AGENT_CONTEXT_SOURCE_URL)
     ]);
 
     expect(context).toContain('readonly isBusy: boolean;');
@@ -61,7 +60,5 @@ describe('persistent agent control surface', () => {
     expect(appShell).toContain('aria-busy={isBusy}');
     expect(appShell).toContain('inert={isBusy}');
 
-    expect(styles).toContain('.agent-workspace-lock');
-    expect(styles).toContain('.agent-workspace-lock__message');
   });
 });

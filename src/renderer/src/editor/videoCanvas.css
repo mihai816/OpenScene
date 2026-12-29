@@ -4,28 +4,6 @@
   overflow: hidden;
 }
 .editor-view[hidden] { display: none; }
-.editor-view-switch {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--os-ui-border);
-  border-radius: 7px;
-  background: var(--os-ui-canvas);
-}
-.editor-view-switch button {
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--os-ui-fg-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.editor-view-switch button[aria-pressed="true"] {
-  background: var(--os-ui-nav-indicator);
-  color: var(--primary-foreground);
-}
-.editor-view-switch button:focus-visible { outline: 2px solid var(--os-ui-nav-indicator); }
 .os-editor-workbench.os-editor-workbench--canvas {
   display: grid;
   grid-template-areas: "header header header" "left leftsplit program";
