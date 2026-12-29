@@ -58,12 +58,12 @@ type Dependencies = {
 };
 
 /** One pass over the whole source at thumbnail size. Finds what changed without any model. */
-export function measureActivity(ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal): Promise<readonly ActivitySample[]> {
+export function measureActivity(ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, /** A caller whose pictures are seconds apart can read keyframes only sooner. */ keyframesOnlyAfterMs: number = PROFILE.keyframesOnlyAfterMs): Promise<readonly ActivitySample[]> {
   const rate = Math.min(PROFILE.samplesPerSecond, PROFILE.maxSamples / (durationMs / 1000));
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     // Long recordings are read by their keyframes, about eight times faster. They come every few seconds, which is closer together than the frames shown to the model.
-    const reading = durationMs > PROFILE.keyframesOnlyAfterMs ? ['-skip_frame', 'nokey'] : [];
+    const reading = durationMs > keyframesOnlyAfterMs ? ['-skip_frame', 'nokey'] : [];
     const child = localProcesses.launch(() => spawn(ffmpegPath, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', ...reading, '-i', filePath,
       '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `fps=${rate.toFixed(6)},scale=${PROFILE.width}:${PROFILE.height}:flags=area,format=rgb24`, '-f', 'rawvideo', 'pipe:1'],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
