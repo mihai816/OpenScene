@@ -30,6 +30,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Trending songs and sound left out of an export](instagram-songs.md): Instagram's song list, daily tracking, and exporting without a track.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Hiding tracks and text](hide-tracks.md): see the video without a track or its text, in the preview and in exports.
+- [Matching the pictures to the song](planning/2026-12-29-song-and-picture-match.md): the task, what was measured on five songs, a first design and three tests to run first. Not built; open questions first.
 - [Improve loop for reels](planning/2026-12-29-reel-improve-loop.md): a first design for make, compare, review and fix in rounds, with a record to read. Not built; open questions first.
 - [Creative engine improvements](planning/2026-12-27-creative-engine-improvements.md): what a night of reviewed reels showed, what changed and what to build next.
 - [Social creative controls plan](planning/2026-12-26-social-creative-controls.md): phases, decisions and what comes next.
