@@ -97,6 +97,20 @@ describe('an order from a model', () => {
     expect(heard).toBe(1);
   });
 
+  it('stops sending the words when the user says no while they are being heard, or between two answers', async () => {
+    let allowed = true;
+    const text = [{ atMs: 21_000, text: 'Get up again' }], arrange = createReelArranger({ wordsAllowed: () => allowed, words: async () => { allowed = false; return text; } });
+    expect((await arrange(input())).arrangement).not.toBeNull();
+    expect(asked.some(one => one.said.includes('Get up again'))).toBe(false);
+
+    allowed = true; asked = [];
+    const answers = model([order({ shots: shots(['M10', 'M1']), warning: 'Get up again is sung.' }), order()]), invoke = answers.handle.invoke.bind(answers.handle);
+    answers.handle.invoke = (async (messages, options) => { const reply = await invoke(messages, options); if (asked.at(-1)!.wants === 'filmedOrder') allowed = false; return reply; }) satisfies typeof invoke;
+    expect((await createReelArranger({ wordsAllowed: () => allowed, words: async () => text })(input({ model: answers, directory: join(directory, 'later') }))).arrangement).not.toBeNull();
+    // The first request had them. The next has neither them nor the answer that was made with them.
+    expect(asked.filter(one => one.wants === 'filmedOrder').map(one => one.said.includes('Get up again'))).toEqual([true, false]);
+  });
+
   it('asks for the words again when nothing could hear them before', async () => {
     let ready = false;
     const arrange = createReelArranger({ wordsAllowed: () => true, words: async () => ready ? [{ atMs: 21_000, text: 'Get up again' }] : null });
