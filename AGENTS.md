@@ -12,6 +12,9 @@ The desktop process boundary and shared core are organized as follows:
 - `src/preload/`: typed bridge. Exposes the narrow `window.videoTool` API and never exposes raw `ipcRenderer`.
 - `src/renderer/`: React UI. Owns project timeline editing, Program Monitor preview, canvas UI, and editor state.
 - `src/shared/`: IPC names, validators, timeline models, export types, and provider seam types shared across main, preload, renderer, and tests.
+- `src/features/<name>/{main,shared,renderer}`: one folder per feature around the editor (reels, shorts, people, music, publishing, clip-notes, voice, ai-video). Each `main/index.ts` builds its services, registers its IPC and shuts down.
+
+Read [where code lives](docs/architecture/features.md) before adding a feature or an import between folders. `tests/moduleBoundaries.test.ts` fails on files the app never uses and on features that reach into each other. Fix the import first; extend its lists only with a real reason.
 
 ## Commands
 
@@ -29,7 +32,7 @@ npm run build
 
 - Tests live in `tests/**/*.test.ts` and run in Node through Vitest.
 - Main process tests usually cover stores, validators, job logic, FFmpeg argument boundaries, and IPC services without launching Electron.
-- Renderer behavior lives under `src/renderer/src/`, with timeline editor logic split across hooks, model helpers, and components.
+- Editor renderer behavior lives under `src/renderer/src/`, with timeline editor logic split across hooks, model helpers, and components.
 - Shared timeline logic and validators should stay in `src/shared/` when both renderer and main process need the contract.
 - Canvas catalog, templates, source snapshots, layout and evaluation are shared rules. New editing features must be reachable through the shared batch operations and agent capability discovery as well as their UI.
 - Preserve atomic edits: validate the whole batch before one save, then refresh the open editor. Node layout changes must not change media timing or connections.
@@ -80,6 +83,7 @@ migrate what is stored under it, it orphans it:
 ## Project Conventions
 
 - Prefer typed shared contracts over ad hoc IPC payloads.
+- Split a large file only when you are already changing it and the changed part can stand on its own. Move it in a separate commit without changing behavior. Size alone is not a reason.
 - Treat Program Monitor as best-effort preview. FFmpeg MP4 export is the supported final output for saved local timelines.
 - When editing docs, use `OpenScene` for the product name and keep compatibility identifiers exactly as written above.
 
@@ -91,7 +95,7 @@ mobile implementation, native modules, mobile CI/store publishing, or mobile
 typecheck/device requirements unless the user explicitly reopens that scope.
 
 - Put reusable editing and indexing rules in `src/shared/`; preserve pure typed contracts.
-- Keep desktop file access, FFmpeg, credentials and OS operations in `src/main/`.
+- Keep desktop file access, FFmpeg, credentials and OS operations in `src/main/` or a feature's `main/`.
 - Every desktop feature and fix must cover Windows, macOS and Linux. Inspect platform branches, runtime discovery/installation, packaging, permissions and cleanup on all three; do not silently ship a Windows-only implementation. Preserve existing platform support.
 - CI must typecheck, test and build on Windows, macOS and Linux. Exercise affected native flows where runners/devices are available, and explicitly report any unverified OS or distribution behavior. OS-specific restrictions require a concrete technical reason and an actionable UI explanation.
 - A desktop feature does not require a mobile screen or mobile parity work.

@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Keeps src/ in parts that can be changed one at a time. docs/architecture.md explains the layout.
+ * Keeps src/ in parts that can be changed one at a time. docs/architecture/features.md explains the layout.
  *
  * A failure names the file. Fix the import, or add it to a list below with the reason, when the link is meant to be there.
  * An entry nothing needs any more fails too, so the lists only describe what is true.

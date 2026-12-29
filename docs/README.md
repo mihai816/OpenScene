@@ -41,6 +41,7 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 ## Developing
 
 - [Editor design](../DESIGN.md): interaction and processing semantics.
+- [Where code lives](architecture/features.md): the editor, the feature folders and the check that keeps them apart.
 - [Shared project architecture](architecture/editor-project.md): timeline, graph and platform ownership.
 - [Agent capabilities and boundaries](hybrid-ai-editor-direction.md): discovery, atomic edits and multimodal evidence.
 - [OpenScene-owned editor surface](adr/0002-openscene-owned-editor-surface.md) and [OpenCut retirement note](opencut-integration.md): workbench ownership and superseded [ADR 0001](adr/0001-opencut-presentation-boundary.md).
