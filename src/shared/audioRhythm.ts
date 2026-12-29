@@ -161,6 +161,18 @@ export function findBeats(bass: readonly number[], full: readonly number[]): Bea
  * `null` when the song is too short.
  */
 export const QUIET_LEAD_MS = 4_000;
+/**
+ * Where a song has to start for a chosen hit to land on a chosen moment. The hit was named roughly, so it is the beat
+ * nearby at which the song gets louder most. `null` when the song does not reach that far on either side.
+ */
+export function songStartAt(energy: { readonly full: readonly number[] }, beatsMs: readonly number[], hitAtMs: number, picture: { readonly dropMs: number; readonly durationMs: number; readonly songMs: number }): { readonly startMs: number; readonly dropMs: number; readonly lifts: boolean } | null {
+  const mean = (fromMs: number, toMs: number): number => { const part = energy.full.slice(Math.max(0, Math.round(fromMs / LEVEL_HOP_MS)), Math.max(1, Math.round(toMs / LEVEL_HOP_MS))); return part.reduce((sum, value) => sum + value, 0) / Math.max(1, part.length); };
+  const near = beatsMs.filter(at => Math.abs(at - hitAtMs) <= 1_500 && at >= picture.dropMs && at - picture.dropMs + picture.durationMs <= picture.songMs);
+  if (near.length === 0) return null;
+  const usual = mean(0, energy.full.length * LEVEL_HOP_MS) * 0.02 + 1e-9, rise = (at: number): number => Math.log2((mean(at, at + 1_000) + usual) / (mean(at - 1_000, at) + usual));
+  const dropMs = near.reduce((best, at) => rise(at) > rise(best) + 0.05 ? at : best);
+  return { startMs: Math.round(dropMs - picture.dropMs), dropMs, lifts: rise(dropMs) >= 1 };
+}
 /** Below this share of the song's usual power it is not really playing yet: about 8 dB down. */
 const QUIET_SHARE = 0.15;
 export function songStart(energy: { readonly bass: readonly number[]; readonly full: readonly number[] }, beatsMs: readonly number[], picture: { readonly dropMs: number; readonly durationMs: number; readonly songMs: number }): { readonly startMs: number; readonly dropMs: number; readonly lifts: boolean; /** When in the reel the lift comes, where that is not its big moment. */ readonly landsMs?: number } | null {

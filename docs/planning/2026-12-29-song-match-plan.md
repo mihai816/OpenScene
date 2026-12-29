@@ -21,6 +21,8 @@ By the user, on 29 December 2026:
 - The order of the clips may change to fit the song, as long as each clip fits where it stands.
 - Songs need finer labels than dark, bright or neither.
 - Sonnet and Haiku should be tried with a sample of the song, together with Essentia.
+- The scores below, with a higher triumph for the Alex Botea song and a seventh score, *moving*.
+- The two trial reels of step 2.
 
 ## What was tested
 
@@ -72,7 +74,7 @@ New: `src/main/songProfile.ts`. Made once for each song and saved.
 - **Parts:** from `readSoundEnergy` and `findBeats`, split where the song changes for good, in whole bars. The test used blocks of 15 seconds, so real parts are still to be shown to work.
 - **For each part:** level, Essentia's six readings and the words sung in it.
 - **For the song:** what it is about, six scores, what it suits, what it clashes with, a warning about the words, and how sure the model is.
-- **Six scores from 0 to 10:** intensity, joy, menace, playful, triumph, swagger. A seventh, *moving*, is proposed below.
+- **Seven scores from 0 to 10:** intensity, joy, menace, playful, triumph, swagger and moving, which is how much it touches you.
 - **What may be missing:** without words, without Whisper or without a known name it still works, and is less sure.
 
 Essentia runs the way the face models do in `src/main/faceWorker.ts`. Only what is written down goes to Claude: the name, the readings and the words. The sound stays on the computer.
@@ -97,7 +99,7 @@ The app then checks the answer:
 - no moment in which nothing moves;
 - shots of one set stay next to each other, and in the order they were filmed;
 - the length is what was asked;
-- the strongest moment stands where the song hits.
+- the song has at most four quiet seconds before its hit, as today. The user disliked reels that sat in a quiet opening and shots of getting ready in which nothing happens.
 
 A failed answer is asked for once more with the reason. If that fails too, the reel is made in the filmed order as today, and the result says so.
 
@@ -109,7 +111,7 @@ A failed answer is asked for once more with the reason. If that fails too, the r
 
 ### 5. What the user sees
 
-- One sentence on the song: "Taken as dark and intense, about being unbreakable. The calm first 23 seconds are used for getting ready."
+- One sentence on the song: "Taken as dark and intense, about being unbreakable. It starts four seconds before the guitars come in, on the hands closing around the bar."
 - The reason for each shot.
 - A warning when the words do not suit the reel, with the part that does.
 - To correct it, the user writes it: "this is a fun song for us". That wins over everything measured and is remembered for that song.
@@ -124,7 +126,7 @@ Each step has a test it must pass before the next one starts.
 
 | Step | What is done | Passes when |
 |---|---|---|
-| 1. Songs labelled | The user corrects the table below, then about fifteen more songs | Each song has scores and a sentence |
+| 1. Songs labelled | Done for five songs. About fifteen more before step 4 | Each song has scores and a sentence |
 | 2. **Two trial reels** | *Indestructible* and Alex Botea, the same fifteen clips, arranged by Sonnet through the trial runner. Each is made in the filmed order as well | The user prefers the new order for both songs without being told which is which. If not, stop and rethink |
 | 3. Moments that hold still | The same clips are described three times by Sonnet and by Haiku | Fewer than one in ten moments change what happens, and scores move by two points at most |
 | 4. Song profile | Parts, Essentia and words in the app, with tests | Three quarters of the scores are within two points of the user's, and the loud part starts within one bar of where it is heard |
@@ -135,21 +137,21 @@ Each step has a test it must pass before the next one starts.
 
 **Which model:** step 3 decides for the clips, and step 4 for the songs. Haiku is taken wherever it is as good. Arranging starts with Sonnet, because it is the hardest question and has not been tried with any model.
 
-## The labels to correct
+## The labels
 
-Sonnet's scores from name, readings and words:
+Sonnet's scores from name, readings and words, as the user agreed them on 29 December 2026:
 
 | Song | Intensity | Joy | Menace | Playful | Triumph | Swagger | About |
 |---|---|---|---|---|---|---|---|
 | Back In Black | 8 | 8 | 3 | 5 | 8 | 9 | A comeback |
-| Alex Botea | 5 | 6 | 1 | 7 | 4 | 6 | Born a champion, not afraid |
+| Alex Botea | 5 | 6 | 1 | 7 | **7** | 6 | Born a champion, not afraid |
 | Trage de fiare | 6 | 5 | 3 | 7 | 3 | 8 | Threats in the verses, the gym in the chorus |
 | Indestructible | 10 | 1 | 8 | 0 | 8 | 7 | Going into battle, unbreakable |
 | Mau P | 7 | 6 | 2 | 7 | 4 | 7 | A little bit more |
 
-Two look wrong: menace 3 for *Trage de fiare*, whose verses threaten somebody, and triumph 4 for a song about a champion, where Haiku said 7. Scores for each part, and not only for the song, would fix the first.
-
-**Proposed seventh score, *moving*:** how much it touches you. The user wants reels that are emotional, and none of the six says that.
+- Triumph for the Alex Botea song was 4. The user agreed to raise it, and 7 is what Haiku said.
+- *Moving* is agreed as a score but has no values yet. The trial used 5 for *Indestructible* and 4 for Alex Botea, which are guesses.
+- Menace 3 for *Trage de fiare* is right for its chorus and not for its verses. The song profile scores each part.
 
 ## Risks
 
@@ -161,6 +163,5 @@ Two look wrong: menace 3 for *Trage de fiare*, whose verses threaten somebody, a
 
 ## Needed from the user
 
-1. The corrected table, and whether *moving* belongs in it.
-2. A yes to the two trial reels of step 2.
-3. Later, about fifteen more songs of different kinds.
+1. A choice between the two versions of each trial reel.
+2. Later, about fifteen more songs of different kinds.

@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { LEVEL_HOP_MS, songStartAt } from '../src/shared/audioRhythm';
+import { arrangementProblems, type ArrangedTurn, type ArrangementLimits } from '../src/shared/reelArrangement';
+import { calmStays, planReelTemplate, type ClipFacts } from '../src/shared/reelTemplates';
+
+const turn = (clip: number, second: number, more: Partial<ArrangedTurn> = {}): ArrangedTurn => ({ assetId: `clip-${clip}`, timeMs: second * 1_000, stay: 'usual', why: `Clip ${clip} at ${second}`, ...more });
+const limits: ArrangementLimits = { stayMs: { short: 1_000, usual: 2_000, long: 4_000 }, pairMs: 4_000, wantedMs: 12_000, hitAtMs: 20_000, earliestStartMs: 16_000 };
+const offered = [0, 1, 2, 3, 4].flatMap(clip => [4, 11, 19].map(second => ({ assetId: `clip-${clip}`, timeMs: second * 1_000, dead: clip === 4 })));
+const good = [turn(3, 4), turn(0, 4), turn(0, 11), turn(2, 4), turn(1, 4)];
+
+describe('an order chosen for a song', () => {
+  it('is taken when every moment is known and the length and the hit fit', () => {
+    expect(arrangementProblems({ turns: good, hit: 2 }, offered, limits)).toEqual([]);
+  });
+
+  it('says what is wrong in words that can be acted on', () => {
+    const says = (turns: readonly ArrangedTurn[], hit = 1): string => arrangementProblems({ turns, hit }, offered, limits).join(' ');
+    expect(says([turn(9, 4), ...good.slice(1)])).toContain('Shot 1 is not one of the moments');
+    expect(says([turn(4, 4), ...good.slice(1)])).toContain('Nothing moves in shot 1');
+    expect(says([...good.slice(0, 4), turn(0, 4)])).toContain('used twice');
+    expect(says([turn(3, 4), turn(0, 4), turn(2, 4), turn(0, 11), turn(1, 4)])).toContain('Shots 2, 4 are from one clip and have to follow each other');
+    expect(says([turn(3, 4), turn(0, 11), turn(0, 4), turn(2, 4), turn(1, 4)])).toContain('in the order they were filmed');
+    expect(says(good.slice(0, 3))).toContain('should come to about 12 seconds');
+    expect(says(good, 3)).toContain('Put the hit on an earlier shot');
+    expect(says(good, 7)).toContain('Say on which shot the song hits');
+  });
+
+  it('lets the opening show a moment of a clip that comes back later', () => {
+    expect(arrangementProblems({ turns: [turn(0, 19), turn(3, 4), turn(0, 4), turn(2, 4), turn(1, 4)], hit: 2 }, offered, limits)).toEqual([]);
+  });
+});
+
+describe('a clean cut in a chosen order', () => {
+  const clips: readonly ClipFacts[] = [0, 1, 2, 3].map(index => ({ assetId: `clip-${index}`, name: `clip ${index}`, durationMs: 30_000, width: 3_840, height: 2_160, looks: [4, 11, 19].map(second => ({ timeMs: second * 1_000, seen: `Moment ${second}`, interest: 5 })) }));
+  const build = (choices: Parameters<typeof planReelTemplate>[2]) => { const made = planReelTemplate('clean-cut', clips, choices); if (!made.success) throw new Error(made.error); return made.story; };
+
+  it('shows what was chosen, as long as asked, with the hit and the reasons', () => {
+    const turns = [turn(3, 4, { stay: 'long' }), turn(0, 4, { stay: 'short' }), turn(0, 11), turn(2, 19), turn(1, 4)], story = build({ bpm: 120, seconds: 14, arranged: { turns, hit: 2 } }), stays = calmStays(120);
+    expect(story.shots.map(shot => shot.assetId)).toEqual(['clip-3', 'clip-0', 'clip-0', 'clip-2', 'clip-1']);
+    expect(story.shots.map(shot => shot.reason)).toEqual(turns.map(item => item.why));
+    expect(story.shots.slice(0, 3).map(shot => shot.endMs - shot.startMs)).toEqual([stays.long, stays.short, stays.usual]);
+    expect(story.dropMs).toBe(story.shots[2]!.startMs);
+    story.shots.forEach((shot, index) => { expect(shot.sourceStartMs).toBeLessThanOrEqual(turns[index]!.timeMs); expect(shot.sourceEndMs).toBeGreaterThan(turns[index]!.timeMs); });
+    // It still ends on a whole bar.
+    expect(story.durationMs % 2_000).toBe(0);
+  });
+
+  it('keeps the filmed order without one', () => {
+    const order = build({ bpm: 120, seconds: 14 }).shots.slice(1).map(shot => Number(shot.assetId.slice(-1)));
+    expect(order).toEqual([...order].sort((left, right) => left - right));
+  });
+});
+
+describe('where a song starts for a chosen hit', () => {
+  const full = Array.from({ length: 60_000 / LEVEL_HOP_MS }, (_, index) => index * LEVEL_HOP_MS < 20_500 ? 0.01 : 1), beats = Array.from({ length: 120 }, (_, index) => index * 500);
+
+  it('lands the beat at which it gets loud on the chosen moment', () => {
+    expect(songStartAt({ full }, beats, 21_200, { dropMs: 4_000, durationMs: 20_000, songMs: 60_000 })).toEqual({ startMs: 16_500, dropMs: 20_500, lifts: true });
+  });
+  it('gives nothing when the reel would start before the song or end after it', () => {
+    expect(songStartAt({ full }, beats, 3_000, { dropMs: 8_000, durationMs: 20_000, songMs: 60_000 })).toBeNull();
+    expect(songStartAt({ full }, beats, 50_000, { dropMs: 2_000, durationMs: 20_000, songMs: 60_000 })).toBeNull();
+  });
+});
