@@ -35,7 +35,7 @@ Write one sentence: "After this video, somebody feels ___ because they saw ___."
 - When no row fits, or the user left everything open, use templateId `feel-good` and put the feeling in the wish. It chooses the format itself and keeps this voice.
 - When no video shows a person, make the reel all the same, with `day-in-seconds` or `feel-good`. Tell the user in step 6 that it will hold fewer people than one with a face in it, and what to film.
 
-**From a Recipe line.** A message with a line that starts with `Recipe:` repeats an earlier reel on new footage. Take the templateId, the feeling, the seconds and the sound from that line and go to step 3. Pass its ending as it stands, also when it is empty. Do not pass its opening: those words were about other footage. Name its form in the wish instead, such as: Open with a question like "First rep or last rep?".
+**From a Recipe line.** A message with a line that starts with `Recipe:` repeats an earlier reel on new footage. Take the templateId, the feeling, the seconds, the sound and, when it names one, the framing from that line and go to step 3. Pass its ending as it stands, also when it is empty. Do not pass its opening: those words were about other footage. Name its form in the wish instead, such as: Open with a question like "First rep or last rep?".
 
 ## 2. The voice
 
@@ -60,6 +60,7 @@ Plan with `planTemplateReel`:
 - `hook`: on the first plan, only words the user gave. Otherwise leave it out, so the opening comes from what the model sees.
 - `ending`: three formats end by telling viewers to comment a number. When the format is `rep-relay`, `which-one-are-you` or `pick-one`, pass an invitation from step 2 in its place, such as "Send this to a friend". Leave it out for the other formats: their endings already ask kindly, and `feel-good` replaces such an ending itself.
 - `weight`: only when the user said it.
+- `framing`: only when the user says how the picture should sit in the upright frame. The whole picture over a blurred copy of itself is `soft`, the whole picture in its original shape with nothing behind it is `plain`, and three videos below each other is `stack`. Left out, the picture is cut to fill the screen.
 
 Read the returned summary. If the opening breaks the voice, plan a second time with the same arguments and, as `hook`, the line of `otherHooks` that keeps the voice. Plans save nothing and take seconds once the clips are looked at. Then call `createReel` with the planId of the plan you want. If the tool says the footage does not fit, use the format it suggests and keep the feeling.
 
@@ -95,6 +96,7 @@ Keep the reply short:
 - When the footage held the reel back, one thing to film next time: faces first, the phone upright and still, and five more seconds after it is over, because reactions come late.
 - Last, on its own line, so the same video can be made again from new footage:
   `Recipe: <templateId> · <feeling> · opening "<words>" · ending "<words>" · <seconds> s · <sound>`
+  When you passed a `framing`, add it at the end: ` · <framing>`. For a song of the user's, write its name as the sound.
 
 ## Do not
 

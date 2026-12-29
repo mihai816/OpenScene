@@ -185,8 +185,11 @@ it('makes a reel from own words, with every other choice still there', async () 
   const choose = (name: string, value: string) => act(async () => { const select = [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!; select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
   await choose('Sound', 'tension');
   await choose('Look', 'vivid');
+  // Left alone, the picture fills the screen and nothing about it is sent.
+  expect(start.mock.lastCall![0]).not.toHaveProperty('framing');
+  await choose('Picture', 'soft');
   await act(async () => button('Make reel').click());
-  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'auto', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', weight: '20 kg', sound: 'tension', look: 'vivid' }));
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'auto', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', weight: '20 kg', sound: 'tension', look: 'vivid', framing: 'soft' }));
 });
 
 it('makes a feel-good reel from its own card, with every other choice still there', async () => {

@@ -5,6 +5,7 @@ import { needsModel, REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTem
 import { isReelDraft, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
 import { FEEL_GOOD, REEL_FEEL_GOOD } from '../../shared/reelVoice';
 import type { MediaAsset } from '../../shared/timelineTypes';
+import { REEL_FRAMINGS, type ReelFraming } from '../../shared/reelFraming';
 import { VISUAL_EFFECT_PRESETS } from '../../shared/visualEffectPresets';
 import { Button, Input, Textarea } from '../components/ui';
 import { useAgentChat } from './AgentChatContext';
@@ -150,7 +151,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const { song } = useInstagramSong(project?.id);
   const [copied, setCopied] = useState<string | null>(null);
   const [hook, setHook] = useReelChoice(projectId, 'hook', ''), [ending, setEnding] = useReelChoice(projectId, 'ending', ''), [weight, setWeight] = useReelChoice(projectId, 'weight', '');
-  const [keptSound, setSound] = useReelChoice(projectId, 'sound', ''), [look, setLook] = useReelChoice(projectId, 'look', '');
+  const [keptSound, setSound] = useReelChoice(projectId, 'sound', ''), [look, setLook] = useReelChoice(projectId, 'look', ''), [framing, setFraming] = useReelChoice(projectId, 'framing', '');
   // The song may have been taken out of the project while somebody was on another page.
   const sound = keptSound.startsWith('song:') && !songs.some(item => keptSound === `song:${item.id}`) ? '' : keptSound;
   const [job, setJob] = useState<ReelTemplateJob | null>(null), [starting, setStarting] = useState(false), [error, setError] = useState('');
@@ -229,7 +230,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
     ...(hook.trim() ? { hook: hook.trim() } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
     ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
-    ...(look ? { look } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
+    ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
   });
   const make = async (input: ReelTemplateStartInput): Promise<void> => {
     if (busy || !project) return;
@@ -394,6 +395,10 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <select className="os-ui-input" value={look} disabled={busy} onChange={event => setLook(event.target.value)}>
             <option value="">{t(own ? 'Match the video' : 'Match the template')}</option>
             {VISUAL_EFFECT_PRESETS.map(item => <option key={item.id} value={item.id} title={t(item.description)}>{t(item.label)}</option>)}
+          </select></label>
+        <label title={t('How a video filmed wide sits in the upright screen. Upright videos stay as they are.')}>{t('Picture')}
+          <select className="os-ui-input" value={framing} disabled={busy} title={t(REEL_FRAMINGS.find(item => item.id === (framing || 'fill'))!.hint)} onChange={event => setFraming(event.target.value)}>
+            {REEL_FRAMINGS.map(item => <option key={item.id} value={item.id === 'fill' ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
           </select></label>
       </div>
       <div className="reel-studio__row">

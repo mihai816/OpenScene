@@ -14,6 +14,8 @@ export interface ReelChoices {
   readonly weight: string;
   readonly sound: string;
   readonly look: string;
+  /** How a wide video sits in the upright screen. Empty fills the screen. */
+  readonly framing: string;
   readonly versions: number;
   /** The finished version that was chosen, by its project. */
   readonly picked: string;

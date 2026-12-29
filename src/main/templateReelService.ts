@@ -9,6 +9,7 @@ import { findRepMotion, type Rep, type RepMotion } from '../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
 import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
 import { isReelDraft, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
+import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import { fairShare, sourceOfClip, usableClips } from '../shared/usableFootage';
@@ -269,7 +270,7 @@ export class TemplateReelService {
       const song = music.kind === 'asset' ? music.start(planned.story) : null;
       // Without music the clips are all there is to hear.
       const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : planned.story;
-      const mixed = music.kind === 'none' ? timed : withoutSteadySound(timed, clips);
+      const mixed = frameStory(music.kind === 'none' ? timed : withoutSteadySound(timed, clips), input.framing, clips);
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...lengthNote(input.seconds, mixed.durationMs), ...mixed.warnings, ...(song ? [`The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer song or a shorter length.');

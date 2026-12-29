@@ -195,6 +195,20 @@ describe('a reel from a template', () => {
     await make();
     expect(wrote).toBe(2);
   });
+  it('keeps wide videos whole when the picture is asked for that way, and says so on the plan', async () => {
+    await importVideos(5);
+    const reels = service(), whole = ok(await reels.plan({ projectId: project.id, templateId: 'day-in-seconds', framing: 'soft' }, seeing(5), live()));
+    const storyOf = async (planId: string) => (JSON.parse(await readFile(join(root, 'plans', `template-${planId}.json`), 'utf8')) as { readonly story: Storyboard }).story;
+    const kept = await storyOf(whole.planId), pictures = kept.shots.filter(shot => shot.place.kind === 'tile');
+    // Without the choice every shot of this format fills the screen.
+    expect(pictures.length).toBeGreaterThan(2);
+    expect(kept.shots.filter(shot => shot.place.kind === 'backdrop')).toHaveLength(pictures.length);
+    expect(kept.shots).toHaveLength(pictures.length * 2);
+    expect(whole.summary).toContain('Note: Wide videos stay whole across the middle, over a soft copy of themselves.');
+    // The saved reel has a picture track and a track for the soft copy.
+    const saved = ok(await reels.create({ projectId: project.id, planId: whole.planId }, live()));
+    expect((await projects.open(saved.projectId))!.timeline.tracks.filter(track => track.kind === 'video')).toHaveLength(2);
+  });
   it('leaves out a video that cannot be read or is too short, and names it', async () => {
     await importVideos(5);
     await library.updateMetadata({ projectId: project.id, assetId: project.assets[3]!.id, durationMs: 400, width: 1920, height: 1080 });
