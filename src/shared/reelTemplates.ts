@@ -1213,6 +1213,26 @@ function partsOf(clips: readonly ClipFacts[]): readonly number[] {
 /** One turn of a clean cut: a moment, or two clips of the same exercise at once. */
 type CleanTurn = { readonly moment: Moment; readonly with?: undefined } | { readonly moment: Moment; readonly with: { readonly one: Lifter; readonly oneRep: Rep; readonly other: Lifter; readonly otherRep: Rep } };
 
+/** Below this share of how much its video usually moves, nothing happens in a shot: somebody gets ready, waits or has just left. */
+const DEAD_SHARE = 0.7;
+const usualMovement = new WeakMap<ClipFacts, number>();
+/**
+ * How much the picture moves in a part of a video, as a share of what is usual for that video. 1 when that was not
+ * measured, and for a video that moves about as much from start to end: a view, or one long set.
+ */
+export function liveliness(clip: ClipFacts, fromMs: number, toMs: number): number {
+  const movement = clip.motion?.movement ?? [], rate = clip.motion?.rate ?? 12;
+  if (movement.length < rate * 4) return 1;
+  let usual = usualMovement.get(clip);
+  if (usual === undefined) {
+    const sorted = [...movement].sort((left, right) => left - right), at = (share: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))]!;
+    usual = at(0.75) >= at(0.25) * 2 && at(0.5) > 0 ? at(0.5) : 0;
+    usualMovement.set(clip, usual);
+  }
+  const part = movement.slice(Math.max(0, Math.round(fromMs * rate / 1000)), Math.max(1, Math.round(toMs * rate / 1000)));
+  return usual === 0 || part.length === 0 ? 1 : part.reduce((sum, value) => sum + value, 0) / part.length / usual;
+}
+
 /**
  * The day in the order it was filmed, without a word on screen.
  *
@@ -1221,12 +1241,13 @@ type CleanTurn = { readonly moment: Moment; readonly with?: undefined } | { read
  * for a moment, with a repetition of each reaching its far end together. A laugh or a look at the camera is kept as a
  * breather. Where a voice or a knock stands out of a clip's sound, that is heard and the music steps back. Every
  * person is about as light as in the other clips, and the picture and the sound fade at the end.
+ * A moment in which nothing moves, because somebody is getting ready or waiting, is passed over for one in which something happens.
  * When there are more clips than the length allows, the dullest go first, but every part of the day keeps one.
  */
 function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
   const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length);
   if (seen.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
-  const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
+  const byInterest = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest);
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
   // Longer than a reel usually is, it is watched more like a film: every shot gets more time.
   const film = (choices.seconds ?? 0) > 40, calm = choices.stacked ? (film ? 2_000 : 1_400) : film ? 3_000 : 2_200, usual = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
@@ -1236,7 +1257,22 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   const long = choices.stacked ? beats : [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats;
   const goal = wanted, parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
   // The best moment opens the reel and the last clip of the day ends it, however short the reel is.
-  const ending = seen.at(-1)!, opener = seen.slice(0, -1).reduce((best, clip) => most(clip) > most(best) ? clip : best, seen[0]!);
+  const ending = seen.at(-1)!;
+  // The part of a video that shows a moment. Where nothing moves around it, the liveliest part that still has the moment in it. The ending is what it is.
+  const partOf = (clip: ClipFacts, look: ReelLook, lengthMs: number): { readonly fromMs: number; readonly toMs: number; readonly dead: boolean } => {
+    const length = Math.min(lengthMs, clip.durationMs), usual = settle(clip, look, length);
+    let best = usual, alive = liveliness(clip, usual.fromMs, usual.toMs);
+    if (clip === ending || alive >= DEAD_SHARE) return { ...usual, dead: false };
+    for (let from = look.timeMs - length + 250; from <= look.timeMs - 250; from += 250) {
+      const part = around(clip, from, length), value = liveliness(clip, part.fromMs, part.toMs);
+      if (value > alive) { best = part; alive = value; }
+    }
+    return { ...best, dead: alive < DEAD_SHARE };
+  };
+  const deadOnes = new Map<ReelLook, boolean>(), dead = (clip: ClipFacts, look: ReelLook): boolean => { if (!deadOnes.has(look)) deadOnes.set(look, partOf(clip, look, beats * board.beat).dead); return deadOnes.get(look)!; };
+  // The moments of a video, the ones in which something happens first.
+  const ranked = (clip: ClipFacts): readonly ReelLook[] => { const all = byInterest(clip); return [...all.filter(look => !dead(clip, look)), ...all.filter(look => dead(clip, look))]; }, most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
+  const opener = seen.slice(0, -1).reduce((best, clip) => most(clip) > most(best) ? clip : best, seen[0]!);
 
   // Two clips that follow each other, filmed from the same place, each with repetitions: the same exercise, by two people or in two sets.
   const together = (goal === undefined ? long : Math.max(long, [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats)), togetherMs = together * board.beat, meet = Math.floor(together / 2) * board.beat;
@@ -1260,7 +1296,7 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
 
   const count = Math.max(template.minClips, (goal === undefined ? Math.min(seen.length, template.maxClips) : Math.round((goal - beats) / (beats + (long - beats) / 3))) - paired.length);
   // A clip with a light moment is worth more than its best picture says.
-  const worth = (clip: ClipFacts): number => most(clip) + (clip.looks!.some(look => look.reaction) ? 2 : 0);
+  const worth = (clip: ClipFacts): number => most(clip) + (clip.looks!.some(look => look.reaction) ? 2 : 0) - (dead(clip, ranked(clip)[0]!) ? 3 : 0);
   let kept = [...seen];
   while (kept.length > count) {
     const free = kept.filter(clip => clip !== ending && clip !== opener && !inPair(clip));
@@ -1274,7 +1310,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   // Two moments close together would show the same thing twice.
   const apart = (moment: Moment): boolean => chosen.every(other => other.clip !== moment.clip || Math.abs(other.look.timeMs - moment.look.timeMs) >= beats * board.beat * 1.5);
   // A laugh or a look at the camera is a breather between the work: one for each part of the day, before anything else gets a second moment.
-  const easy = kept.flatMap(clip => clip === ending ? [] : clip.looks!.filter(look => look.reaction).slice(0, 1).map(look => ({ clip, look })));
+  // Seen from far away, a smile on somebody who stands still looks like waiting, so in a light moment something moves as well.
+  const easy = kept.flatMap(clip => clip === ending ? [] : clip.looks!.filter(look => look.reaction && !dead(clip, look)).slice(0, 1).map(look => ({ clip, look })));
   for (const moment of easy) {
     if (chosen.filter(other => other.look.reaction).length >= Math.max(1, Math.round(count / 5))) break;
     if (chosen.some(other => other.look === moment.look)) continue;
@@ -1291,14 +1328,14 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   }
   // With room left, the liveliest clips show a second and a third moment. More than that only when a long reel has few clips to fill it.
   const each = Math.max(3, Math.ceil(count / kept.length) + 1);
-  const further = kept.flatMap(clip => ranked(clip).slice(1, each).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
+  const further = kept.flatMap(clip => ranked(clip).slice(1, each).filter(look => !dead(clip, look)).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
   for (const moment of further) {
     if (chosen.length >= count) break;
     if (apart(moment)) chosen.push(moment);
   }
   const inOrder = [...chosen].sort((left, right) => kept.indexOf(left.clip) - kept.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
   // The first second decides whether someone stays, so the best moment comes first. Never a moment of the last clip: the ending would be given away, and seen twice. Another version opens on the next best.
-  const openings = inOrder.filter(moment => moment.clip !== ending).sort((left, right) => right.look.interest - left.look.interest), strongest = openings[(choices.turn ?? 0) % Math.max(1, openings.length)] ?? inOrder[0]!;
+  const openings = inOrder.filter(moment => moment.clip !== ending).sort((left, right) => Number(dead(left.clip, left.look)) - Number(dead(right.clip, right.look)) || right.look.interest - left.look.interest), strongest = openings[(choices.turn ?? 0) % Math.max(1, openings.length)] ?? inOrder[0]!;
   const turns: CleanTurn[] = [strongest, ...inOrder.filter(moment => moment !== strongest)].map(moment => ({ moment }));
   // Two at once come right after the second of them was seen alone: one, the other, then both.
   for (const pair of paired) {
@@ -1342,9 +1379,9 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
       board.accent(at + Math.floor(together / 2));
     } else {
       // What is to be heard comes a third into the shot, so it is neither cut off nor over before anyone listens.
-      const piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : settle(clip, look, Math.min(length, clip.durationMs)), loud = telling(clip, piece.fromMs, piece.toMs);
+      const piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : partOf(clip, look, length), loud = telling(clip, piece.fromMs, piece.toMs);
       if (loud) heard.push({ ...loud, atMs: loud.atMs - piece.fromMs, shot: board.shots.length });
-      board.put(clip, [{ ...piece, forMs: length }], at, { point: look.point ?? MIDDLE, heard: 0.35, ...even(clip), reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${look.seen}` : look.reaction ? `A light moment: ${look.seen}` : look.seen });
+      board.put(clip, [{ fromMs: piece.fromMs, toMs: piece.toMs, forMs: length }], at, { point: look.point ?? MIDDLE, heard: 0.35, ...even(clip), reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${look.seen}` : look.reaction && look.seen !== 'A light moment' ? `A light moment: ${look.seen}` : look.seen });
     }
     at += own;
   }

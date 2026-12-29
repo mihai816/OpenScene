@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameStory, REEL_FRAMINGS, WIDE_NOTE, type ReelFraming } from '../src/shared/reelFraming';
 import { compileStoryboard } from '../src/shared/reelStoryboard';
-import { planReelTemplate, withoutSteadySound, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
+import { liveliness, planReelTemplate, withoutSteadySound, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
 import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import type { MediaAsset } from '../src/shared/timelineTypes';
@@ -252,6 +252,24 @@ describe('what makes a clean cut more than a row of shots', () => {
     // Every row has a picture from the first moment to the last.
     for (const row of [1, 2, 3]) expect(covered(stack, stack.shots.filter(shot => shot.place.kind === 'row' && shot.place.row === row))).toBe(true);
     built(stack, gym);
+  });
+
+  it('passes over a moment in which nobody moves for one in which something happens', () => {
+    // The machine clip: nothing moves for its first ten seconds, while somebody gets ready. Its best picture is in there, at six seconds.
+    const moving = (from: number): number[] => Array.from({ length: 360 }, (_, index) => index / 12 >= from ? 0.3 + index % 5 * 0.02 : 0.02);
+    const waits = gym.map((item, index) => index === 3 ? { ...item, motion: { ...item.motion!, movement: moving(10) } } : item);
+    const shown = (footage: readonly ClipFacts[]) => clean(footage).shots.filter(shot => shot.assetId === 'clip-3');
+    expect(shown(gym).some(shot => shot.sourceStartMs < 6_000 && shot.sourceEndMs > 6_000)).toBe(true);
+    expect(shown(waits).length).toBeGreaterThan(0);
+    for (const shot of shown(waits)) expect(shot.sourceEndMs).toBeGreaterThan(10_500);
+    expect(shown(waits)[0]!.reason).toBe('Clip 3, moment 1');
+    // Getting ready ends just before the best picture: the shot moves to where it is under way and still shows that picture.
+    const starts = gym.map((item, index) => index === 3 ? { ...item, motion: { ...item.motion!, movement: moving(5.5) } } : item), first = shown(starts)[0]!;
+    expect(first.reason).toBe('Clip 3, moment 0');
+    expect(first.sourceStartMs).toBeLessThanOrEqual(6_000);
+    expect(liveliness(starts[3]!, first.sourceStartMs, first.sourceEndMs)).toBeGreaterThanOrEqual(0.7);
+    // A video that moves about as much all the way through has no dead part.
+    expect(liveliness({ ...gym[3]!, motion: { ...gym[3]!.motion!, movement: Array.from({ length: 360 }, (_, index) => 0.05 + index % 3 * 0.01) } }, 0, 2_000)).toBe(1);
   });
 
   it('brings up a clip\'s own sound where a voice stands out, and lets the music step back for it', () => {
