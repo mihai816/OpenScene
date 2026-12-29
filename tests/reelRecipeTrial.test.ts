@@ -42,7 +42,7 @@ import { trialLabel, trialReviewPage, type TrialReel } from './eval/reelTrialRev
  * run starts where the first one stopped and makes only the reels that are missing.
  *
  * It sends pictures of the footage to the model that is named, as the app does once "Let Claude look at my footage" is on.
- * OPENSCENE_TRIAL_SET: recipe (default), framing, clean, clean2, long, styles or sound. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
+ * OPENSCENE_TRIAL_SET: recipe (default), framing, clean, clean2, long, styles, styles2 or sound. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
  * OPENSCENE_TRIAL_BRIEFS: a JSON file with [{ "id": "...", "text": "..." }] in place of the briefs below.
  */
 const env = process.env, footage = env.OPENSCENE_TRIAL_FOOTAGE, out = env.OPENSCENE_TRIAL_OUT;
@@ -97,6 +97,14 @@ const BRIEF_SETS: Readonly<Record<string, readonly Brief[]>> = {
     { id: 'styles-spielberg', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Steven Spielberg would cut it. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
     { id: 'styles-tarantino', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Quentin Tarantino would cut it. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
     { id: 'styles-kurosawa', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Akira Kurosawa would cut it. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` }
+  ],
+  // After the first five were rated: the same requests once every cut is on a beat of the song, the export keeps the footage's frame rate, nothing filmed at 25 pictures a second is slowed, and no style brings a dark or a black and white look.
+  styles2: [
+    { id: 'styles2-nolan', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Christopher Nolan would cut it. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` },
+    { id: 'styles2-scorsese', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Martin Scorsese would cut it. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
+    { id: 'styles2-spielberg', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Steven Spielberg would cut it. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
+    { id: 'styles2-tarantino', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Quentin Tarantino would cut it. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
+    { id: 'styles2-kurosawa', text: `Make a clean video of our chest day without any text, 45 seconds long, cut the way Akira Kurosawa would cut it. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` }
   ],
   // Two requests that were rated before, now with the clips heard under the song all the way.
   sound: [
