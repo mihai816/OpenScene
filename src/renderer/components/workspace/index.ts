@@ -22,11 +22,7 @@ export type {
 export { WorkspaceShell } from './WorkspaceShell';
 export type { WorkspaceShellProps } from './WorkspaceShell';
 
-export { WorkspaceIntakeView } from './WorkspaceIntakeView';
-export type { WorkspaceIntakePreset, WorkspaceIntakeViewProps } from './WorkspaceIntakeView';
 
-export { NaturalStudioView } from './NaturalStudioView';
-export type { NaturalStudioViewProps } from './NaturalStudioView';
 
 export { NodeWorkflowImpactPanel } from './NodeWorkflowImpactPanel';
 export type { NodeWorkflowImpactPanelProps } from './NodeWorkflowImpactPanel';

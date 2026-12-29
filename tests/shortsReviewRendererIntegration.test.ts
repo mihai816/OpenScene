@@ -60,18 +60,10 @@ async function loadRendererComponent<TProps extends Record<string, unknown>>(
 }
 
 describe('shorts review UI + real ShortsService contract & React render integration', () => {
-  it('renders real React components against real ShortsService review, materialize, inline edit, and batch export retry flow', async () => {
+  it('renders real React components against real ShortsService review, materialize, and batch export retry flow', async () => {
     const root = await mkdtemp(join(tmpdir(), 'shorts-ui-int-'));
     tempRoots.push(root);
 
-    const ShortsCandidatePreview = await loadRendererComponent(
-      '../src/renderer/src/editor/shorts/ShortsCandidatePreview.tsx',
-      'ShortsCandidatePreview'
-    );
-    const ShortsResultEditor = await loadRendererComponent(
-      '../src/renderer/src/editor/shorts/ShortsResultEditor.tsx',
-      'ShortsResultEditor'
-    );
     const ShortsBatchExportPanel = await loadRendererComponent(
       '../src/renderer/src/editor/shorts/ShortsBatchExportPanel.tsx',
       'ShortsBatchExportPanel'
@@ -189,40 +181,6 @@ describe('shorts review UI + real ShortsService contract & React render integrat
     );
     const reviewed = await waitForSettled(shortsService, started.id);
     expect(reviewed.stage).toBe('review');
-    const firstCandidate = reviewed.selection!.candidates[0]!;
-
-    const prePreviewHtml = renderToStaticMarkup(
-      createElement(ShortsCandidatePreview, {
-        sourceProjectId: sourceProject.id,
-        sourceAsset,
-        candidate: firstCandidate,
-        sourceCaptions: reviewed.captions,
-        recipe: findRecipeForCandidate(reviewed, firstCandidate.id),
-        resultProject: null
-      })
-    );
-    expect(prePreviewHtml).toContain('data-testid="shorts-crop-viewport"');
-    expect(prePreviewHtml).toContain('9:16 캔버스 (Contain · 얼굴추적 미포함)');
-    expect(prePreviewHtml).toContain('data-testid="shorts-recipe-meta"');
-
-    const preEditorHtml = renderToStaticMarkup(
-      createElement(ShortsResultEditor, {
-        candidate: firstCandidate,
-        sourceCaptions: reviewed.captions,
-        resultProjectId: undefined,
-        resultProject: null,
-        isLoadingResult: false,
-        isSavingResult: false,
-        isDirty: false,
-        statusMessage: null,
-        onChangeTimeline: () => undefined,
-        onSaveTimeline: () => undefined,
-        onOpenInTimelineEditor: () => undefined
-      })
-    );
-    expect(preEditorHtml).toContain('data-testid="shorts-preview-caption-list"');
-    expect(preEditorHtml).toContain('First highlight hook.');
-
     // 2. Materialize both candidates into isolated result projects.
     unwrap(
       await shortsService.materialize({
@@ -235,63 +193,7 @@ describe('shorts review UI + real ShortsService contract & React render integrat
     const firstResultId = materialized.items[0]!.resultProjectId!;
     const secondResultId = materialized.items[1]!.resultProjectId!;
 
-    // 3. Open isolated resultProjectId, apply inline trim + manual 9:16 transform + subtitle edit, save via ProjectStore.
-    const openedResult = await projects.open(firstResultId);
-    expect(openedResult).not.toBeNull();
-    const clip = getPrimaryShortsClip(openedResult!.timeline)!;
-    const editedTimeline = updateShortsTitle(
-      updateShortsClipTransform(
-        updateShortsClipSourceRange(openedResult!.timeline, {
-          clipId: clip.id,
-          sourceStartMs: 1_500,
-          sourceEndMs: 7_500
-        })!,
-        clip.id,
-        { positionX: 120, positionY: -20, scale: 1.5 }
-      )!,
-      openedResult!.timeline.titles![0]!.id,
-      { text: 'Reviewed Korean 자막' }
-    )!;
-    const savedResult = await projects.saveTimeline(firstResultId, editedTimeline);
-    expect(savedResult.timeline.titles?.[0]?.text).toBe('Reviewed Korean 자막');
-
-    // Render post-materialize ShortsResultEditor & ShortsCandidatePreview via real React.
-    const postEditorHtml = renderToStaticMarkup(
-      createElement(ShortsResultEditor, {
-        candidate: firstCandidate,
-        sourceCaptions: reviewed.captions,
-        resultProjectId: firstResultId,
-        resultProject: savedResult,
-        isLoadingResult: false,
-        isSavingResult: false,
-        isDirty: false,
-        statusMessage: 'Saved',
-        onChangeTimeline: () => undefined,
-        onSaveTimeline: () => undefined,
-        onOpenInTimelineEditor: () => undefined
-      })
-    );
-    expect(postEditorHtml).toContain('data-testid="shorts-trim-start-input"');
-    expect(postEditorHtml).toContain('data-testid="shorts-crop-offset-x-input"');
-    expect(postEditorHtml).toContain('value="120"');
-    expect(postEditorHtml).toContain('Reviewed Korean 자막');
-    expect(postEditorHtml).toContain(`data-testid="shorts-open-in-editor-btn-${firstCandidate.id}"`);
-
-    const postPreviewHtml = renderToStaticMarkup(
-      createElement(ShortsCandidatePreview, {
-        sourceProjectId: sourceProject.id,
-        sourceAsset,
-        candidate: firstCandidate,
-        sourceCaptions: reviewed.captions,
-        recipe: findRecipeForCandidate(materialized, firstCandidate.id),
-        resultProject: savedResult,
-        onUpdateTransform: () => undefined
-      })
-    );
-    expect(postPreviewHtml).toContain('data-draggable="true"');
-    expect(postPreviewHtml).toContain('수동 9:16 Transform (얼굴추적 미포함)');
-
-    // 4. Batch export -> partial failure -> failed-only retry preserves first success -> render BatchExportPanel.
+    // 3. Batch export -> partial failure -> failed-only retry preserves first success -> render BatchExportPanel.
     const batch1 = await waitForSettled(
       shortsService,
       unwrap(await shortsService.export({ jobId: materialized.id, resultProjectIds: [firstResultId, secondResultId] })).id

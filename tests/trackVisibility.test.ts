@@ -11,7 +11,6 @@ import { addTitle } from '../src/shared/timelineTitleLogic';
 import { DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS, DEFAULT_TITLE, type MediaAsset, type TimelineDocument } from '../src/shared/timelineTypes';
 import { parseTimelineDocument } from '../src/shared/timelineValidators';
 import { setTitlesHidden, setTrackHidden, shownTimeline } from '../src/shared/trackVisibility';
-import { buildCompositionPlan } from '../src/shared/videoCompositionPlan';
 
 const clip = (id: string, startMs = 0) => ({ id, assetId: id, timelineStartMs: startMs, sourceStartMs: 0, sourceEndMs: 2000, sourceDurationMs: 2000, effects: { ...DEFAULT_CLIP_EFFECTS },
   // An animated opacity must not bring a hidden picture back.
@@ -56,11 +55,9 @@ describe('hidden tracks and text', () => {
     expect(preview(hideTop, 2000)).toMatchObject({ blackOpacity: 0, primaryVisualLayer: { clip: { id: 'a2' }, effects: { opacity: 0 } } });
   });
 
-  it('leaves hidden text out of the export and the shared plan, and needs no font for it', () => {
+  it('leaves hidden text out of the export, and needs no font for it', () => {
     expect(exported(hideText)).toEqual({ ...exported(edit), words: false });
     expect(() => compileFfmpegTimeline({ timeline: hideText, assetPaths: new Map(IDS.map((id) => [id, `C:/${id}.mp4`])), outputPath: 'C:/out.mp4', width: 1080, height: 1920, frameRate: 30 })).not.toThrow();
-    const plan = buildCompositionPlan({ timeline: setTitlesHidden(hideTop, true)!, width: 1080, height: 1920, frameRate: 30 });
-    expect(plan).toMatchObject({ titles: [], dips: [], videoSegments: [{}] });
   });
 
   it('comes back exactly as it was', () => {

@@ -8,7 +8,6 @@ vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ children, onPageCh
 vi.mock('../src/renderer/src/editor/TimelineEditor', () => ({ TimelineEditor: () => null }));
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
-vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 it('opens only one project picker when the same action is invoked again before the first dialog closes', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   let finish!: (value: boolean) => void;

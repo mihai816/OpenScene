@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { audioProbeArgs, probeSaysAudible } from '../src/shared/audibleAssets';
-import { buildCompositionPlan } from '../src/shared/videoCompositionPlan';
 import { compileFfmpegTimeline } from '../src/shared/ffmpegTimelineCompiler';
 import { DEFAULT_CLIP_EFFECTS, TIMELINE_SCHEMA_VERSION, type TimelineDocument } from '../src/shared/timelineTypes';
 
@@ -38,66 +37,6 @@ function timelineWith(clip: { assetId: string; startMs: number; volume?: number 
     transitions: []
   } as unknown as TimelineDocument;
 }
-
-describe('a video clip carries its own sound', () => {
-  it('places it when the source has some', () => {
-    const plan = buildCompositionPlan({
-      timeline: timelineWith({ assetId: 'a', startMs: 500 }),
-      width: 1920,
-      height: 1080,
-      frameRate: 30,
-      audibleAssetIds: new Set(['a'])
-    });
-    expect(plan.audioSegments).toHaveLength(1);
-    expect(plan.audioSegments[0]).toMatchObject({ timelineStartMs: 500, sourceStartMs: 0, sourceEndMs: 4000, gain: 1 });
-  });
-
-  it('places none when the source is silent', () => {
-    // Emitting one is not a cosmetic mistake: FFmpeg's graph fails on a missing
-    // `[i:a]`, and Media3 handed a video-only source with the video removed has
-    // nothing left to encode.
-    const plan = buildCompositionPlan({
-      timeline: timelineWith({ assetId: 'a', startMs: 0 }),
-      width: 1920,
-      height: 1080,
-      frameRate: 30,
-      audibleAssetIds: new Set()
-    });
-    expect(plan.audioSegments).toHaveLength(0);
-  });
-
-  it('places none when nobody said, which is every project exported before this', () => {
-    const plan = buildCompositionPlan({
-      timeline: timelineWith({ assetId: 'a', startMs: 0 }),
-      width: 1920,
-      height: 1080,
-      frameRate: 30
-    });
-    expect(plan.audioSegments).toHaveLength(0);
-  });
-
-  it('takes the gain from the clip alone, because a video track has no fader', () => {
-    const plan = buildCompositionPlan({
-      timeline: timelineWith({ assetId: 'a', startMs: 0, volume: 0.5 }),
-      width: 1920,
-      height: 1080,
-      frameRate: 30,
-      audibleAssetIds: new Set(['a'])
-    });
-    expect(plan.audioSegments[0]?.gain).toBe(0.5);
-  });
-
-  it('places none for a clip silenced to zero', () => {
-    const plan = buildCompositionPlan({
-      timeline: timelineWith({ assetId: 'a', startMs: 0, volume: 0 }),
-      width: 1920,
-      height: 1080,
-      frameRate: 30,
-      audibleAssetIds: new Set(['a'])
-    });
-    expect(plan.audioSegments).toHaveLength(0);
-  });
-});
 
 describe('the FFmpeg graph', () => {
   const compile = (audible: ReadonlySet<string>) =>

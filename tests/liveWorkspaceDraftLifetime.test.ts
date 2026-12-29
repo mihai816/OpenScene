@@ -12,7 +12,6 @@ vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetad
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/InspectorPanel', () => ({ InspectorPanel: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
-vi.mock('../src/renderer/src/editor/VideoResultsList', () => ({ VideoResultsList: () => null }));
 vi.mock('../src/renderer/src/editor/EditorPreview', () => ({ EditorPreview: ({ editor }: { editor: { project: { timeline: { tracks: unknown[] } }; playheadMs: number } }) => createElement('output', { 'data-testid': 'shared-preview' }, `${editor.project.timeline.tracks.length}:${editor.playheadMs}`) }));
 vi.mock('../src/renderer/src/editor/TimelineCanvas', () => ({ TimelineCanvas: () => null }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => null }));

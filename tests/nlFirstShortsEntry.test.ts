@@ -40,7 +40,6 @@ let ThemeProvider: WrapperComponent;
 let LlmProvider: WrapperComponent;
 let ChatGptAuthProvider: WrapperComponent;
 let AiDomainModelProvider: WrapperComponent;
-let ModelVisibilityProvider: WrapperComponent;
 let App: ComponentType;
 
 function makeProject(id: string, name = id): LocalProjectSnapshot {
@@ -336,7 +335,7 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
               createElement(
                 AiDomainModelProvider,
                 null,
-                createElement(ModelVisibilityProvider, null, createElement(App))
+                createElement(App)
               )
             )
           )
@@ -350,13 +349,11 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     const llmPath = '../src/renderer/src/LlmProviderContext';
     const chatGptPath = '../src/renderer/src/ChatGptAuthContext';
     const domainModelPath = '../src/renderer/src/AiDomainModelContext';
-    const visibilityPath = '../src/renderer/src/ModelVisibilityContext';
     const appPath = '../src/renderer/src/App';
     ({ ThemeProvider } = await import(themePath));
     ({ LlmProvider } = await import(llmPath));
     ({ ChatGptAuthProvider } = await import(chatGptPath));
     ({ AiDomainModelProvider } = await import(domainModelPath));
-    ({ ModelVisibilityProvider } = await import(visibilityPath));
     ({ App } = await import(appPath));
   });
 

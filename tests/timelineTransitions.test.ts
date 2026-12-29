@@ -7,7 +7,6 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { compileFfmpegTimeline } from '../src/shared/ffmpegTimelineCompiler';
-import { buildCompositionPlan } from '../src/shared/videoCompositionPlan';
 import { createInitialTimeline } from '../src/shared/timelineLogic';
 import {
   DEFAULT_TRANSITION_MS,
@@ -236,30 +235,4 @@ describe('a rendered transition', () => {
     expect(await luminanceAt(0.5, dipOutput)).toBeGreaterThan(150);
     expect(await luminanceAt(2, dipOutput)).toBeLessThan(40);
   }, 60_000);
-});
-
-/**
- * The other three renderers.
- *
- * A transition that only FFmpeg understands is the same bug in a smaller shape,
- * so the plan carries it, the bridge forwards it, and both native modules draw
- * it. The plan reduces all three types to one thing — black over the picture —
- * because adjacent clips genuinely cannot dissolve, and every renderer agreeing
- * on that is worth more than each deriving it.
- */
-describe('what the phone is told', () => {
-  it('turns each transition into a dip centred on the cut', () => {
-    const plan = buildCompositionPlan({
-      timeline: withTransition('crossfade', 600),
-      width: 320,
-      height: 240,
-      frameRate: 24
-    });
-    expect(plan.dips).toEqual([{ startMs: 1_700, durationMs: 600 }]);
-  });
-
-  it('has none when nothing was set', () => {
-    expect(buildCompositionPlan({ timeline: twoClips(), width: 320, height: 240, frameRate: 24 }).dips).toEqual([]);
-  });
-
 });

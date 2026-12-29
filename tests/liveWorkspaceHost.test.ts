@@ -20,7 +20,6 @@ vi.mock('../src/renderer/src/ThemeProvider', () => ({ useTheme: () => ({ mode: '
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: fixture.shortcuts }));
 vi.mock('../src/renderer/src/editor/useEditorNativeMenuCommands', () => ({ useEditorNativeMenuCommands: vi.fn() }));
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetadataProbeHost: () => null }));
-vi.mock('../src/renderer/src/editor/VideoResultsList', () => ({ VideoResultsList: () => null }));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/InspectorPanel', () => ({ InspectorPanel: () => null }));
 vi.mock('../src/renderer/src/editor/ProjectRail', () => ({ ProjectRail: () => null }));
@@ -28,10 +27,6 @@ vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEd
 vi.mock('../src/renderer/src/editor/ProgramMonitor', () => ({ ProgramMonitor: ({ editor, reviewMode }: { editor: Record<string, unknown>; reviewMode: boolean }) => createElement('div', { 'data-probe': 'monitor', 'data-review-mode': reviewMode }, `${editor.playheadMs}:${editor.isPlaying}`) }));
 vi.mock('../src/renderer/src/editor/TimelineCanvas', () => ({ TimelineCanvas: () => createElement('div', { 'data-probe': 'timeline', 'data-cua-safe-surface': 'timeline' }) }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => createElement('div', { 'data-probe': 'canvas' }) }));
-vi.mock('../src/renderer/src/editor/shorts/ShortsReviewWorkspace', () => ({ ShortsReviewWorkspace: () => {
-  const [draft, setDraft] = useState(0);
-  return createElement('button', { 'data-probe': 'shorts', onClick: () => setDraft(draft + 1) }, String(draft));
-} }));
 
 let unmount: (() => void) | undefined;
 beforeAll(() => {

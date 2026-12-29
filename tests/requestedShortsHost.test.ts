@@ -35,7 +35,6 @@ vi.mock('../src/renderer/src/AppShell', async () => {
 });
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
-vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/useTimelineShortcuts', () => ({ useTimelineShortcuts: () => {} }));
@@ -46,7 +45,6 @@ vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEd
 vi.mock('../src/renderer/src/editor/EditorPreview', () => ({ EditorPreview: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineCanvas', () => ({ TimelineCanvas: () => null }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => null }));
-vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({ ReaEditorAnalysisHost: () => null }));
 
 function project(id: string): LocalProjectSnapshot {
   return { schemaVersion: 4, id, name: id, createdAt: 'original', updatedAt: 'original', ai: {} as LocalProjectSnapshot['ai'],

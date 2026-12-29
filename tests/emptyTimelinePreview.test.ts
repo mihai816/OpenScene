@@ -16,13 +16,11 @@ vi.mock('../src/renderer/src/AppShell', async () => {
 });
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
-vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 vi.mock('../src/renderer/src/AgentChatContext', () => ({ useAgentChat: () => ({ isBusy: false, pendingApproval: null, sessions: [] }) }));
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({ AssetMetadataProbeHost: () => null }));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({ ExportPanel: () => null }));
 vi.mock('../src/renderer/src/editor/TimelineEditorLeftDock', () => ({ TimelineEditorLeftDock: () => null }));
 vi.mock('../src/renderer/src/editor/VideoConnectionCanvas', () => ({ VideoConnectionCanvas: () => null }));
-vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({ ReaEditorAnalysisHost: () => null }));
 vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({ useClipThumbnails: () => [], useClipStill: () => null }));
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({ useClipWaveform: () => [] }));
 vi.mock('../src/renderer/src/editor/ProgramMonitor', () => ({ ProgramMonitor: () => createElement('div', { 'data-preview': 'edit' }) }));

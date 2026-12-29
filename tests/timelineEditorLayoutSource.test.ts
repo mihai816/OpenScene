@@ -14,7 +14,6 @@ const SHORTCUT_PREFERENCE_HOOK_SOURCE_URL = new URL('../src/renderer/src/editor/
 const TIMELINE_SHORTCUTS_SOURCE_URL = new URL('../src/renderer/src/editor/useTimelineShortcuts.ts', import.meta.url);
 const STYLES_SOURCE_URL = new URL('../src/renderer/src/styles.css', import.meta.url);
 const WORKBENCH_LAYOUT_STYLES_SOURCE_URL = new URL('../src/renderer/src/editor/workbench/editorWorkbenchLayout.css', import.meta.url);
-const WORKBENCH_HEADER_SOURCE_URL = new URL('../src/renderer/src/editor/EditorWorkbenchHeader.tsx', import.meta.url);
 
 const normalizedSource = (source: string): string => source.replace(/\r\n/g, '\n');
 
@@ -92,13 +91,10 @@ describe('timeline editor layout source contract', () => {
   it('uses application chrome for project identity and omits a duplicate workbench header', async () => {
     const source = await readTimelineEditorSource();
     const appShellSource = await readAppShellSource();
-    const headerSource = normalizedSource(await readFile(WORKBENCH_HEADER_SOURCE_URL, 'utf8'));
 
     expect(source).not.toContain('<EditorHeader');
     expect(source).toContain('showProjectIdentity={false}');
     expect(source).toContain('showSettingsShortcut={false}');
-    expect(headerSource).toContain('className="os-editor-header__brand"');
-    expect(headerSource).toContain('className="os-editor-header__project"');
     expect(source).toContain('<h1 id="timeline-editor-title">OpenScene</h1>');
     expect(source).toContain('<span className="editor-program-region__subtitle">{t("Timeline editor")}</span>');
     expect(appShellSource).not.toContain('product-chrome__eyebrow');

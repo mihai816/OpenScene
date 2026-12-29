@@ -11,7 +11,6 @@ let styles = [
   'src/renderer/styles/ui-tokens.css', 'src/renderer/styles/ui-primitives.css',
   'src/renderer/src/editor/videoCanvas.css', 'src/renderer/src/editor/editorWorkbench.css',
   'src/renderer/src/editor/shorts/shortsReview.css',
-  'src/renderer/components/workspace/rea-video-analysis.css'
 ];
 if (process.argv.includes('--built')) {
   const { readdirSync } = require('node:fs');

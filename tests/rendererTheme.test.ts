@@ -385,7 +385,7 @@ describe('renderer theme contract', () => {
 });
 
 it('uses shared theme controls throughout settings and theme-derived primitive states', () => {
-  for (const file of ['SettingsWorkspace', 'UpdatesSettings', 'ProjectSettingsDialog']) {
+  for (const file of ['SettingsWorkspace', 'UpdatesSettings']) {
     const source = readFileSync(new URL(`../src/renderer/src/${file}.tsx`, import.meta.url), 'utf8');
     expect(source).toMatch(/import \{[^}]*Button[^}]*\} from '\.\.\/components\/ui'/);
     expect(source).not.toMatch(/import \{[^}]*Button[^}]*\} from '\.\/ui'/);
@@ -426,9 +426,6 @@ it('keeps active editor, analysis, project and export chrome on shared theme rol
   expect(rendererStyles).not.toContain('background: #253044');
   expect(rendererStyles).not.toContain('--workspace-accent: #');
   expect(desktopNavigationStyles).toContain('background: var(--os-ui-sidebar-surface)');
-  const analysis = readFileSync(new URL('../src/renderer/components/workspace/rea-video-analysis.css', import.meta.url), 'utf8');
-  expect(analysis).not.toContain('--os-text-primary');
-  expect(analysis).toContain('var(--os-ui-fg)');
   const shortsExport = readFileSync(new URL('../src/renderer/src/editor/shorts/ShortsBatchExportPanel.tsx', import.meta.url), 'utf8');
   expect(shortsExport).not.toContain('--danger, #ef4444');
   expect(shortsExport).toContain('var(--os-ui-danger)');

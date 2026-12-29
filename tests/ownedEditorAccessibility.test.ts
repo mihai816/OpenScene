@@ -32,14 +32,8 @@ vi.mock('../src/renderer/src/editor/useEditorNativeMenuCommands', () => ({
 vi.mock('../src/renderer/src/editor/AssetMetadataProbeHost', () => ({
   AssetMetadataProbeHost: () => null
 }));
-vi.mock('../src/renderer/src/editor/VideoResultsList', () => ({
-  VideoResultsList: () => null
-}));
 vi.mock('../src/renderer/src/editor/ExportPanel', () => ({
   ExportPanel: () => null
-}));
-vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({
-  ReaEditorAnalysisHost: () => null
 }));
 vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({
   useClipThumbnails: () => [], useClipStill: () => null

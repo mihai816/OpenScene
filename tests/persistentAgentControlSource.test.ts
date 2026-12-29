@@ -6,8 +6,6 @@ const APP_SHELL_SOURCE_URL = new URL('../src/renderer/src/AppShell.tsx', import.
 const APP_SOURCE_URL = new URL('../src/renderer/src/App.tsx', import.meta.url);
 const AGENT_PANEL_SOURCE_URL = new URL('../src/renderer/src/AgentChatPanel.tsx', import.meta.url);
 const AGENT_CONTEXT_SOURCE_URL = new URL('../src/renderer/src/AgentChatContext.tsx', import.meta.url);
-const AGENT_LAYOUT_SOURCE_URL = new URL('../src/renderer/src/agentChatLayoutPreferences.ts', import.meta.url);
-const AGENT_LAYOUT_HOOK_SOURCE_URL = new URL('../src/renderer/src/useAgentChatLayoutPreference.ts', import.meta.url);
 const STYLES_SOURCE_URL = new URL('../src/renderer/src/styles.css', import.meta.url);
 
 async function readSource(url: URL): Promise<string> {
@@ -21,17 +19,6 @@ describe('persistent agent control surface', () => {
     expect(shell).toContain('<AgentChatPanel inline');
     expect(shell).not.toContain('agent-chat-resize-splitter');
     expect(shell).not.toContain('>Assistant</Button>');
-  });
-
-  it('persists chat layout separately from the editor layout preference key', async () => {
-    const [layout, hook] = await Promise.all([readSource(AGENT_LAYOUT_SOURCE_URL), readSource(AGENT_LAYOUT_HOOK_SOURCE_URL)]);
-
-    expect(layout).toContain("AGENT_CHAT_LAYOUT_STORAGE_KEY = 'openvideo-agent-chat-layout'");
-    expect(layout).not.toContain('window-loom-editor-layout');
-    expect(hook).toContain('window.localStorage.getItem(AGENT_CHAT_LAYOUT_STORAGE_KEY)');
-    expect(hook).toContain('window.localStorage.setItem(AGENT_CHAT_LAYOUT_STORAGE_KEY');
-    expect(hook).toContain('parseAgentChatLayoutPreference');
-    expect(hook).toContain('serializeAgentChatLayoutPreference');
   });
 
   it('scopes the Edit Agent to a safe active-project context instead of a selected asset', async () => {

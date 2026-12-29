@@ -8,7 +8,6 @@ vi.mock('../src/renderer/src/AppShell', () => ({ AppShell: ({ children }: { chil
 vi.mock('../src/renderer/src/editor/TimelineEditor', () => ({ TimelineEditor: () => createElement('div', { 'data-testid': 'natural-intake' }) }));
 vi.mock('../src/renderer/src/SettingsWorkspace', () => ({ SettingsWorkspace: () => null }));
 vi.mock('../src/renderer/src/FirstRunOnboarding', () => ({ FirstRunOnboarding: () => null }));
-vi.mock('../src/renderer/src/ProjectSettingsDialog', () => ({ ProjectSettingsDialog: () => null }));
 it('opens editing immediately without a project or a project-selection screen', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const path = '../src/renderer/src/App';
