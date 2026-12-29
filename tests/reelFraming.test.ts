@@ -117,7 +117,10 @@ describe('a clean cut', () => {
     const shots = [...story.shots].sort((left, right) => left.startMs - right.startMs), lengths = shots.map(shot => shot.endMs - shot.startMs);
     for (const shot of shots) expect((shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs)).toBeCloseTo(1, 1);
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(2_000);
-    expect(lengths.at(-1)).toBeGreaterThan(lengths[0]! * 1.9);
+    // The opening and the ending stay twice as long as a plain shot, and so do the liveliest: a third of them at most.
+    expect(lengths[0]! / Math.min(...lengths)).toBeCloseTo(2, 1);
+    expect(Math.max(...lengths) - lengths.at(-1)!).toBeLessThanOrEqual(2);
+    expect(shots.filter(shot => shot.endMs - shot.startMs > Math.min(...lengths) * 1.5).map(shot => shot.assetId)).toEqual(['clip-3', 'clip-7', 'clip-8']);
     expect(story.look).toBe('original');
     expect(shots.every(shot => !shot.hit && shot.zoom === 1)).toBe(true);
   });
@@ -132,6 +135,13 @@ describe('a clean cut', () => {
       expect(used.slice(0, used.indexOf('clip-8'))).not.toContain('clip-8');
       expect(new Set(used.slice(used.indexOf('clip-8')))).toEqual(new Set(['clip-8']));
     }
+  });
+
+  it('opens another version on the next best moment and leaves the rest of the day as it was', () => {
+    const first = order(clean(session)), second = order(clean(session, { turn: 1 }));
+    expect(second[0]).toBe('clip-7');
+    expect(second.slice(1)).toEqual(first.filter(id => id !== 'clip-7').sort());
+    expect(second.at(-1)).toBe('clip-8');
   });
 
   it('drops the dullest clips of a short reel, but keeps one of every place and the ending', () => {

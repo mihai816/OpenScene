@@ -212,6 +212,8 @@ export class TemplateReelService {
       const wanted = input.assetIds && [...new Set(input.assetIds.map(id => sourceOfClip(id).assetId))], unknown = wanted?.find(id => !all.some(asset => asset.id === id));
       if (unknown) throw new TemplateReelError(`Choose videos from this project: ${all.map(asset => `${asset.id} (${asset.displayName})`).join(', ')}.`);
       let chosen = wanted ? wanted.map(id => all.find(asset => asset.id === id)!) : all.slice(0, REEL_TEMPLATE_CLIPS);
+      // A format that tells the day as it went keeps the order of the project, however the clips were named to it.
+      if (template.asFilmed) chosen = all.filter(asset => chosen.includes(asset));
       const warnings = [...notes, ...(!input.assetIds && all.length > REEL_TEMPLATE_CLIPS ? [`Only the first ${REEL_TEMPLATE_CLIPS} videos were looked at. Choose clips to use others.`] : [])];
       const withoutModel = whyNoModel ?? `"${template.name}" needs a model that can see, to find the best moments and faces. Choose a local vision model such as qwen3.8 in the model menu. "Who did it best?", "Rep relay" and "Count the reps" work without one.`;
       // Better now than after minutes of measuring.

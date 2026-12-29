@@ -72,7 +72,7 @@ const BRIEF_SETS: Readonly<Record<string, readonly Brief[]>> = {
     { id: 'clean-stack-rock', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Back In Black. ${RECIPE}` },
     { id: 'clean-stack-manele', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Trage de fiare. ${RECIPE}` },
     { id: 'clean-plain-metal', text: `Make a clean, cinematic reel of our chest day without any text. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` },
-    { id: 'clean-soft-house', text: `Make a clean reel of our chest day without any text, the whole picture over a blurred background, cut to Just A Little Bit More. ${RECIPE}` }
+    { id: 'clean-soft-botea', text: `Make a clean reel of our chest day without any text, the whole picture over a blurred background, cut to the Alex Botea song. ${RECIPE}` }
   ]
 };
 const BRIEFS = BRIEF_SETS[env.OPENSCENE_TRIAL_SET ?? 'recipe'] ?? [];
@@ -237,8 +237,8 @@ describe.skipIf(!footage || !out || models.length === 0)('reels from real footag
         ...record.steps.map(step => `**${step.who}**${step.calls ? ` calls ${step.calls.map(call => `\`${call.name}\` ${JSON.stringify(call.args)}`).join('; ')}` : ''}\n\n${step.text}\n`)].join('\n'));
       console.log(`${label}: ${file ?? 'no reel'}${error ? ` | ${error}` : ''}`);
     }
-    // Every reel made so far is on the page, in the order of the requests.
-    const known = [...Object.values(BRIEF_SETS).flat(), ...briefs].map(brief => brief.id), place = (id: string) => known.includes(id) ? known.indexOf(id) : known.length;
+    // Every reel made so far is on the page. The newest set of requests comes first: those are the reels still to be judged.
+    const known = [...Object.values(BRIEF_SETS).reverse().flat(), ...briefs].map(brief => brief.id), place = (id: string) => known.includes(id) ? known.indexOf(id) : known.length;
     const order = (reel: Reel) => place(reel.brief) * 100 + Math.max(0, models.indexOf(reel.model));
     await writeFile(join(out!, 'review.html'), trialReviewPage([...records].sort((a, b) => order(a) - order(b)), `Reels from ${basename(footage!)}, by the recipe`));
     await clipNotes.shutdown();

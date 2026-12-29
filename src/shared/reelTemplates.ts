@@ -36,7 +36,7 @@ export const REEL_TEMPLATES = [
     minClips: 3, maxClips: 14, finds: 'moments', sound: 'sunny', hooks: ['ONE DAY IN\n{seconds} SECONDS', 'POV: YOU SAID\nYES TO THE TRIP'], ending: '',
     film: ['Film three seconds of everything: arriving, food, faces, the way home.', 'People before places. A view needs someone in it.', 'Catch one thing that goes wrong. It becomes the opening.'] },
   { id: 'clean-cut', name: 'Clean cut', promise: 'Your clips in the order you filmed them, whole and without words, in calm cuts to your own song.', footage: 'Three or more clips from one day, session or trip. Needs a model that can see.',
-    minClips: 3, maxClips: 20, finds: 'moments', sound: 'sunny', hooks: [], ending: '', wordless: true, ownMusic: true, framing: 'soft',
+    minClips: 3, maxClips: 20, finds: 'moments', sound: 'sunny', hooks: [], ending: '', wordless: true, ownMusic: true, asFilmed: true, framing: 'soft',
     film: ['Film wide and leave room above heads. The whole picture is shown.', 'Film every part of the day. The order you film in is the order of the video.', 'Stay on people three seconds longer than feels natural, and keep the camera still.'] }
 ] as const satisfies readonly ReelTemplate[];
 
@@ -56,6 +56,8 @@ export type ReelTemplate = {
   readonly wordless?: true;
   /** It is cut to a song of the user's. Without one it plays the clips' own sound, not a built-in beat. */
   readonly ownMusic?: true;
+  /** It shows the clips in the order they have in the project, whatever order they were chosen in. */
+  readonly asFilmed?: true;
   /** How a wide video sits in the frame when nothing was chosen. */
   readonly framing?: 'soft' | 'plain' | 'stack';
 };
@@ -1161,7 +1163,7 @@ function partsOf(clips: readonly ClipFacts[]): readonly number[] {
 
 /**
  * The day in the order it was filmed, without a word on screen. It opens on the best moment and then goes through the
- * clips as they were filmed, one calm shot at its real speed for each, and stays longer on the last one. When there
+ * clips as they were filmed, one shot at its real speed for each, twice as long for the liveliest and for the last one. When there
  * are more clips than the length allows, the dullest go first, but every part of the day keeps one.
  */
 function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
@@ -1169,8 +1171,10 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   if (seen.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
   const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
-  const calm = choices.stacked ? 1_400 : 3_000, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
-  const goal = goalOf(choices, bpm), count = goal === undefined ? Math.min(seen.length, template.maxClips) : Math.max(template.minClips, Math.round(goal / beats) - 1);
+  const calm = choices.stacked ? 1_400 : 2_200, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
+  // The liveliest moments stay twice as long, so the reel breathes instead of ticking. Not when three are in view, and not when that would drag.
+  const long = !choices.stacked && beats * 2 * board.beat <= 4_600 ? beats * 2 : beats;
+  const goal = goalOf(choices, bpm), count = goal === undefined ? Math.min(seen.length, template.maxClips) : Math.max(template.minClips, Math.round((goal - beats) / (beats + (long - beats) / 3)));
   const parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
   let kept = [...seen];
   // The best moment opens the reel and the last clip of the day ends it, however short the reel is.
@@ -1193,15 +1197,22 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   }
   const inOrder = [...chosen].sort((left, right) => kept.indexOf(left.clip) - kept.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
   // The first second decides whether someone stays, so the best moment comes first. The last clip of the day stays where it is: that is the ending.
-  // Never a moment of the last clip: the ending would be given away, and seen twice.
-  const strongest = inOrder.filter(moment => moment.clip !== ending).reduce((best, moment) => moment.look.interest > best.look.interest ? moment : best, inOrder[0]!);
-  const list = inOrder.length > template.minClips ? [strongest, ...inOrder.filter(moment => moment !== strongest)] : inOrder;
+  // Never a moment of the last clip: the ending would be given away, and seen twice. Another version opens on the next best.
+  const openings = inOrder.filter(moment => moment.clip !== ending).sort((left, right) => right.look.interest - left.look.interest), strongest = openings[(choices.turn ?? 0) % Math.max(1, openings.length)] ?? inOrder[0]!;
+  const list = [strongest, ...inOrder.filter(moment => moment !== strongest)];
+  // Which ones stay long: the opening first, then by how much there is to see. Without a length a third of them, with one as many as it has room for.
+  const lengths = list.map((_, index) => index === list.length - 1 ? beats * 2 : beats), total = (): number => lengths.reduce((sum, value) => sum + value, 0);
+  const lively = list.map((_, index) => index).slice(0, -1).sort((left, right) => (left === 0 ? -1 : right === 0 ? 1 : 0) || list[right]!.look.interest - list[left]!.look.interest);
+  for (const [turn, index] of lively.entries()) {
+    if (long === beats || (goal === undefined ? turn >= Math.floor((list.length - 1) / 3) : total() + long - beats > goal + beats / 2)) break;
+    lengths[index] = long;
+  }
   let at = 0;
   for (const [index, moment] of list.entries()) {
-    // The ending stays twice as long, and ends on a whole bar.
-    const last = index === list.length - 1, own = last ? beats * 2 + (4 - (at + beats * 2) % 4) % 4 : beats, length = own * board.beat;
+    // The reel ends on a whole bar.
+    const last = index === list.length - 1, own = lengths[index]! + (last ? (4 - (at + lengths[index]!) % 4) % 4 : 0), length = own * board.beat;
     if (index > 0 && part(moment.clip) !== part(list[index - 1]!.clip)) board.accent(at);
-    board.put(moment.clip, [{ ...settle(moment.clip, moment.look, Math.min(length, moment.clip.durationMs)), forMs: length }], at, { point: moment.look.point ?? MIDDLE, heard: 0.35, reason: index === 0 && moment === strongest && inOrder[0] !== strongest ? `Opens on the best moment: ${moment.look.seen}` : moment.look.seen });
+    board.put(moment.clip, [{ ...settle(moment.clip, moment.look, Math.min(length, moment.clip.durationMs)), forMs: length }], at, { point: moment.look.point ?? MIDDLE, heard: 0.35, reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${moment.look.seen}` : moment.look.seen });
     at += own;
   }
   return board.story(template, at, Math.min(beats, at), sound, bpm, choices.look ?? 'original');

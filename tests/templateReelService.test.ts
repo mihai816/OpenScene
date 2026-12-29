@@ -211,9 +211,13 @@ describe('a reel from a template', () => {
   });
   it('makes a clean cut without words, whole, and without a built-in beat when no song was chosen', async () => {
     await importVideos(5);
-    const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', hook: 'NOT SHOWN', ending: 'NOR THIS' }, seeing(5), live()));
+    // The clips are named back to front. The day is still told in the order of the project.
+    const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', hook: 'NOT SHOWN', ending: 'NOR THIS', assetIds: project.assets.map(asset => asset.id).reverse() }, seeing(5), live()));
     const { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
     expect(story.texts).toEqual([]);
+    const shown = [...new Set(story.shots.filter(shot => shot.place.kind === 'tile').sort((left, right) => left.startMs - right.startMs).slice(1).map(shot => shot.assetId))], places = shown.map(id => project.assets.findIndex(asset => asset.id === id));
+    expect(places).toEqual([...places].sort((left, right) => left - right));
+    expect(places.at(-1)).toBe(4);
     // The format keeps wide videos whole by itself, and nobody is offered opening words.
     expect(story.shots.some(shot => shot.place.kind === 'tile')).toBe(true);
     expect(story.shots.every(shot => shot.place.kind !== 'full')).toBe(true);
