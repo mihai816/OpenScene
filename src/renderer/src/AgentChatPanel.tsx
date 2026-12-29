@@ -141,10 +141,10 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const focusLabel = stepByStep ? t('Step by step') : [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
   const permissionOption = PERMISSIONS.find(option => option.id === permission)!;
   const draft = useMemo(() => readChatDraft(input), [input]);
-  const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make a first draft from all my videos. You choose the moments, the order and the words.');
+  const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make a first draft from all my videos. You choose the moments, the order and the words.'), feelGood = t('Make a feel-good reel from my videos. Follow the reel recipe.');
   /** An idea takes the place of another idea, but never of what somebody wrote. */
   const addIdea = (idea: string): void => {
-    const written = draft.text.trim(), own = written && written !== bestMoments && !REEL_TEMPLATES.some(template => ideaFor(template.name) === written);
+    const written = draft.text.trim(), own = written && written !== bestMoments && written !== feelGood && !REEL_TEMPLATES.some(template => ideaFor(template.name) === written);
     setInput(writeChatDraft({ ...draft, text: own ? `${written}\n${idea}` : idea }));
   };
   const messageToSend = chatDraftMessage(draft);
@@ -284,6 +284,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
               <p>{t('Pick an idea, or write your own below. You can change everything afterwards.')}</p>
               <div>
                 <Button type="button" size="sm" variant="primary" title={t('It looks at all your videos and decides the rest. Add what you want to the message if you like.')} onClick={() => addIdea(bestMoments)}>{t('First draft from all my videos')}</Button>
+                <Button type="button" size="sm" title={t('Follows the reel recipe: one true idea, a person first, a payoff and a kind ending. Add what the video is about if you like.')} onClick={() => addIdea(feelGood)}>{t('Feel-good reel')}</Button>
                 {REEL_TEMPLATES.map(template => <Button key={template.id} type="button" size="sm" title={`${t(template.promise)} ${t('Best with')}: ${t(template.footage)}`}
                   onClick={() => addIdea(ideaFor(template.name))}>{t(template.name)}</Button>)}
               </div>

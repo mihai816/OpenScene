@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from '../src/main/openVideoMcpServer';
 import { createAgentChatTools } from '../src/main/agentChatTools';
+import { createReelTools } from '../src/main/reelAgentTools';
+import { REEL_SOUNDS, REEL_TEMPLATES } from '../src/shared/reelTemplates';
+import { REEL_DRAFT, REEL_SECONDS, REEL_WISH_LIMIT } from '../src/shared/reelTemplateTypes';
 
 const SKILLS_DIR = resolve(process.cwd(), '.agents/skills');
 const mcpSource = readFileSync(resolve(process.cwd(), 'src/main/openVideoMcpServer.ts'), 'utf8');
@@ -46,16 +49,40 @@ describe('agent skill catalog', () => {
   });
 
   it('only names tools registered for each skill’s execution surface', async () => {
-    const chatTools = new Set((await createAgentChatTools(new OpenVideoMcpServer())).map(tool => tool.name));
+    // The reel tools join the chat in the main process, with the services that make reels.
+    const reelTools = createReelTools({} as never, () => 'No model.', {} as never);
+    const chatTools = new Set([...await createAgentChatTools(new OpenVideoMcpServer()), ...reelTools].map(tool => tool.name));
     // A skill promising a tool that does not exist sends the agent hunting for
     // it mid-task, and the failure then reads as a model problem rather than a
     // documentation one.
     for (const skill of skills) {
-      const availableTools = ['style-cut', 'social-video'].includes(skill.name) ? chatTools : definedTools;
+      const availableTools = ['style-cut', 'social-video', 'reel-recipe'].includes(skill.name) ? chatTools : definedTools;
       for (const tool of skill.allowedTools) {
         expect(availableTools.has(tool), `${skill.name} names unknown tool ${tool}`).toBe(true);
       }
     }
+  });
+
+  it('keeps the reel recipe to formats, sounds and limits the reel tool has', () => {
+    // The recipe is followed word for word. A format or beat that was renamed
+    // would make every reel from it fail at the first call.
+    const recipe = skills.find(skill => skill.name === 'reel-recipe')!.body;
+    const table = recipe.split('\n').filter(line => line.startsWith('| ') && line.includes('`'));
+    const formats = table.flatMap(line => [...line.split('|').at(-2)!.matchAll(/`([a-z-]+)`/g)].map(match => match[1]!));
+    expect([...formats].sort()).toEqual(REEL_TEMPLATES.map(template => template.id).sort());
+    expect(recipe).toContain(`templateId \`${REEL_DRAFT}\``);
+    const sounds = [...recipe.split('\n').find(line => line.startsWith('- `sound`:'))!.matchAll(/`([a-z]+)`/g)].map(match => match[1]!).filter(name => name !== 'sound');
+    expect(sounds.filter(name => name !== 'none' && name !== 'musicAssetId').sort()).toEqual(REEL_SOUNDS.map(sound => sound.id).sort());
+    const example = /`wish`:.*For example: "([^"]+)"/.exec(recipe)?.[1] ?? '';
+    expect(example.length).toBeGreaterThan(40);
+    expect(example.length).toBeLessThanOrEqual(REEL_WISH_LIMIT);
+    const seconds = Number(/`seconds`: (\d+)/.exec(recipe)?.[1]);
+    expect(seconds).toBeGreaterThanOrEqual(REEL_SECONDS.min);
+    expect(seconds).toBeLessThanOrEqual(REEL_SECONDS.max);
+    // Every format that ends on an order to comment is one the recipe gives other closing words.
+    const orders = REEL_TEMPLATES.filter(template => /comment/i.test(template.ending)).map(template => template.id);
+    const replaced = [...recipe.split('\n').find(line => line.startsWith('- `ending`:'))!.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)].map(match => match[1]!);
+    for (const id of orders) expect(replaced, `${id} still tells viewers to comment`).toContain(id);
   });
 
   it('does not describe the export quality preset that no longer exists', () => {
