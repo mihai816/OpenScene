@@ -72,31 +72,5 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
     presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: errorMessage(response.error) } });
   }, [createProjectForImport, mergeAssetsIntoProject, onVideoImported, presentProjectImport, project, setIsBusy]);
 
-  const importRecordingResult = useCallback(async (sessionId: string): Promise<StatusMessage> => {
-    if (project === null) return { tone: 'warning', text: 'Open a local project before importing the recording.' };
-    const projectId = project.id;
-    setIsBusy(true);
-    let response: Awaited<ReturnType<typeof window.videoTool.importRecordingResultAsset>>;
-    try {
-      response = await window.videoTool.importRecordingResultAsset({ projectId, sessionId });
-    } catch (error: unknown) {
-      const message: StatusMessage = { tone: 'danger', text: error instanceof Error ? error.message : 'Recording import failed.' };
-      presentProjectImport({ projectId, selectedAssetId: null, statusMessage: message });
-      return message;
-    } finally {
-      setIsBusy(false);
-    }
-    if (response.ok) {
-      const importedAssetId = response.value.assets[0]?.id ?? null;
-      mergeAssetsIntoProject(projectId, response.value.assets);
-      const message: StatusMessage = { tone: 'success', text: `Imported recording into ${project.name}.` };
-      presentProjectImport({ projectId, selectedAssetId: importedAssetId, statusMessage: message });
-      return message;
-    }
-    const message: StatusMessage = { tone: 'danger', text: errorMessage(response.error) };
-    presentProjectImport({ projectId, selectedAssetId: null, statusMessage: message });
-    return message;
-  }, [mergeAssetsIntoProject, presentProjectImport, project, setIsBusy]);
-
-  return { importAssets, importRecordingResult, mergeAssetsIntoProject };
+  return { importAssets, mergeAssetsIntoProject };
 }

@@ -23,7 +23,7 @@ import type { AssetLibraryStore } from './assetLibraryStore';
 import type { CredentialStore } from './credentialStore';
 import { GoogleFlowError, type GoogleFlowCliService } from './googleFlowCli';
 import { fail, ok } from './ipcResponses';
-import { downloadCloudVideoResult } from './reaGenerationDownload';
+import { downloadCloudVideoResult } from './publicDownload';
 
 const providerSchema = z.enum(VIDEO_GENERATION_PROVIDER_IDS);
 const apiProviderSchema = z.enum(VIDEO_GENERATION_API_PROVIDER_IDS);

@@ -42,8 +42,6 @@ extraResources:
     to: scripts/install-transcription-runtime.sh
   - from: scripts/install-transcription-runtime.ps1
     to: scripts/install-transcription-runtime.ps1
-  - from: resources/rea-video
-    to: licenses/rea-video
   # The window icon is read from resources/ at runtime on platforms that take one.
   - from: resources/icon.png
     to: icon.png

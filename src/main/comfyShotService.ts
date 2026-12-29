@@ -16,7 +16,7 @@ import { displayedVideoDimensions, ffprobePathFor } from './exportMeasurement';
 import { hyperframesTitleSchema, renderHyperframesTitle } from './hyperframesTool';
 import { fail, ok } from './ipcResponses';
 import type { ProjectStore } from './projectStore';
-import { runReaProcess } from './reaVideoAnalysisProcess';
+import { runMediaProcess } from './mediaProcess';
 import { formatGoogleFlowErrorMessage } from './googleFlowCli';
 import { cloudVideoShotSchema, CloudVideoError, validateCloudVideoShot, type VideoGenerationService } from './videoGenerationService';
 import { readWebsiteForVideo } from './websiteProductionSource';
@@ -316,7 +316,7 @@ export class ComfyShotService {
     else args.push('-map', '0:a:0?');
     args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', output);
     try {
-      await runReaProcess(ffmpeg, args, signal, MAX_JOB_MS);
+      await runMediaProcess(ffmpeg, args, signal, MAX_JOB_MS);
     } catch {
       signal.throwIfAborted();
       throw new ShotError('The scene and reference media could not be rendered.');
@@ -459,7 +459,7 @@ export class ComfyShotService {
         let path = file;
         const remote = outputs[index];
         if (remote) remaining -= await downloadOutput(remote, path, remaining, jobSignal);
-        const probe = await runReaProcess(ffprobePathFor(ffmpeg), ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist',
+        const probe = await runMediaProcess(ffprobePathFor(ffmpeg), ['-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist',
           'mov,matroska,webm,wav,mp3,ogg,flac', '-show_entries',
           'format=duration:stream=codec_type,width,height:stream_side_data=rotation:stream_tags=rotate', '-of', 'json', path], jobSignal, 20_000);
         const measured = probeSchema.parse(JSON.parse(probe.stdout));
@@ -469,7 +469,7 @@ export class ComfyShotService {
         let format = supportedAssetFormatForExtension(extension, kind);
         if (extension === '.flac' && kind === 'audio') {
           const wave = join(directory, 'converted-' + index + '.wav');
-          await runReaProcess(ffmpeg, ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'flac', '-i', path, '-c:a', 'pcm_s16le', wave], jobSignal, 60_000);
+          await runMediaProcess(ffmpeg, ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'flac', '-i', path, '-c:a', 'pcm_s16le', wave], jobSignal, 60_000);
           path = wave;
           format = supportedAssetFormatForExtension('.wav', kind);
         }

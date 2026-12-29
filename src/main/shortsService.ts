@@ -21,7 +21,7 @@ import { fail, ok } from './ipcResponses';
 import { hashExportOutput } from './exportOutputFiles';
 import { observeExportJob } from './observeExportJob';
 import { measuredToolPercent } from './agentToolProgress';
-import { ReaProcessError } from './reaVideoAnalysisProcess';
+import { MediaProcessError } from './mediaProcess';
 import { VisualCueError } from './visualCueFinder';
 
 type Dependencies = {
@@ -302,7 +302,7 @@ export class ShortsService {
           sceneCuts = await this.deps.detectSceneCuts(input.projectId, asset.id, measured.durationMs, signal);
         } catch (error) {
           signal.throwIfAborted();
-          if (!(error instanceof ReaProcessError) || error.kind === 'cancelled') throw error;
+          if (!(error instanceof MediaProcessError) || error.kind === 'cancelled') throw error;
           if (error.kind === 'runtime-unavailable') {
             await this.patch(id, { stage: 'failed', failureKind: 'configuration', errorCode: 'scene_runtime_unavailable',
               error: 'Configure a working local FFmpeg executable in Settings to analyze video scenes.' });

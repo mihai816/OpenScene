@@ -489,10 +489,6 @@ export type ImportProjectAssetsInput = ProjectRequestInput & {
   readonly acceptedKinds?: readonly MediaKind[];
 };
 
-export type ImportRecordingResultAssetInput = ProjectRequestInput & {
-  readonly sessionId: string;
-};
-
 export type ImportTtsResultAssetInput = ProjectRequestInput & {
   readonly jobId: string;
 };

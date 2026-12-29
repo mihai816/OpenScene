@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ShortsService } from '../src/main/shortsService';
-import { ReaProcessError } from '../src/main/reaVideoAnalysisProcess';
+import { MediaProcessError } from '../src/main/mediaProcess';
 import { VisualCueError } from '../src/main/visualCueFinder';
 import { DEFAULT_VISUAL_CUE } from '../src/shared/visualCue';
 import { ProjectStore } from '../src/main/projectStore';
@@ -296,7 +296,7 @@ describe('local multi-shorts service', () => {
     const service = new ShortsService({
       ...s.dependencies,
       measureSource: async () => ({ durationMs: 12000, width: 640, height: 360, hasSoundTrack: false }),
-      detectSceneCuts: async () => { throw new ReaProcessError(kind); }
+      detectSceneCuts: async () => { throw new MediaProcessError(kind); }
     });
     const job = await settled(service, value(await service.start(s.request)).id);
     expect(job).toMatchObject({ stage: 'failed', failureKind, errorCode, cleanupComplete: true });

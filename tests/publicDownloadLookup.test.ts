@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BlockList, Socket, getDefaultAutoSelectFamily, type LookupFunction } from 'node:net';
 import type { RequestOptions } from 'node:https';
 import { EventEmitter } from 'node:events';
-import { officialGenerationDownloadTransport } from '../src/main/reaGenerationDownload';
+import { publicHttpsTransport } from '../src/main/publicDownload';
 
 const capture = vi.hoisted(() => ({ options: undefined as RequestOptions | undefined }));
 // Capture the production HTTPS options without creating a request or socket.
@@ -13,7 +13,7 @@ vi.mock('node:https', () => ({ request: vi.fn((_url, options) => {
 
 describe('production pinned DNS callback with real Node socket preparation', () => {
   it.each([undefined, true, false])('supports autoSelectFamily=%s without any network dial', async autoSelectFamily => {
-    void officialGenerationDownloadTransport.open(new URL('https://cdn.hailuoai.com/result.mp4'), '93.184.216.34', new AbortController().signal);
+    void publicHttpsTransport('video/mp4').open(new URL('https://cdn.video-provider.com/result.mp4'), '93.184.216.34', new AbortController().signal);
     const options = capture.options!;
     expect(options.headers).toEqual({ Accept: 'video/mp4', 'Accept-Encoding': 'identity' });
     expect(options.agent).toBe(false);
@@ -25,7 +25,7 @@ describe('production pinned DNS callback with real Node socket preparation', () 
     const socket = new Socket({ blockList: blocked });
     const error = await new Promise<NodeJS.ErrnoException>(resolve => {
       socket.once('error', resolve);
-      socket.connect({ host: 'cdn.hailuoai.com', port: 443, autoSelectFamily,
+      socket.connect({ host: 'cdn.video-provider.com', port: 443, autoSelectFamily,
         lookup: (host, requested, callback) => { seen.push(requested.all === true); lookup(host, requested, callback); } });
     });
     socket.destroy();

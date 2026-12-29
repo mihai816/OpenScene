@@ -1,7 +1,7 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GoogleFlowError } from '../src/main/googleFlowCli';
 import { CloudVideoError, VideoGenerationService, cloudVideoShotSchema, validateCloudVideoShot } from '../src/main/videoGenerationService';
-import { publicVideoResultUrl } from '../src/main/reaGenerationDownload';
+import { publicVideoResultUrl } from '../src/main/publicDownload';
 import { DEFAULT_GOOGLE_FLOW_SETTINGS } from '../src/shared/googleFlow';
 import type { CloudVideoShot, VideoGenerationApiProviderId } from '../src/shared/videoGeneration';
 

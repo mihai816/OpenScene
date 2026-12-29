@@ -52,8 +52,6 @@ import { connectVideoClips } from '../../../shared/videoCanvas';
 import { applyCanvasBlock } from '../../../shared/videoCanvasBlocks';
 import { EMPTY_CANVAS_GRAPH, parseVideoCanvasGraph, type VideoCanvasGraph } from '../../../shared/videoCanvasGraph';
 import { applyEditorOperations } from '../../../shared/editorOperations';
-import { applyVerifiedGenerationImport } from '../../../shared/reaGenerationImport';
-import type { PreparedGenerationImport } from '../../../shared/reaGenerationResults';
 
 export function computeTimelineContentFingerprint(
   project: Pick<LocalProjectSnapshot, 'id' | 'timeline' | 'assets'> | null
@@ -350,7 +348,7 @@ export function useTimelineEditor() {
         current.timeline.tracks.some((track) => track.clips.length > 0)) return;
     pendingFirstVideoRef.current = assetId;
   }, []);
-  const { importAssets, importRecordingResult, mergeAssetsIntoProject } = useProjectAssetImports({
+  const { importAssets, mergeAssetsIntoProject } = useProjectAssetImports({
     project, createProjectForImport: createStoredProject, onVideoImported: queueFirstImportedVideo, setIsBusy,
     setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage
   });
@@ -1158,11 +1156,6 @@ export function useTimelineEditor() {
   }, [project, refreshProjects]);
 
   return {
-    applyGeneratedImport: (prepared: PreparedGenerationImport): boolean => {
-      if (project === null) return false;
-      const applied = applyVerifiedGenerationImport(project, prepared);
-      return applied !== null && replaceTimeline(() => applied.timeline, 'Verified generated shot imported. Use Undo to restore.', undefined, applied.assets) !== null;
-    },
     applyEditingOperations: (operations: readonly unknown[]): boolean => {
       if (project === null) return false;
       const result = applyEditorOperations(project.timeline, operations, project.assets);
@@ -1189,7 +1182,7 @@ export function useTimelineEditor() {
     dropFilesOnTimeline, setTimelineTrackSound, setTimelineTrackHidden, setTimelineTitlesHidden, toggleStackedVideos, videosStacked,
     mirrorSelectedClip, addTimelineTrack, removeTimelineTrack, renameTimelineTrack, insertTimelineTrack, contentFingerprint, contentRevision, prepareProjectNavigation, createProject, createEditVersion, deleteCurrentProject, deleteSelectedClip, duplicateSelectedClip, hasUnsavedTimeline, importAssets,
     isSavingTimeline, timelineSaveError, timelineSaveStatus,
-    importRecordingResult, mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
+    mergeAssetsIntoProject, isBusy, metadataProbeFailuresByAssetId, metadataProbeRetryRevisionsByAssetId, moveSelectedClip, newProjectName,
     cutAtPlayhead, transitionAtPlayhead, setTransitionAtPlayhead, removeTransitionAtPlayhead,
     subjectPick, pickSubject, cancelSubjectPick, followSubjectAt,
     addTitleAt, addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,

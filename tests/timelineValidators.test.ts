@@ -7,7 +7,6 @@ import {
   parseDeleteProjectInput,
   parseGetAssetPlaybackUrlInput,
   parseImportMediaInput,
-  parseImportRecordingResultAssetInput,
   parseImportTtsResultAssetInput,
   parseListProjectsInput,
   parseOpenProjectInput,
@@ -125,16 +124,11 @@ describe('asset request validators', () => {
     expect(parseGetAssetPlaybackUrlInput({ projectId: 'project-1', assetId: '/tmp/media' })).toBeNull();
   });
 
-  it('accepts only ID-only recording and TTS result import payloads', () => {
-    expect(parseImportRecordingResultAssetInput({ projectId: 'project-1', sessionId: 'session_01' })).toEqual({
-      projectId: 'project-1',
-      sessionId: 'session_01'
-    });
+  it('accepts only ID-only TTS result import payloads', () => {
     expect(parseImportTtsResultAssetInput({ projectId: 'project-1', jobId: 'job_01' })).toEqual({
       projectId: 'project-1',
       jobId: 'job_01'
     });
-    expect(parseImportRecordingResultAssetInput({ projectId: 'project-1', sessionId: 'session_01', outputPath: '/tmp/take.webm' })).toBeNull();
     expect(parseImportTtsResultAssetInput({ projectId: 'project-1', jobId: 'job_01', sourcePath: '/tmp/audio.wav' })).toBeNull();
   });
 });

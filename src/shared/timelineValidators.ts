@@ -19,7 +19,6 @@ import type {
   GroupProjectEditsInput,
   StarEditInput,
   GetAssetPlaybackUrlInput,
-  ImportRecordingResultAssetInput,
   ImportProjectAssetsInput,
   ImportTtsResultAssetInput,
   ImportMediaInput,
@@ -119,15 +118,6 @@ export function parseImportProjectAssetsInput(value: unknown): ImportProjectAsse
     acceptedKinds.push(parsedKind);
   }
   return { projectId, acceptedKinds: [...new Set(acceptedKinds)] };
-}
-
-export function parseImportRecordingResultAssetInput(value: unknown): ImportRecordingResultAssetInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'sessionId'])) {
-    return null;
-  }
-  const projectId = getOpaqueId(value, 'projectId');
-  const sessionId = getOpaqueId(value, 'sessionId');
-  return projectId === null || sessionId === null ? null : { projectId, sessionId };
 }
 
 export function parseImportTtsResultAssetInput(value: unknown): ImportTtsResultAssetInput | null {

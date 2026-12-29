@@ -6,7 +6,7 @@ import { providerRequestUsage, readCodexQuota } from './providerUsage';
 import { readLocalCliUsage } from './localCliUsage';
 import { getLlmProvider } from '../shared/llmProviders';
 import { discoverProviderModels } from './providerModelDiscovery';
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
@@ -25,26 +25,11 @@ import { registerLocalRuntimeInstaller } from './localRuntimeInstaller';
 import { resolveWhisperCppRuntime } from './whisperCppAdapter';
 
 import { IPC_CHANNELS } from '../shared/ipc';
-import { ReaVideoAnalysisService } from './reaVideoAnalysisService';
-import { registerReaAnalysisIpc } from './reaVideoAnalysisIpc';
 import { createCozyStudioTool, startCozyStudio } from './cozyStudio';
 import { PRODUCTION_ASSET_CHANNELS } from '../shared/productionAssets';
 import { createProductionAssetService } from './productionAssets';
 import { COMFY_SHOT_CHANNELS } from '../shared/comfyShot';
 import { ComfyShotService } from './comfyShotService';
-import { ReaGenerationJobStore } from './reaGenerationJobStore';
-import { ReaGenerationService } from './reaGenerationService';
-import { registerReaGenerationIpc } from './reaGenerationIpc';
-import { REA_VIDEO_CREDENTIAL_SLOT } from '../shared/reaGenerationApi';
-import { ReaGenerationResultService } from './reaGenerationResultService';
-import { resolveGenerationReference } from './reaGenerationReference';
-import { MinimaxPaygVideoTransport } from './minimaxVideoTransport';
-import { MinimaxVideoAdapter } from './minimaxVideoAdapter';
-import { captureGenerationSourceIdentity, ReaGenerationSubmission } from './reaGenerationSubmission';
-import { REA_GENERATION_POLICY, type ReaGenerationPlan } from '../shared/reaGeneration';
-import { ReaGenerationRunner } from './reaGenerationRunner';
-import type { AppSettings, CaptureSource } from '../shared/models';
-import { SourceCatalog, type RawCaptureSource } from '../shared/sourceCatalog';
 import type { MediaKind } from '../shared/timelineTypes';
 import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
 import { customTitleFonts } from './customTitleFonts';
@@ -64,7 +49,6 @@ import { TemplateReelError, TemplateReelService } from './templateReelService';
 import { parseReelReviewInput } from '../shared/reelReview';
 import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
 import { AudioDetachService } from './audioDetachService';
-import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
 import { ExportFolder, ExportFolderError } from './exportFolder';
 import { EditMarks, pastExports } from './editMarks';
@@ -83,9 +67,6 @@ import { fail, ok } from './ipcResponses';
 import { resolvePreloadScriptPath } from './preloadPath';
 import { ProjectLocationRegistry } from './projectLocations';
 import { ProjectStore } from './projectStore';
-import { RecordingFileStore } from './recordingStore';
-import { registerResultAssetImportHandlers } from './resultAssetImportHandlers';
-import { ResultAssetImportService } from './resultAssetImportService';
 import { registerTimelineAssetProtocol, registerTimelineAssetScheme } from './timelineAssetProtocol';
 import { registerTimelineIpcHandlers } from './timelineIpcHandlers';
 import { TimelineIpcService } from './timelineIpcService';
@@ -105,14 +86,11 @@ import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentCha
 import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
 import { ChatGptOAuthService } from './chatGptOAuthService';
 import { CredentialStore } from './credentialStore';
-import { createJevService, registerJevCredentialIpc } from './jevCredentialService';
 import { claudeFootageModel, isClaudeCodeModel } from './claudeFootageModel';
 import { ClipNotesService, registerClipNotesIpc } from './clipNotes';
 import { computerIsBusy } from './computerLoad';
 import { FootageSharingStore, registerFootageSharingIpc } from './footageSharing';
 import { invokeLocalChat } from './localCliChat';
-import { JevConfigStore } from './jevConfigStore';
-import { registerJevConfigIpc } from './jevConfigIpc';
 import { LlmExecutionAdapter } from './llmAdapter';
 import { LlmPromptRouter } from './llmPromptRouter';
 import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from './openVideoMcpServer';
@@ -141,7 +119,7 @@ import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
 import { discoverOllama, discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
 import { measureExportedFile } from './exportMeasurement';
 import { detectVideoSceneCuts } from './videoSceneDetection';
-import { ReaProcessError } from './reaVideoAnalysisProcess';
+import { MediaProcessError } from './mediaProcess';
 
 try {
   // Node loads the developer's local .env without bundling its secrets into
@@ -162,8 +140,6 @@ const developmentUserData = developmentUserDataPath({
 });
 if (developmentUserData) app.setPath('userData', developmentUserData);
 
-const sourceCatalog = new SourceCatalog();
-const recordingStore = new RecordingFileStore(resolveRecordingsDirectory());
 const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'), 'project-locations.json'));
 const projectStore: ProjectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations, directory => exportFolder.keepExports(directory));
 const appExports = join(app.getPath('userData'), 'exports');
@@ -175,46 +151,15 @@ const editPictures = new EditPictures({
   shrink: jpeg => nativeImage.createFromBuffer(jpeg).resize({ height: 160, quality: 'good' }).toJPEG(80)
 });
 const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
-const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
-  const asset = await projectStore.getAsset(projectId, assetId);
-  const source = await assetLibraryStore.getPlaybackSource(projectId, assetId);
-  if (!asset || !source) throw new Error('Imported source unavailable.');
-  return { kind: asset.kind, path: source.filePath };
-});
 const audioDetachService = new AudioDetachService({ projects: projectStore, assets: assetLibraryStore });
 const exportJobStore = new ExportJobStore();
 const credentialStore = new CredentialStore(app.getPath('userData'));
-// No user preference can enable this gate. Provider calls require a separate reviewed decision.
-const generationExecutionAllowed = () => REA_GENERATION_POLICY.paidExecutionAllowed;
-const reaVideoAdapter = new MinimaxVideoAdapter(new MinimaxPaygVideoTransport(generationExecutionAllowed,
-  () => credentialStore.getCredentialValue(REA_VIDEO_CREDENTIAL_SLOT)), generationExecutionAllowed);
-const reaGenerationJobs = new ReaGenerationJobStore(join(app.getPath('userData'), 'rea-generation'), reaVideoAdapter);
-const generationFfmpeg = async () => { const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE'); return ffmpeg.executablePath; };
-const generationSourceIdentity = async (plan: ReaGenerationPlan) => captureGenerationSourceIdentity(assetLibraryStore, await generationFfmpeg(), plan);
-const reaGenerationSubmission = new ReaGenerationSubmission(generationExecutionAllowed, reaGenerationJobs, generationSourceIdentity, async plan => {
-  if (!plan.referenceImage) return undefined;
-  return (await resolveGenerationReference(assetLibraryStore, join(app.getPath('userData'), 'rea-generation-images'), await generationFfmpeg(), plan.projectId, plan.referenceImage.assetId)).bytes;
-});
-const reaGenerationResults = new ReaGenerationResultService(join(app.getPath('userData'), 'rea-generation-results'), async () => {
-  const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE'); return ffmpeg.executablePath;
-}, assetLibraryStore);
-const reaGenerationObserver = new ReaGenerationRunner(reaGenerationJobs, reaVideoAdapter, reaGenerationResults, generationExecutionAllowed);
-const reaGeneration = new ReaGenerationService(credentialStore, reaGenerationJobs, async (projectId, assetId) => {
-  const asset = await projectStore.getAsset(projectId, assetId);
-  return asset?.kind === 'video' && await assetLibraryStore.getPlaybackSource(projectId, assetId) !== null;
-}, reaGenerationResults, async (projectId, trackId) => Boolean((await projectStore.open(projectId))?.timeline.tracks.some(t => t.id === trackId && t.kind === 'video')), async (projectId, assetId) => {
-  const ffmpeg = await discoverFfmpeg(); if (ffmpeg.kind === 'unavailable') throw new Error('FFMPEG_UNAVAILABLE');
-  return (await resolveGenerationReference(assetLibraryStore, join(app.getPath('userData'), 'rea-generation-images'), ffmpeg.executablePath, projectId, assetId)).reference;
-}, reaGenerationSubmission, generationSourceIdentity, reaGenerationObserver);
-const jevService = createJevService({ store: credentialStore });
-const jevConfigStore = new JevConfigStore(app.getPath('userData'));
 const subjectTracking = new SubjectTrackingSetting(app.getPath('userData'));
 const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
   new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
 const reelPreviews = new ReelPreviewService(join(app.getPath('userData'), 'reel-previews'), projectId => projectStore.open(projectId),
   async (project, outputPath, signal) => renderSmallVideo(project, await projectStore.resolveDirectory(project.id), outputPath, signal));
 const footageSharing = new FootageSharingStore(app.getPath('userData'));
-let jevCredentialWindow: BrowserWindow | null = null;
 const updaterController = setupUpdater();
 const updaterPromptIo = {
   showMessageBox: (input: Parameters<typeof dialog.showMessageBox>[0]) => dialog.showMessageBox(input),
@@ -255,15 +200,6 @@ const transcriptionService = new TranscriptionService({
   getAsset: (projectId, assetId) => projectStore.getAsset(projectId, assetId),
   openAsset: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
 });
-const resultAssetImportService = new ResultAssetImportService({
-  assets: assetLibraryStore,
-  resolveRecordingSource: (sessionId) => {
-    const result = recordingStore.getResult(sessionId);
-    return result === null
-      ? null
-      : { sourcePath: result.outputPath, displayName: result.fileName, kind: 'video', mimeType: 'video/webm' };
-  }
-});
 const exportIpcService = new ExportIpcService({
   selectGpuEncoder: selectGpuH264Encoder,
   projects: projectStore,
@@ -278,8 +214,8 @@ const exportIpcService = new ExportIpcService({
 
 const publishingService = createPublishingService(credentialStore, exportIpcService, url => shell.openExternal(url), async name => {
   const options = { defaultPath: name, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] };
-  const result = reaAnalysisWindow && !reaAnalysisWindow.isDestroyed()
-    ? await dialog.showSaveDialog(reaAnalysisWindow, options) : await dialog.showSaveDialog(options);
+  const result = workspaceWindow && !workspaceWindow.isDestroyed()
+    ? await dialog.showSaveDialog(workspaceWindow, options) : await dialog.showSaveDialog(options);
   return result.canceled ? undefined : result.filePath;
 });
 const musicFolder = new MusicFolder({ directory: app.getPath('userData'), ffmpegPath: async () => { const ffmpeg = await discoverFfmpeg(); return ffmpeg.kind === 'unavailable' ? null : ffmpeg.executablePath; } });
@@ -445,9 +381,9 @@ const shortsService = new ShortsService({
   },
   detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
     const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new ReaProcessError('runtime-unavailable');
+    if (ffmpeg.kind === 'unavailable') throw new MediaProcessError('runtime-unavailable');
     const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
-    if (!source) throw new ReaProcessError('invalid-media');
+    if (!source) throw new MediaProcessError('invalid-media');
     try {
       return await detectVideoSceneCuts(ffmpeg.executablePath, source.filePath, durationMs, signal);
     } finally {
@@ -455,15 +391,6 @@ const shortsService = new ShortsService({
     }
   }
 });
-
-function resolveRecordingsDirectory(): string {
-  const override = process.env.VIDEO_TOOL_RECORDINGS_DIR;
-  if (typeof override === 'string' && override.trim().length > 0) {
-    return override;
-  }
-
-  return join(app.getPath('userData'), 'recordings');
-}
 
 function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensions: readonly string[]): Electron.FileFilter[] {
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'image') {
@@ -478,21 +405,13 @@ function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensio
   return [{ name: 'Media', extensions: [...extensions] }];
 }
 
-function getScreenPermissionStatus(): string {
-  if (process.platform !== 'darwin') {
-    return 'not-required-by-platform';
-  }
-
-  return systemPreferences.getMediaAccessStatus('screen');
-}
-
 /**
  * Application identity set in code rather than inferred from package metadata.
  * macOS reads the application-menu title from the running bundle, so a dev run
  * still shows Electron; this is what a packaged build and the About panel use.
  */
 const APP_NAME = 'OpenScene';
-let reaAnalysisWindow: BrowserWindow | null = null;
+let workspaceWindow: BrowserWindow | null = null;
 let activeAgentChatSessions: AgentChatSessionManager | null = null;
 /** Window icon for platforms that take one; macOS uses the bundle icon. */
 function appIconPath(): string | undefined {
@@ -525,13 +444,9 @@ function createWindow(): void {
       allowRunningInsecureContent: false
     }
   });
-  reaAnalysisWindow = mainWindow;
-  mainWindow.once('closed', () => { if (reaAnalysisWindow === mainWindow) reaAnalysisWindow = null; });
+  workspaceWindow = mainWindow;
+  mainWindow.once('closed', () => { if (workspaceWindow === mainWindow) workspaceWindow = null; });
   mainWindow.once('ready-to-show', () => {
-    jevCredentialWindow = mainWindow;
-    mainWindow.once('closed', () => {
-      if (jevCredentialWindow === mainWindow) jevCredentialWindow = null;
-    });
     mainWindow.show();
   });
 
@@ -575,65 +490,6 @@ function createWindow(): void {
   void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
 }
 
-async function listWindowSources(): Promise<CaptureSource[]> {
-  const electronSources = await desktopCapturer.getSources({
-    types: ['window'],
-    thumbnailSize: { width: 360, height: 220 },
-    fetchWindowIcons: true
-  });
-
-  const rawSources: RawCaptureSource[] = electronSources.map((source) => {
-    const rawSource: RawCaptureSource = {
-      id: source.id,
-      name: source.name,
-      thumbnailDataUrl: source.thumbnail.toDataURL()
-    };
-
-    if (typeof source.display_id === 'string' && source.display_id.length > 0) {
-      rawSource.displayId = source.display_id;
-    }
-
-    return rawSource;
-  });
-
-  return sourceCatalog.refresh(rawSources);
-}
-
-async function isSourceStillAvailable(sourceId: string): Promise<boolean> {
-  const electronSources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } });
-  return electronSources.some((source) => source.id === sourceId);
-}
-
-function installDisplayMediaHandler(): void {
-  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-    void (async () => {
-      if (!request.videoRequested || request.audioRequested) {
-        callback({});
-        return;
-      }
-
-      const selectedSource = sourceCatalog.getSelected();
-      if (selectedSource === null) {
-        callback({});
-        return;
-      }
-
-      const electronSources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } });
-      const matchingSource = electronSources.find((source) => source.id === selectedSource.id);
-      if (matchingSource === undefined) {
-        sourceCatalog.clearSelected();
-        callback({});
-        return;
-      }
-
-      callback({ video: matchingSource });
-    })().catch((error: unknown) => {
-      console.error('Display media request failed:', error);
-      callback({});
-    });
-  });
-}
-
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
   const followSubject = createSubjectFollower(projectStore, () => subjectTracking.mode);
@@ -646,33 +502,19 @@ async function installIpcHandlers(): Promise<void> {
     const chosen = await dialog.showOpenDialog({ title: 'Add a font', properties: ['openFile'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf'] }] });
     return chosen.canceled || !chosen.filePaths[0] ? { ok: true, value: null } : customTitleFonts.add(chosen.filePaths[0]);
   });
-  registerCaptureIpcHandlers({
-    ipcMain,
-    shell,
-    sourceCatalog,
-    recordingStore,
-    getSettings: (): AppSettings => ({
-      recordingsPath: recordingStore.directory,
-      screenPermission: getScreenPermissionStatus(),
-      platform: process.platform
-    }),
-    listWindowSources,
-    isSourceStillAvailable
-  });
   registerTimelineIpcHandlers(ipcMain, timelineIpcService);
   registerAudioDetachIpcHandler(ipcMain, audioDetachService);
   registerTranscriptionIpcHandlers(ipcMain, transcriptionService);
   registerLocalRuntimeInstaller(ipcMain, app.isPackaged ? process.resourcesPath : app.getAppPath(),
     app.getPath('userData'), () => transcriptionService.runtimeStatus());
-  registerResultAssetImportHandlers(ipcMain, resultAssetImportService);
   registerUpdaterIpcHandlers(ipcMain, {
     controller: updaterController,
     currentVersion: app.getVersion(),
     listWindows: () => BrowserWindow.getAllWindows()
   });
   registerExportIpcHandlers(ipcMain, exportIpcService);
-  const isWorkspaceSender = (event: Electron.IpcMainInvokeEvent): boolean => reaAnalysisWindow !== null
-    && !reaAnalysisWindow.isDestroyed() && event.sender === reaAnalysisWindow.webContents && event.senderFrame === event.sender.mainFrame;
+  const isWorkspaceSender = (event: Electron.IpcMainInvokeEvent): boolean => workspaceWindow !== null
+    && !workspaceWindow.isDestroyed() && event.sender === workspaceWindow.webContents && event.senderFrame === event.sender.mainFrame;
   ipcMain.handle(PUBLISH_CHANNELS.accounts, event => isWorkspaceSender(event) ? publishingService.accounts() : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
   for (const action of ['connect', 'disconnect', 'upload', 'saveFile'] as const) {
     ipcMain.handle(PUBLISH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
@@ -687,8 +529,8 @@ async function installIpcHandlers(): Promise<void> {
     ipcMain.handle(EXPORT_FOLDER_CHANNELS[action], async event => {
       if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted export folder request.');
       try {
-        if (action === 'choose' && reaAnalysisWindow) {
-          const chosen = await dialog.showOpenDialog(reaAnalysisWindow, { title: 'Choose where to save exported videos', defaultPath: app.getPath('videos'), properties: ['openDirectory', 'createDirectory'] });
+        if (action === 'choose' && workspaceWindow) {
+          const chosen = await dialog.showOpenDialog(workspaceWindow, { title: 'Choose where to save exported videos', defaultPath: app.getPath('videos'), properties: ['openDirectory', 'createDirectory'] });
           if (!chosen.canceled && chosen.filePaths[0]) await exportFolder.choose(chosen.filePaths[0]);
         } else if (action === 'reset') await exportFolder.reset();
         return ok(await exportFolder.status());
@@ -699,8 +541,8 @@ async function installIpcHandlers(): Promise<void> {
     ipcMain.handle(MUSIC_FOLDER_CHANNELS[action], async event => {
       if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
       try {
-        if (action === 'choose' && reaAnalysisWindow) {
-          const chosen = await dialog.showOpenDialog(reaAnalysisWindow, { title: 'Choose the folder with your songs', defaultPath: app.getPath('music'), properties: ['openDirectory'] });
+        if (action === 'choose' && workspaceWindow) {
+          const chosen = await dialog.showOpenDialog(workspaceWindow, { title: 'Choose the folder with your songs', defaultPath: app.getPath('music'), properties: ['openDirectory'] });
           if (!chosen.canceled && chosen.filePaths[0]) await musicFolder.choose(chosen.filePaths[0]);
         } else if (action === 'refresh') void musicFolder.refresh();
         else if (action === 'forget') await musicFolder.forget();
@@ -716,12 +558,10 @@ async function installIpcHandlers(): Promise<void> {
   });
   ipcMain.handle(MUSIC_FOLDER_CHANNELS.use, (event, payload: unknown) => isWorkspaceSender(event)
     ? useMusicFolderSong({ folder: musicFolder, projects: projectStore, assets: assetLibraryStore }, payload) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
-  registerReaAnalysisIpc({ service: reaAnalysis, ipcMain, getOwnWindow: () => reaAnalysisWindow });
-  registerReaGenerationIpc({ service: reaGeneration, ipcMain, getOwnWindow: () => reaAnalysisWindow });
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
   ipcMain.handle(PRODUCTION_ASSET_CHANNELS.generateImage, (event, payload: unknown) => {
-    if (reaAnalysisWindow === null || reaAnalysisWindow.isDestroyed() ||
-      event.sender !== reaAnalysisWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    if (workspaceWindow === null || workspaceWindow.isDestroyed() ||
+      event.sender !== workspaceWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
       return fail('INVALID_INPUT', 'Open the OpenScene workspace to generate a reference image.');
     }
     return productionAssets.generateImage(payload);
@@ -835,8 +675,8 @@ async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.shortsMaterialize, (_event, payload: unknown) => shortsService.materialize(payload));
   ipcMain.handle(IPC_CHANNELS.shortsExport, (_event, payload: unknown) => shortsService.export(payload));
   ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (event, payload: unknown) => {
-    if (reaAnalysisWindow === null || reaAnalysisWindow.isDestroyed() || event.sender !== reaAnalysisWindow.webContents ||
-      event.senderFrame !== reaAnalysisWindow.webContents.mainFrame) return fail('INVALID_INPUT', 'Untrusted usage request.');
+    if (workspaceWindow === null || workspaceWindow.isDestroyed() || event.sender !== workspaceWindow.webContents ||
+      event.senderFrame !== workspaceWindow.webContents.mainFrame) return fail('INVALID_INPUT', 'Untrusted usage request.');
     if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
     try {
       const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
@@ -859,18 +699,15 @@ async function installIpcHandlers(): Promise<void> {
     registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
   });
 
-  registerJevCredentialIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: jevService });
-  registerJevConfigIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: jevConfigStore });
-  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: {
+  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => workspaceWindow, store: {
     get claudeAllowed() { return footageSharing.claudeAllowed; },
     set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; }
   } });
-  registerClipNotesIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: clipNotes });
+  registerClipNotesIpc({ ipcMain, getOwnWindow: () => workspaceWindow, service: clipNotes });
 
   ipcMain.handle(IPC_CHANNELS.getProviderCredentials, async () => {
     try {
       const status = await credentialStore.getCredentialStatus();
-      delete status[REA_VIDEO_CREDENTIAL_SLOT];
       for (const key of Object.keys(status)) {
         if (key.startsWith(PUBLISH_CREDENTIAL_PREFIX) || key.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) delete status[key];
       }
@@ -885,8 +722,6 @@ async function installIpcHandlers(): Promise<void> {
     if (provider.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use video generation connection operations.');
     if (provider.startsWith(PUBLISH_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use publishing account operations.');
     if (provider.startsWith('@accounts/')) return fail('PERMISSION_DENIED', 'Use provider account operations.');
-    if (provider === REA_VIDEO_CREDENTIAL_SLOT) return fail('PERMISSION_DENIED', 'Use the dedicated video credential operation.');
-    if (provider === 'typesafe-jev') return fail('PERMISSION_DENIED', 'Use the dedicated Jev credential operation.');
     try {
       providerRequestUsage.invalidate();
       await credentialStore.setCredential(provider, apiKey);
@@ -1006,13 +841,13 @@ async function installIpcHandlers(): Promise<void> {
   });
   const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle, mcpServerInstance);
   activeAgentChatSessions = agentChatSessions;
-  registerLocalChatRuntimeSetup(ipcMain, event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
-    && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame);
+  registerLocalChatRuntimeSetup(ipcMain, event => workspaceWindow !== null && !workspaceWindow.isDestroyed()
+    && event.sender === workspaceWindow.webContents && event.senderFrame === workspaceWindow.webContents.mainFrame);
   registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore), {
     cancelChannel: IPC_CHANNELS.agentChatCancel,
     planner: new AgentTaskPlanner(projectStore, createAgentChatModel([], credentialStore, chatGptOAuthService)),
-    isTrustedSender: event => reaAnalysisWindow !== null && !reaAnalysisWindow.isDestroyed()
-      && event.sender === reaAnalysisWindow.webContents && event.senderFrame === reaAnalysisWindow.webContents.mainFrame
+    isTrustedSender: event => workspaceWindow !== null && !workspaceWindow.isDestroyed()
+      && event.sender === workspaceWindow.webContents && event.senderFrame === workspaceWindow.webContents.mainFrame
   });
 }
 
@@ -1024,7 +859,6 @@ app.setAboutPanelOptions({
 });
 
 app.whenReady().then(async () => {
-  await jevConfigStore.load();
   await footageSharing.load();
   void peopleRemoval.tidyOnce();
   await musicFolder.load();
@@ -1037,7 +871,6 @@ app.whenReady().then(async () => {
       console.error('Update check failed:', error);
     });
   });
-  installDisplayMediaHandler();
   registerTimelineAssetProtocol({
     openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
     openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId),
@@ -1099,8 +932,6 @@ app.on('before-quit', event => {
     exportIpcService.shutdown(),
     transcriptionService.shutdown(),
     audioDetachService.shutdown(),
-    reaAnalysis.dispose(),
-    reaGeneration.dispose(),
     localProcesses.shutdown()
   ]);
   const finish = (): void => {

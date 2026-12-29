@@ -1,12 +1,5 @@
 # Upstream pins
 
-## rea-video audit resources
-
-https://github.com/JuneYaooo/rea-video at exact commit
-`c11f1bd8fd3edd26a40e8f45be828be685417700`. Included LICENSE/NOTICE/pyproject
-bytes and SHA-256 are recorded in `resources/rea-video/UPSTREAM.json`.
-This is an attribution/dependency snapshot, not an installed upstream Python runtime.
-
 ## Editor presentation (OpenScene-owned)
 
 The former `external/opencut` submodule has been removed. OpenScene owns its editor workbench layout and accessible presentation components in `src/renderer/src/editor/workbench/`, as well as the timeline model, editing rules, project storage, source inspection, assistant, and FFmpeg export. See `docs/adr/0002-openscene-owned-editor-surface.md`.

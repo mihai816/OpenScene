@@ -35,7 +35,7 @@ Applied in order, with no conflicts and no skipped equivalent patches:
 | `f7c2128` | Single project sidebar, full-window native onboarding, remove CUA |
 
 The integration additionally removes the obsolete mobile parity requirement from
-the PR template. Generic Jev credential/config persistence remains; the CUA-only
+the PR template. The CUA-only
 observation hooks and UI are removed as authorized. Generic structured editing
 approval/cancellation, main-process path/credential boundaries, shared history,
 manual save races, source epochs and durable Shorts output checks remain covered

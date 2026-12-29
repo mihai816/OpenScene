@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { publicGenerationAddress, publicHttpsTransport } from './reaGenerationDownload';
+import { isPublicAddress, publicHttpsTransport } from './publicDownload';
 
 const transport = publicHttpsTransport('text/html, image/png, image/jpeg, image/webp');
 const REDIRECT = new Set([301, 302, 303, 307, 308]);
@@ -25,7 +25,7 @@ function readPublicResource(url: URL, formats: readonly string[], maxBytes: numb
       const addresses = (await transport.resolve(url.hostname)).filter(address => isIP(address) === 4);
       localSignal.throwIfAborted();
       const address = addresses[0];
-      if (!address || !addresses.every(publicGenerationAddress)) throw new Error(PUBLIC_PAGE_ERROR);
+      if (!address || !addresses.every(isPublicAddress)) throw new Error(PUBLIC_PAGE_ERROR);
       const response = await transport.open(url, address, localSignal);
       try {
         if (response.remoteAddress !== address) throw new Error(PUBLIC_PAGE_ERROR);

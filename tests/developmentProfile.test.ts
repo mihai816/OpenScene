@@ -27,7 +27,6 @@ describe('development profile', () => {
     const main = readFileSync(resolve(process.cwd(), 'src/main/index.ts'), 'utf8');
     const applied = main.indexOf("app.setPath('userData'");
     expect(applied).toBeGreaterThan(-1);
-    expect(applied).toBeLessThan(main.indexOf('new RecordingFileStore('));
     expect(applied).toBeLessThan(main.indexOf('new ProjectLocationRegistry('));
   });
 });

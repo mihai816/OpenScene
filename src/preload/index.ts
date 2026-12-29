@@ -3,14 +3,12 @@ import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, Sp
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../shared/googleFlow';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
-import { REA_ANALYSIS_CHANNELS, type ReaAnalysisInput, type ReaAnalysisJob, type ReaAnalysisRuntime, type ReaPrepareImportInput } from '../shared/reaVideoAnalysis';
 import { EXPORT_FOLDER_CHANNELS, type ExportFolderStatus } from '../shared/exportFolder';
 import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../shared/musicFolder';
 import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../shared/instagramSounds';
 import { PUBLISH_CHANNELS, type ConnectPublishAccount, type PublishAccount, type PublishPlatform, type PublishReceipt, type PublishVideo } from '../shared/publishing';
 import { PRODUCTION_ASSET_CHANNELS, type ImportShotReferenceInput, type GenerateReferenceImageInput } from '../shared/productionAssets';
 import { COMFY_SHOT_CHANNELS, type ComfyShotJob, type ComfyShotStart, type ComfyShotJobRequest } from '../shared/comfyShot';
-import { REA_GENERATION_CHANNELS, type ReaGenerationApi } from '../shared/reaGenerationApi';
 
 import type {
   AgentChatApprovalInput,
@@ -35,26 +33,9 @@ import type { SaveAiProjectDocumentInput } from '../shared/aiProjectDomain';
 import type { ExportJobActionInput, LocalExportJob, LocalFfmpegRuntimeStatus, StartExportJobInput } from '../shared/exportTypes';
 import type { AgentExtensionAction, AgentExtensionSummary } from '../shared/agentExtensions';
 import { IPC_CHANNELS } from '../shared/ipc';
-import { JEV_CREDENTIAL_CHANNELS, type JevCredentialApi } from '../shared/jevCredentials';
-import { JEV_CONFIG_CHANNELS, type JevConfigApi } from '../shared/jevConfig';
 import { CLIP_NOTES_CHANNELS, type ClipNotesApi } from '../shared/clipNotes';
 import { FOOTAGE_SHARING_CHANNELS, type FootageSharingApi } from '../shared/footageSharing';
-import type {
-  AbortRecordingInput,
-  ApiResponse,
-  AppSettings,
-  AppendRecordingChunkInput,
-  CaptureSource,
-  ChunkAck,
-  FinishRecordingInput,
-  RecordingResult,
-  RecordingSession,
-  ResultActionInput,
-  SelectSourceInput,
-  SourceAvailability,
-  SourceAvailabilityInput,
-  StartRecordingInput
-} from '../shared/models';
+import type { ApiResponse } from '../shared/models';
 import type { ChatGptOAuthStatus, OpenAiAuthMode } from '../shared/openAiAuth';
 import type { TimelineMenuCommandId, TimelineMenuState } from '../shared/timelineMenuCommands';
 import { parseTimelineMenuCommandId } from '../shared/timelineMenuCommands';
@@ -72,7 +53,6 @@ import type {
   DetachVideoAudioResult,
   GetAssetPlaybackUrlInput,
   ImportProjectAssetsInput,
-  ImportRecordingResultAssetInput,
   LocalProjectSnapshot,
   LocalProjectSummary,
   MediaAsset,
@@ -96,13 +76,8 @@ type AssetPlaybackUrl = {
   readonly url: string;
 };
 
-export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSharingApi, ClipNotesApi, ReaGenerationApi {
+export interface VideoToolApi extends FootageSharingApi, ClipNotesApi {
   discoverOllama(input: { readonly baseUrl: string }): Promise<ApiResponse<import('../shared/ollamaModels').OllamaDiscovery>>;
-  reaAnalysisRuntime(): Promise<ApiResponse<ReaAnalysisRuntime>>;
-  reaAnalysisStart(input: ReaAnalysisInput): Promise<ApiResponse<ReaAnalysisJob>>;
-  reaAnalysisGet(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
-  reaAnalysisCancel(input: { readonly jobId: string }): Promise<ApiResponse<ReaAnalysisJob>>;
-  reaAnalysisPrepareImport(input: ReaPrepareImportInput): Promise<ApiResponse<readonly unknown[]>>;
   listPublishingAccounts(): Promise<ApiResponse<readonly PublishAccount[]>>;
   connectPublishingAccount(input: ConnectPublishAccount): Promise<ApiResponse<PublishAccount>>;
   disconnectPublishingAccount(platform: PublishPlatform): Promise<ApiResponse<{ disconnected: boolean }>>;
@@ -170,17 +145,6 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   onTimelineMenuCommand(listener: (commandId: TimelineMenuCommandId) => void): () => void;
   onProjectTimelineChanged(listener: (projectId: string) => void): () => void;
   updateTimelineMenuState(state: TimelineMenuState): void;
-  getSettings(): Promise<ApiResponse<AppSettings>>;
-  listSources(): Promise<ApiResponse<CaptureSource[]>>;
-  selectSource(input: SelectSourceInput): Promise<ApiResponse<CaptureSource>>;
-  getSelectedSource(): Promise<ApiResponse<CaptureSource | null>>;
-  checkSelectedSource(input: SourceAvailabilityInput): Promise<ApiResponse<SourceAvailability>>;
-  startRecording(input: StartRecordingInput): Promise<ApiResponse<RecordingSession>>;
-  appendRecordingChunk(input: AppendRecordingChunkInput): Promise<ApiResponse<ChunkAck>>;
-  finishRecording(input: FinishRecordingInput): Promise<ApiResponse<RecordingResult>>;
-  abortRecording(input: AbortRecordingInput): Promise<ApiResponse<{ aborted: boolean }>>;
-  openResult(input: ResultActionInput): Promise<ApiResponse<{ opened: boolean }>>;
-  revealResult(input: ResultActionInput): Promise<ApiResponse<{ revealed: boolean }>>;
   listProjects(): Promise<ApiResponse<readonly LocalProjectSummary[]>>;
   createProject(input: CreateProjectInput): Promise<ApiResponse<CreateProjectResult>>;
   createEditVersion(input: OpenProjectInput): Promise<ApiResponse<LocalProjectSnapshot>>;
@@ -198,7 +162,6 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   importDroppedAssets(projectId: string, files: readonly File[]): Promise<ApiResponse<ImportProjectAssetsResult>>;
-  importRecordingResultAsset(input: ImportRecordingResultAssetInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
@@ -286,24 +249,6 @@ function parseUpdaterSnapshot(payload: unknown): UpdaterSnapshot | null {
 
 const videoTool: VideoToolApi = {
   discoverOllama: (input) => ipcRenderer.invoke(IPC_CHANNELS.ollamaDiscover, input),
-  reaAnalysisRuntime: () => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.runtime),
-  reaGenerationStatus: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.status),
-  reaGenerationSetCredential: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.setCredential, input),
-  reaGenerationClearCredential: () => ipcRenderer.invoke(REA_GENERATION_CHANNELS.clearCredential),
-  reaGenerationPrepare: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepare, input),
-  reaGenerationGet: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.get, input),
-  reaGenerationCancel: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.cancel, input),
-  reaGenerationGetResult: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.getResult, input),
-  reaGenerationAssemble: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.assemble, input),
-  reaGenerationPrepareImport: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.prepareImport, input),
-  reaGenerationReference: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.reference, input),
-  reaGenerationSubmit: input => ipcRenderer.invoke(REA_GENERATION_CHANNELS.submit, input),
-  reaAnalysisStart: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.start, input),
-  reaAnalysisGet: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.get, input),
-  reaAnalysisCancel: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.cancel, input),
-  reaAnalysisPrepareImport: input => ipcRenderer.invoke(REA_ANALYSIS_CHANNELS.prepareImport, input),
-  getJevConfig: () => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.get),
-  setJevConfig: config => ipcRenderer.invoke(JEV_CONFIG_CHANNELS.set, config),
   getClaudeFootageAllowed: () => ipcRenderer.invoke(FOOTAGE_SHARING_CHANNELS.get),
   setClaudeFootageAllowed: allowed => ipcRenderer.invoke(FOOTAGE_SHARING_CHANNELS.set, allowed),
   getClipNotesSettings: () => ipcRenderer.invoke(CLIP_NOTES_CHANNELS.settings),
@@ -311,9 +256,6 @@ const videoTool: VideoToolApi = {
   clipNotesStatus: projectId => ipcRenderer.invoke(CLIP_NOTES_CHANNELS.status, projectId),
   clipNotesAct: (projectId, action, assetId) => ipcRenderer.invoke(CLIP_NOTES_CHANNELS.act, projectId, action, assetId),
   clipNotesCorrect: (projectId, assetId, what) => ipcRenderer.invoke(CLIP_NOTES_CHANNELS.correct, projectId, assetId, what),
-  getJevCredentialStatus: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.status),
-  setJevCredential: apiKey => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.set, apiKey),
-  clearJevCredential: () => ipcRenderer.invoke(JEV_CREDENTIAL_CHANNELS.clear),
   listPublishingAccounts: () => ipcRenderer.invoke(PUBLISH_CHANNELS.accounts),
   connectPublishingAccount: input => ipcRenderer.invoke(PUBLISH_CHANNELS.connect, input),
   disconnectPublishingAccount: platform => ipcRenderer.invoke(PUBLISH_CHANNELS.disconnect, platform),
@@ -396,20 +338,6 @@ const videoTool: VideoToolApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.projectTimelineChanged, subscription);
   },
   updateTimelineMenuState: (state) => ipcRenderer.send(IPC_CHANNELS.timelineMenuState, state),
-  getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getSettings) as Promise<ApiResponse<AppSettings>>,
-  listSources: () => ipcRenderer.invoke(IPC_CHANNELS.listSources) as Promise<ApiResponse<CaptureSource[]>>,
-  selectSource: (input) => ipcRenderer.invoke(IPC_CHANNELS.selectSource, input) as Promise<ApiResponse<CaptureSource>>,
-  getSelectedSource: () => ipcRenderer.invoke(IPC_CHANNELS.getSelectedSource) as Promise<ApiResponse<CaptureSource | null>>,
-  checkSelectedSource: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.checkSelectedSource, input) as Promise<ApiResponse<SourceAvailability>>,
-  startRecording: (input) => ipcRenderer.invoke(IPC_CHANNELS.startRecording, input) as Promise<ApiResponse<RecordingSession>>,
-  appendRecordingChunk: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.appendRecordingChunk, input) as Promise<ApiResponse<ChunkAck>>,
-  finishRecording: (input) => ipcRenderer.invoke(IPC_CHANNELS.finishRecording, input) as Promise<ApiResponse<RecordingResult>>,
-  abortRecording: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.abortRecording, input) as Promise<ApiResponse<{ aborted: boolean }>>,
-  openResult: (input) => ipcRenderer.invoke(IPC_CHANNELS.openResult, input) as Promise<ApiResponse<{ opened: boolean }>>,
-  revealResult: (input) => ipcRenderer.invoke(IPC_CHANNELS.revealResult, input) as Promise<ApiResponse<{ revealed: boolean }>>,
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.projectsList) as Promise<ApiResponse<readonly LocalProjectSummary[]>>,
   createProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreate, input) as Promise<ApiResponse<CreateProjectResult>>,
   createEditVersion: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsCreateEditVersion, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
@@ -430,8 +358,6 @@ const videoTool: VideoToolApi = {
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   importDroppedAssets: (projectId, files) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImportDropped, { projectId, filePaths: files.map(file => webUtils.getPathForFile(file)) }) as Promise<ApiResponse<ImportProjectAssetsResult>>,
-  importRecordingResultAsset: (input) =>
-    ipcRenderer.invoke(IPC_CHANNELS.projectRecordingResultImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   removeProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetRemove, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   listProjectSubtitles: projectId => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitlesList, projectId),
   revealProjectSubtitle: (projectId, id) => ipcRenderer.invoke(IPC_CHANNELS.projectSubtitleReveal, projectId, id),

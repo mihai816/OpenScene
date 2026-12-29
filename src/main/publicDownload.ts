@@ -3,16 +3,8 @@ import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { open, rm } from 'node:fs/promises';
 
-// Public primary-documentation examples establish this exact hostname only.
-// Unknown result CDNs fail closed until independently reviewed; no wildcard.
-const OFFICIAL_CDN = 'cdn.hailuoai.com';
 const MAX_BYTES = 100_000_000;
-export function generationResultUrl(value: string): URL {
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || url.hostname !== OFFICIAL_CDN || url.port || url.username || url.password || url.hash || value.length > 8192) throw new Error('RESULT_URL_REJECTED');
-  return url;
-}
-export function publicGenerationAddress(address: string): boolean {
+export function isPublicAddress(address: string): boolean {
   // IPv6 is deliberately unsupported rather than accepting an incomplete special-use list.
   if (isIP(address) !== 4) return false;
   const [a = 0, b = 0, c = 0] = address.split('.').map(Number);
@@ -21,7 +13,7 @@ export function publicGenerationAddress(address: string): boolean {
     || a === 100 && b >= 64 && b <= 127 || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100)
     || a === 203 && b === 0 && c === 113);
 }
-export interface GenerationDownloadTransport {
+export interface DownloadTransport {
   resolve(hostname: string): Promise<readonly string[]>;
   open(url: URL, pinnedAddress: string, signal: AbortSignal): Promise<{
     readonly status: number; readonly mimeType: string; readonly contentLength: number | null; readonly location?: string | undefined;
@@ -30,7 +22,7 @@ export interface GenerationDownloadTransport {
   }>;
 }
 /** Main-only, no authentication header ever. DNS result is pinned into TLS lookup. */
-export function publicHttpsTransport(accept: string): GenerationDownloadTransport {
+export function publicHttpsTransport(accept: string): DownloadTransport {
   return {
     resolve: async hostname => (await lookup(hostname, { all: true })).map(x => x.address),
     open: (url, pinnedAddress, signal) => new Promise((resolve, reject) => {
@@ -54,8 +46,6 @@ export function publicHttpsTransport(accept: string): GenerationDownloadTranspor
   };
 }
 
-export const officialGenerationDownloadTransport = publicHttpsTransport('video/mp4');
-
 export function publicVideoResultUrl(value: string): URL {
   const url = URL.parse(value);
   if (!url || url.protocol !== 'https:' || !url.hostname.includes('.') || isIP(url.hostname) ||
@@ -63,24 +53,19 @@ export function publicVideoResultUrl(value: string): URL {
   return url;
 }
 
-export function downloadCloudVideoResult(rawUrl: string, destination: string, signal: AbortSignal): Promise<number> {
-  const transport = publicHttpsTransport('video/mp4, application/octet-stream');
+export function downloadCloudVideoResult(rawUrl: string, destination: string, signal: AbortSignal,
+  transport: DownloadTransport = publicHttpsTransport('video/mp4, application/octet-stream')): Promise<number> {
   return downloadBoundedVideo(rawUrl, destination, signal, transport, publicVideoResultUrl, ['video/mp4', 'application/octet-stream']);
 }
 
-export async function downloadGenerationResult(rawUrl: string, destination: string, signal: AbortSignal,
-  transport: GenerationDownloadTransport = officialGenerationDownloadTransport): Promise<number> {
-  return downloadBoundedVideo(rawUrl, destination, signal, transport, generationResultUrl, ['video/mp4']);
-}
-
 async function downloadBoundedVideo(rawUrl: string, destination: string, signal: AbortSignal,
-  transport: GenerationDownloadTransport, validateUrl: (value: string) => URL, formats: readonly string[]): Promise<number> {
+  transport: DownloadTransport, validateUrl: (value: string) => URL, formats: readonly string[]): Promise<number> {
   const controller = new AbortController();
   const abort = () => controller.abort(); signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) controller.abort();
   const timer = setTimeout(abort, 60000);
   let file: Awaited<ReturnType<typeof open>> | undefined;
-  let response: Awaited<ReturnType<GenerationDownloadTransport['open']>> | undefined;
+  let response: Awaited<ReturnType<DownloadTransport['open']>> | undefined;
   let created = false;
   const bounded = async <T>(promise: Promise<T>): Promise<T> => {
     let stop: () => void = () => {};
@@ -96,7 +81,7 @@ async function downloadBoundedVideo(rawUrl: string, destination: string, signal:
     const url = validateUrl(rawUrl);
     const addresses = await bounded(transport.resolve(url.hostname));
     const selected = addresses[0];
-    if (controller.signal.aborted || !selected || !addresses.every(publicGenerationAddress)) throw new Error('RESULT_DNS_REJECTED');
+    if (controller.signal.aborted || !selected || !addresses.every(isPublicAddress)) throw new Error('RESULT_DNS_REJECTED');
     const opening = transport.open(url, selected, controller.signal);
     // A non-cooperative injected transport cannot leak a late response/socket.
     void opening.then(value => { if (controller.signal.aborted) value.close(); }, () => undefined);

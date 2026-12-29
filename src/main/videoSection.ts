@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runReaProcess } from './reaVideoAnalysisProcess';
+import { runMediaProcess } from './mediaProcess';
 
 const SECTION_TIMEOUT_MS = 15 * 60_000;
 
@@ -16,7 +16,7 @@ export async function extractVideoSection(ffmpegPath: string, filePath: string, 
   const discard = (): Promise<void> => rm(directory, { recursive: true, force: true });
   try {
     const path = join(directory, 'section.mp4');
-    await runReaProcess(ffmpegPath, [
+    await runMediaProcess(ffmpegPath, [
       '-nostdin', '-hide_banner', '-v', 'error', '-protocol_whitelist', 'file',
       '-ss', (section.startMs / 1000).toFixed(3), '-i', filePath, '-t', ((section.endMs - section.startMs) / 1000).toFixed(3),
       '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',

@@ -8,9 +8,9 @@ The product edits supplied media through Timeline, a node Canvas and an editing 
 
 The desktop process boundary and shared core are organized as follows:
 
-- `src/main/`: Electron main process. Owns desktop capture selection, OS permissions, local file access, project storage, FFmpeg export jobs, local transcription jobs, app menu wiring, and shell open or reveal actions.
+- `src/main/`: Electron main process. Owns local file access, project storage, FFmpeg export jobs, local transcription jobs, app menu wiring, and shell open or reveal actions.
 - `src/preload/`: typed bridge. Exposes the narrow `window.videoTool` API and never exposes raw `ipcRenderer`.
-- `src/renderer/`: React UI. Owns capture controls, project timeline editing, Program Monitor preview, canvas UI, and editor state.
+- `src/renderer/`: React UI. Owns project timeline editing, Program Monitor preview, canvas UI, and editor state.
 - `src/shared/`: IPC names, validators, timeline models, export types, and provider seam types shared across main, preload, renderer, and tests.
 
 ## Commands
@@ -38,7 +38,7 @@ npm run build
 
 - Keep `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`, and blocked window navigation.
 - File paths, FFmpeg executable paths, FFmpeg argv, transcription input paths, and export paths stay in the main process. The renderer gets typed job status and open or reveal actions.
-- OpenScene stores recordings, projects, imported assets, transcripts and exports locally under Electron `userData` unless an explicit local override exists.
+- OpenScene stores projects, imported assets, transcripts and exports locally under Electron `userData` unless an explicit local override exists.
 - Local storage/export does not imply all agent requests are local. The desktop can call the selected model provider with authorized context; desktop multimodal requests can include sampled frames and transcripts. Preserve existing approval gates and credential boundaries.
 - Desktop has no analytics or general cloud-media storage service. Packaged desktop builds have explicit update checks/download/install controls; do not describe that as background automatic installation.
 - Agent support follows [capabilities and boundaries](docs/hybrid-ai-editor-direction.md): local models are user-configured and connected providers use the app's authorization flow.
