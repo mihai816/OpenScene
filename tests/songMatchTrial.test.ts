@@ -45,7 +45,7 @@ describe.skipIf(!out || !env.OPENSCENE_MATCH_SONGS)('an order that fits the song
     const modelFor = (id: string): FootageModel => claudeFootageModel(id, () => true, invokeLocalChat) as FootageModel, model = modelFor(env.OPENSCENE_MATCH_MODEL ?? `${CLAUDE_CODE_CHAT_MODEL_ID}/sonnet`), project = (await projects.open(projectId))!;
     const whisper = env.OPENSCENE_MATCH_WHISPER ? await resolveWhisperCppRuntime({ workingDirectory: env.OPENSCENE_MATCH_WHISPER }) : null;
     if (whisper && !whisper.runtime) throw new Error(whisper.status.reason);
-    const arrange = createReelArranger(whisper?.runtime ? { words: async (id, song, signal) => {
+    const arrange = createReelArranger(whisper?.runtime ? { wordsAllowed: () => true, words: async (id, song, signal) => {
       const source = (await openAsset(id, song.assetId))!, started = Date.now();
       try {
         const cues = await transcribeOpenedAsset({ source, sourceFileName: song.name, ffmpegPath, runtime: whisper.runtime!, language: 'auto', range: { startMs: 0, endMs: Math.min(song.songMs, 180_000) }, signal, onStage: () => undefined, onProgress: () => undefined });
