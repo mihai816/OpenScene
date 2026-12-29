@@ -60,6 +60,7 @@ import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
 import { readFlicker, readMotionFrames, readSharpness } from './motionProfile';
 import { readSoundEnergy, readSoundPeaks, VOICE_BAND } from './audioAnalysis';
 import { PEAKS_PER_SECOND } from '../shared/audioPeaks';
+import { createReelArranger } from './reelArranger';
 import { TemplateReelError, TemplateReelService } from './templateReelService';
 import { parseReelReviewInput } from '../shared/reelReview';
 import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
@@ -348,6 +349,10 @@ const reelService = new ReelService({
 });
 
 const templateReels = new TemplateReelService({
+  arrange: createReelArranger({ wordsAllowed: () => footageSharing.songWordsAllowed, words: async (projectId, song, signal) => {
+    const heard = await transcriptionService.transcribeWords({ projectId, assetId: song.assetId, startMs: 0, endMs: Math.min(song.songMs, 180_000), language: 'auto', signal });
+    return heard.success ? heard.cues.map(cue => ({ atMs: cue.startMs, text: cue.text })) : null;
+  } }),
   songTempo: async (id, signal) => {
     const ffmpeg = await discoverFfmpeg();
     return ffmpeg.kind === 'unavailable' ? null : instagramSongTempo(instagramSounds.preview, id, ffmpeg.executablePath, signal);
@@ -865,7 +870,8 @@ async function installIpcHandlers(): Promise<void> {
   registerJevConfigIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: jevConfigStore });
   registerFootageSharingIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, store: {
     get claudeAllowed() { return footageSharing.claudeAllowed; },
-    set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; }
+    set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; },
+    get songWordsAllowed() { return footageSharing.songWordsAllowed; }, setSongWords: allowed => footageSharing.setSongWords(allowed)
   } });
   registerClipNotesIpc({ ipcMain, getOwnWindow: () => jevCredentialWindow, service: clipNotes });
 
