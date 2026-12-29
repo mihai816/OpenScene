@@ -39,6 +39,7 @@ Checked on 29 December 2026 with automated tests and a stand-in model: the voice
 | Wait for it | About six seconds. Opens on a glimpse of the reaction, counts up what may have caused it, and gives the answer on the drop. | 1–4 clips with a reveal, reaction or surprise |
 | Pick one | Every clip gets a number, then all of them side by side. It ends with a cheeky verdict, after a real laugh when a clip has one. | 3–6 things to choose from: outfits, gifts, meals, places |
 | A day in seconds | Starts with a question about one thing in your clips, answers it for each of the others as a running joke, and ends on it. Dull clips are short or left out. | 3–14 clips from one day or trip |
+| Clean cut | No words on screen. Opens on the best moment, then goes through your clips in the order you filmed them, one calm shot of about three seconds at its real speed for each, and stays twice as long on the last one. Wide videos stay whole. It is cut to a song of yours; without one you hear the clips. | 3–20 clips from one day, session or trip, imported in the order they were filmed. Needs a model that can see |
 
 Film with the camera on a stand for the exercise templates. A moving camera hides the repetitions.
 
@@ -75,11 +76,14 @@ The feeling decides the format:
 
 | Feeling | Footage | Template |
 |---|---|---|
+| Real and close: "I was there with them" | Clips from one day, session or trip, in the order they were filmed | Clean cut |
 | Proud of the effort | One person fresh and near the end, or a whole set that gets hard and is finished | First rep, last rep; Count the reps |
 | Together | Several people sharing one thing, faces in view | Which one are you?; Rep relay |
 | Delight | A real reaction, reveal or surprise | Wait for it |
 | A good day | Clips from one day, trip or event | A day in seconds |
 | A friendly game | People or things to compare side by side | Who did it best?; Pick one |
+
+*Clean cut* comes first. The agent takes it when you leave the style open, or ask for something clean, refined, cinematic, calm, natural or without text. The other rows are for when you ask for what they have: words on screen, a question, a count, a game or names.
 
 The voice:
 
@@ -122,7 +126,7 @@ OPENSCENE_TRIAL_FOOTAGE=E:/clips OPENSCENE_TRIAL_OUT=E:/trial OPENSCENE_TRIAL_MO
 - It imports the clips and songs once into a project store under the output folder, never into OpenScene's own data, and writes the clip notes with the first model.
 - Every request is put to every model in a chat of its own. It approves saving the reel and edits to it, and nothing else.
 - The newest version each chat saved is exported to `reels/`, with a text file of every step beside it. `review.html` shows the reels of one request side by side, with a choice, a box for notes and a button that copies the review as text.
-- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame). A second run makes only the reels that are missing.
+- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), and `clean` asks for reels without text, in each of the three ways and to a named song. A second run makes only the reels that are missing.
 - It sends pictures of the footage to the model that is named, as the app does once **Let Claude look at my footage** is on.
 
 ### How this was checked
@@ -164,6 +168,8 @@ A reel is upright, and most cameras film wide. Choose **Picture** beside **Look*
 
 The choice changes only shots that fill the screen and come from a video that is wide. Upright videos stay as they are. So do the rows, tiles and windows that a format places itself: *Who did it best?*, *Pick one* and *Rep relay* already show wide videos whole. A run of fewer than three shots, or a video too short to stay for three cuts, is shown whole over a soft copy instead of in a row.
 
+*Clean cut* keeps the whole picture over a soft copy of itself when nothing is chosen, so **Whole picture, soft behind** is its empty choice and **Fill the screen** has to be chosen. Below each other its shots turn about twice as often, because three are in view at once.
+
 In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is always 1080 by 1920. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
 
 ## How long the reel is
@@ -199,7 +205,7 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 ## Which model it uses
 
 - *Who did it best?*, *Rep relay* and *Count the reps* find repetitions by measuring movement on this computer. They work without any model. With one that can see, OpenScene also knows who is who and which end of the movement is the top.
-- *Which one are you?*, *First rep, last rep*, *Wait for it*, *Pick one* and *A day in seconds* need a model that can see.
+- *Which one are you?*, *First rep, last rep*, *Wait for it*, *Pick one*, *A day in seconds* and *Clean cut* need a model that can see.
 - A local Ollama model such as `qwen3.8:27b` keeps the footage on this computer. One look at the clips takes one to three minutes on a 16 GB graphics card. *Which one are you?* asks more and needs about five minutes the first time.
 - Claude Code is quicker, and sees still frames of the chosen clips. OpenScene asks first; allow it with **Let Claude look at my footage**.
 
@@ -208,6 +214,8 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 ## Sound
 
 The built-in beats are generated by OpenScene, so they carry no copyright. Posting apps favour their own trending sounds: choose **No music**, or with the beat low, and add the trending sound when you post.
+
+*Clean cut* has no built-in beat. Choose one of your imported songs under **Sound** and the cuts follow its tempo. With nothing chosen the clips are heard as they are, the cuts come every three seconds or so, and the result tells you to add a song.
 
 A clip's own sound plays under the beat only when it says something, such as a laugh, a voice or a dropped weight. Clips recorded in a room with constant noise or music are silent, because pieces of another song would change with every cut. The result says so, and a clip's volume in the editor brings it back. With **No music** the clips keep their own sound, so turn that down in the posting app when you add a trending sound there.
 

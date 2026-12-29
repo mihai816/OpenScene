@@ -34,7 +34,10 @@ export const REEL_TEMPLATES = [
     film: ['Show each thing the same way: whole, sharp and still for three seconds.', 'Let someone wear, hold or taste it, and film their face too.', 'Include one odd choice. That is what people argue about.'] },
   { id: 'day-in-seconds', name: 'A day in seconds', promise: 'The best second of every clip, in order, cut to the beat. For trips, events and days out.', footage: 'Four or more clips from one day or trip.',
     minClips: 3, maxClips: 14, finds: 'moments', sound: 'sunny', hooks: ['ONE DAY IN\n{seconds} SECONDS', 'POV: YOU SAID\nYES TO THE TRIP'], ending: '',
-    film: ['Film three seconds of everything: arriving, food, faces, the way home.', 'People before places. A view needs someone in it.', 'Catch one thing that goes wrong. It becomes the opening.'] }
+    film: ['Film three seconds of everything: arriving, food, faces, the way home.', 'People before places. A view needs someone in it.', 'Catch one thing that goes wrong. It becomes the opening.'] },
+  { id: 'clean-cut', name: 'Clean cut', promise: 'Your clips in the order you filmed them, whole and without words, in calm cuts to your own song.', footage: 'Three or more clips from one day, session or trip. Needs a model that can see.',
+    minClips: 3, maxClips: 20, finds: 'moments', sound: 'sunny', hooks: [], ending: '', wordless: true, ownMusic: true, framing: 'soft',
+    film: ['Film wide and leave room above heads. The whole picture is shown.', 'Film every part of the day. The order you film in is the order of the video.', 'Stay on people three seconds longer than feels natural, and keep the camera still.'] }
 ] as const satisfies readonly ReelTemplate[];
 
 export const REEL_SOUNDS = [
@@ -49,6 +52,12 @@ export type ReelTemplate = {
   readonly sound: 'phonk' | 'tension' | 'sunny'; readonly hooks: readonly string[]; readonly ending: string;
   /** How to film for it. The best editing cannot add people or a story. */
   readonly film: readonly string[];
+  /** It puts no words on the screen, so opening and closing words have no place in it. */
+  readonly wordless?: true;
+  /** It is cut to a song of the user's. Without one it plays the clips' own sound, not a built-in beat. */
+  readonly ownMusic?: true;
+  /** How a wide video sits in the frame when nothing was chosen. */
+  readonly framing?: 'soft' | 'plain' | 'stack';
 };
 export type ReelTemplateId = (typeof REEL_TEMPLATES)[number]['id'];
 /** Repetitions can be measured without a model. Moments and names for faces cannot. */
@@ -126,7 +135,7 @@ export type Storyboard = {
   /** When the music steps back for the sound of the clip. */ readonly hush?: { readonly fromMs: number; readonly toMs: number };
   readonly shots: readonly ReelShot[]; readonly texts: readonly ReelText[]; readonly warnings: readonly string[];
 };
-export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined; /** How long the reel should be. Left out, it is as short as its format allows. */ readonly seconds?: number | undefined };
+export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined; /** How long the reel should be. Left out, it is as short as its format allows. */ readonly seconds?: number | undefined; /** Three wide videos will be shown below each other, so each cut can come sooner. */ readonly stacked?: boolean | undefined };
 /** How much light a dark clip needs so its neighbours do not make it look dead. A bright one stays as it is. */
 export function liftFor(clip: ClipFacts): number {
   const scene = clip.motion?.scene;
@@ -1140,6 +1149,64 @@ function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choic
   return board.story(template, at, 4, sound, bpm, choices.look ?? 'vivid');
 }
 
+/** Clips that follow each other and were filmed from the same place belong to one part of the day. */
+function partsOf(clips: readonly ClipFacts[]): readonly number[] {
+  let part = 0;
+  return clips.map((clip, index) => {
+    const before = clips[index - 1];
+    if (before && !(before.width > before.height === clip.width > clip.height && sceneLikeness(before.motion?.scene ?? [], clip.motion?.scene ?? []) >= SAME_PLACE)) part += 1;
+    return part;
+  });
+}
+
+/**
+ * The day in the order it was filmed, without a word on screen. It opens on the best moment and then goes through the
+ * clips as they were filmed, one calm shot at its real speed for each, and stays longer on the last one. When there
+ * are more clips than the length allows, the dullest go first, but every part of the day keeps one.
+ */
+function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: TemplateChoices, bpm: number, sound: ReelSoundId): StoryResult {
+  const board = new Board(60_000 / bpm), seen = clips.filter(clip => clip.looks?.length);
+  if (seen.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
+  const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
+  // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
+  const calm = choices.stacked ? 1_400 : 3_000, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
+  const goal = goalOf(choices, bpm), count = goal === undefined ? Math.min(seen.length, template.maxClips) : Math.max(template.minClips, Math.round(goal / beats) - 1);
+  const parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
+  let kept = [...seen];
+  // The best moment opens the reel and the last clip of the day ends it, however short the reel is.
+  const ending = seen.at(-1)!, opener = seen.slice(0, -1).reduce((best, clip) => most(clip) > most(best) ? clip : best, seen[0]!);
+  while (kept.length > count) {
+    const free = kept.filter(clip => clip !== ending && clip !== opener);
+    if (free.length === 0) break;
+    // A part of the day with one clip left keeps it while others have more.
+    const spare = free.filter(clip => kept.some(other => other !== clip && part(other) === part(clip))), from = spare.length ? spare : free;
+    const dullest = from.reduce((worst, clip) => most(clip) <= most(worst) ? clip : worst);
+    kept = kept.filter(clip => clip !== dullest);
+  }
+  const chosen: Moment[] = kept.map(clip => ({ clip, look: ranked(clip)[0]! }));
+  // With room left, the liveliest clips show a second and a third moment, never more.
+  const further = kept.flatMap(clip => ranked(clip).slice(1, 3).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
+  for (const moment of further) {
+    if (chosen.length >= count) break;
+    // Two moments close together would show the same thing twice.
+    if (chosen.every(other => other.clip !== moment.clip || Math.abs(other.look.timeMs - moment.look.timeMs) >= beats * board.beat * 1.5)) chosen.push(moment);
+  }
+  const inOrder = [...chosen].sort((left, right) => kept.indexOf(left.clip) - kept.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
+  // The first second decides whether someone stays, so the best moment comes first. The last clip of the day stays where it is: that is the ending.
+  // Never a moment of the last clip: the ending would be given away, and seen twice.
+  const strongest = inOrder.filter(moment => moment.clip !== ending).reduce((best, moment) => moment.look.interest > best.look.interest ? moment : best, inOrder[0]!);
+  const list = inOrder.length > template.minClips ? [strongest, ...inOrder.filter(moment => moment !== strongest)] : inOrder;
+  let at = 0;
+  for (const [index, moment] of list.entries()) {
+    // The ending stays twice as long, and ends on a whole bar.
+    const last = index === list.length - 1, own = last ? beats * 2 + (4 - (at + beats * 2) % 4) % 4 : beats, length = own * board.beat;
+    if (index > 0 && part(moment.clip) !== part(list[index - 1]!.clip)) board.accent(at);
+    board.put(moment.clip, [{ ...settle(moment.clip, moment.look, Math.min(length, moment.clip.durationMs)), forMs: length }], at, { point: moment.look.point ?? MIDDLE, heard: 0.35, reason: index === 0 && moment === strongest && inOrder[0] !== strongest ? `Opens on the best moment: ${moment.look.seen}` : moment.look.seen });
+    at += own;
+  }
+  return board.story(template, at, Math.min(beats, at), sound, bpm, choices.look ?? 'original');
+}
+
 const turned = <Item>(list: readonly Item[], by: number): readonly Item[] => list.map((_, index) => list[(index + by) % list.length]!);
 /** The beat for another version. */
 export const turnedSound = (sound: ReelSoundId, turn: number): ReelSoundId => REEL_SOUNDS[(REEL_SOUNDS.findIndex(item => item.id === sound) + turn) % REEL_SOUNDS.length]!.id;
@@ -1164,7 +1231,7 @@ export function planReelTemplate(id: string, given: readonly ClipFacts[], wanted
   if (!usual) return refuse(`Choose a template: ${REEL_TEMPLATES.map(item => item.id).join(', ')}.`);
   const [template, clips, choices] = anotherTake(usual, given, wanted);
   const sound = choices.sound ?? template.sound, bpm = choices.bpm ?? REEL_SOUNDS.find(item => item.id === sound)?.bpm ?? 120;
-  if (template.finds === 'moments') return (template.id === 'wait-for-it' ? waitForIt : template.id === 'pick-one' ? pickOne : dayInSeconds)(template, clips, choices, bpm, sound);
+  if (template.finds === 'moments') return (template.id === 'wait-for-it' ? waitForIt : template.id === 'pick-one' ? pickOne : template.id === 'clean-cut' ? cleanCut : dayInSeconds)(template, clips, choices, bpm, sound);
   const withReps = clips.filter(clip => clip.motion?.reps.length);
   if (withReps.length === 0) return refuse('No repeated movement was found in these clips. Choose clips where someone does an exercise in front of a camera that stays still.');
   if (template.id === 'count-the-reps') return countTheReps(template, lineUpLifters(withReps), choices, bpm, sound);

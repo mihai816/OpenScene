@@ -50,7 +50,8 @@ const PICTURES: Record<Format, { readonly beats: readonly number[]; readonly big
   'count-the-reps': { beats: [3, 2, 2, 1, 1, 1, 6], big: '12' },
   'wait-for-it': { beats: [6, 5, 1, 4], big: '…!' },
   'pick-one': { beats: [1, 1, 1, 3, 3, 3, 6], big: '1 ? 3', grid: true },
-  'day-in-seconds': { beats: [2, 2, 1, 1, 2, 1, 1, 2, 2, 2], big: '24h' }
+  'day-in-seconds': { beats: [2, 2, 1, 1, 2, 1, 1, 2, 2, 2], big: '24h' },
+  'clean-cut': { beats: [3, 3, 3, 3, 3, 6], big: '▬' }
 };
 
 function TemplatePicture({ id }: { readonly id: Format }): ReactElement {
@@ -164,6 +165,9 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const running = job?.state === 'running', busy = starting || running || removing === 'busy';
   /** Reps can be counted in whatever is made from own words too. */
   const asksWeight = own || templateId === 'count-the-reps';
+  const usualFraming: ReelFraming = template?.framing ?? 'fill';
+  /** A format without words on screen: the two fields for words stay, switched off, and say why. */
+  const wordless = template?.wordless === true, noWords = 'This format shows no words on screen.';
   /** The reel that was told to stop. That takes a moment, and without a word people press again. */
   const [stopping, setStopping] = useState('');
   const modelId = localChatRuntime ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : selectedModel.id;
@@ -228,7 +232,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   };
   const request = (): ReelTemplateStartInput => ({
     projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
-    ...(hook.trim() ? { hook: hook.trim() } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
+    ...(hook.trim() && !wordless ? { hook: hook.trim() } : {}), ...(ending.trim() && !wordless ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
     ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
     ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
   });
@@ -377,16 +381,16 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     <section aria-labelledby="reel-step-words">
       <h2 id="reel-step-words"><span aria-hidden="true">3</span>{t('Make it yours (optional)')}</h2>
       <div className="reel-fields">
-        <label title={t('The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
-          <Textarea rows={2} value={hook} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={template ? filled(template.hooks[0]!) : t('Written for your video')} onChange={event => setHook(event.target.value)} /></label>
-        <label title={t('The last words on screen. A question gets more comments.')}>{t('Closing words')}
-          <Input value={ending} maxLength={REEL_TEXT_LIMIT} disabled={busy} placeholder={template ? template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, minClips))) || t('None') : t('Fits the format')} onChange={event => setEnding(event.target.value)} /></label>
+        <label title={t(wordless ? noWords : 'The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
+          <Textarea rows={2} value={wordless ? '' : hook} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={wordless ? t('None') : template ? filled(template.hooks[0]!) : t('Written for your video')} onChange={event => setHook(event.target.value)} /></label>
+        <label title={t(wordless ? noWords : 'The last words on screen. A question gets more comments.')}>{t('Closing words')}
+          <Input value={wordless ? '' : ending} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={template ? template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, minClips))) || t('None') : t('Fits the format')} onChange={event => setEnding(event.target.value)} /></label>
         {asksWeight && <label title={t(own ? 'Shown when the video counts repetitions.' : 'Shown in the opening and closing words. A number of reps means little without it.')}>{t('Weight')}
           <Input value={weight} maxLength={REEL_WEIGHT_LIMIT} disabled={busy} placeholder={t('For example +20 kg')} onChange={event => setWeight(event.target.value)} /></label>}
         <label title={t('The cuts follow the beat. With your own song, they follow its tempo.')}>{t('Sound')}
           <select className="os-ui-input" value={sound} disabled={busy} onChange={event => { preview.stop(); setSound(event.target.value); }}>
             {song && <option value="">{t('Instagram song')}: {song.title}</option>}
-            {!song && <option value="">{template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
+            {!song && <option value="">{template?.ownMusic ? t('The sound of your clips') : template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
             {REEL_SOUNDS.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
             {songs.map(song => <option key={song.id} value={`song:${song.id}`}>{song.displayName}</option>)}
             <option value="none">{t('No music')}</option>
@@ -397,8 +401,9 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
             {VISUAL_EFFECT_PRESETS.map(item => <option key={item.id} value={item.id} title={t(item.description)}>{t(item.label)}</option>)}
           </select></label>
         <label title={t('How a video filmed wide sits in the upright screen. Upright videos stay as they are.')}>{t('Picture')}
-          <select className="os-ui-input" value={framing} disabled={busy} title={t(REEL_FRAMINGS.find(item => item.id === (framing || 'fill'))!.hint)} onChange={event => setFraming(event.target.value)}>
-            {REEL_FRAMINGS.map(item => <option key={item.id} value={item.id === 'fill' ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
+          <select className="os-ui-input" value={framing === usualFraming ? '' : framing} disabled={busy} title={t(REEL_FRAMINGS.find(item => item.id === (framing || usualFraming))!.hint)} onChange={event => setFraming(event.target.value)}>
+            {/* What the format does by itself is the empty choice, so nothing is sent for it. */}
+            {REEL_FRAMINGS.map(item => <option key={item.id} value={item.id === usualFraming ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
           </select></label>
       </div>
       <div className="reel-studio__row">
@@ -406,7 +411,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
         <Button size="sm" disabled={busy || editor.isBusy} title={t('Use a song from this computer. Only post music you may use.')} onClick={() => void addSong()}>{t('Add your own song…')}</Button>
       </div>
       <StudioMusic projectId={project?.id} without="Until you choose one, the sound above is used." />
-      {template && <div className="reel-template__hooks" aria-label={t('Ideas for the opening words')} role="group">
+      {template && !wordless && <div className="reel-template__hooks" aria-label={t('Ideas for the opening words')} role="group">
         <span>{t('Ideas')}:</span>
         {template.hooks.map(line => { const text = filled(line); return <Button key={line} size="sm" variant="ghost" disabled={busy} onClick={() => setHook(line.includes('{seconds}') ? '' : text)}>{text.replaceAll('\n', ' ')}</Button>; })}
       </div>}

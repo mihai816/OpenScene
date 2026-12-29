@@ -42,7 +42,7 @@ import { trialLabel, trialReviewPage, type TrialReel } from './eval/reelTrialRev
  * run starts where the first one stopped and makes only the reels that are missing.
  *
  * It sends pictures of the footage to the model that is named, as the app does once "Let Claude look at my footage" is on.
- * OPENSCENE_TRIAL_SET: recipe (default) or framing. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
+ * OPENSCENE_TRIAL_SET: recipe (default), framing or clean. OPENSCENE_TRIAL_ONLY: comma-separated brief ids. OPENSCENE_TRIAL_NOTES_MODEL: who describes the clips, default the first model.
  * OPENSCENE_TRIAL_BRIEFS: a JSON file with [{ "id": "...", "text": "..." }] in place of the briefs below.
  */
 const env = process.env, footage = env.OPENSCENE_TRIAL_FOOTAGE, out = env.OPENSCENE_TRIAL_OUT;
@@ -65,6 +65,14 @@ const BRIEF_SETS: Readonly<Record<string, readonly Brief[]>> = {
     { id: 'stack-together', text: `Make an uplifting reel about two friends who train together and have a good time doing it. Stack three of my horizontal videos below each other. ${RECIPE}` },
     { id: 'stack-day', text: `Make a feel-good reel of our chest day. Use the layout with three horizontal clips stacked. ${RECIPE}` },
     { id: 'plain-day', text: `Make a feel-good reel of our chest day, about 20 seconds. Keep the videos in their original shape, nothing cut off and nothing behind them. ${RECIPE}` }
+  ],
+  // After the first review: no words on screen, the whole picture, the order it was filmed in, and a song of the user's.
+  clean: [
+    { id: 'clean-open', text: `Make a feel-good reel from my videos. ${RECIPE}` },
+    { id: 'clean-stack-rock', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Back In Black. ${RECIPE}` },
+    { id: 'clean-stack-manele', text: `Make a clean reel of our chest day without any text. Stack three clips below each other and cut it to Trage de fiare. ${RECIPE}` },
+    { id: 'clean-plain-metal', text: `Make a clean, cinematic reel of our chest day without any text. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` },
+    { id: 'clean-soft-house', text: `Make a clean reel of our chest day without any text, the whole picture over a blurred background, cut to Just A Little Bit More. ${RECIPE}` }
   ]
 };
 const BRIEFS = BRIEF_SETS[env.OPENSCENE_TRIAL_SET ?? 'recipe'] ?? [];

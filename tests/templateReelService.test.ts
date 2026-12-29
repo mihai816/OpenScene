@@ -209,6 +209,20 @@ describe('a reel from a template', () => {
     const saved = ok(await reels.create({ projectId: project.id, planId: whole.planId }, live()));
     expect((await projects.open(saved.projectId))!.timeline.tracks.filter(track => track.kind === 'video')).toHaveLength(2);
   });
+  it('makes a clean cut without words, whole, and without a built-in beat when no song was chosen', async () => {
+    await importVideos(5);
+    const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', hook: 'NOT SHOWN', ending: 'NOR THIS' }, seeing(5), live()));
+    const { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
+    expect(story.texts).toEqual([]);
+    // The format keeps wide videos whole by itself, and nobody is offered opening words.
+    expect(story.shots.some(shot => shot.place.kind === 'tile')).toBe(true);
+    expect(story.shots.every(shot => shot.place.kind !== 'full')).toBe(true);
+    expect(plan.otherHooks ?? []).toEqual([]);
+    expect(plan.summary).toContain('"Clean cut" has no beat of its own.');
+    const saved = ok(await reels.create({ projectId: project.id, planId: plan.planId }, live())), made = (await projects.open(saved.projectId))!;
+    expect(made.timeline.titles ?? []).toEqual([]);
+    expect(made.timeline.tracks.filter(track => track.kind === 'audio').flatMap(track => track.clips)).toEqual([]);
+  });
   it('leaves out a video that cannot be read or is too short, and names it', async () => {
     await importVideos(5);
     await library.updateMetadata({ projectId: project.id, assetId: project.assets[3]!.id, durationMs: 400, width: 1920, height: 1080 });

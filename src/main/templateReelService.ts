@@ -232,7 +232,11 @@ export class TemplateReelService {
       const ffmpegPath = await this.deps.ffmpegPath();
       onProgress?.('analyzing-footage', 0);
       // A song that cannot be used should say so now, not after minutes of looking at clips.
-      const music = await this.music(project, input, ffmpegPath, signal);
+      // A format cut to the user's own song has no beat to fall back on: without a song the clips are heard as they are.
+      const quiet = template.ownMusic && !input.musicAssetId && !input.instagramSongId && input.sound === undefined;
+      if (quiet) warnings.push(`"${template.name}" has no beat of its own. Choose one of your songs under Sound to cut it to, or add a song when you post.`);
+      const framing = input.framing ?? template.framing;
+      const music = await this.music(project, quiet ? { ...input, sound: 'none' } : input, ffmpegPath, signal);
       let words: ReelWords | null = null;
       if (template.finds === 'reps') {
         clips = await this.measure(project, clips, ffmpegPath, signal, fraction => onProgress?.('analyzing-footage', Math.round(fraction * (model ? 30 : 100))));
@@ -260,17 +264,19 @@ export class TemplateReelService {
         clips = clips.map(clip => { const seen = glance.looks.get(clip.assetId); return seen?.length ? { ...clip, looks: seen } : clip; });
       }
       // In the feel-good voice an opening that baits is neither used nor offered.
+      // A format without words on screen has no openings to offer.
+      if (words && template.wordless) words = { ...words, hooks: [] };
       const told = words?.hooks[0];
       if (words && input.voice) words = { ...words, hooks: kindHooks(words.hooks) };
       onProgress?.('planning');
       const turn = input.made?.filter(id => id === template.id).length ?? 0, beat = input.sound ?? (music.kind !== 'beat' ? undefined : input.voice ? gentleSound(template.sound, turn) : turn ? turnedSound(template.sound, turn) : undefined);
-      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
+      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
       if (!planned.success) throw new TemplateReelError(planned.error);
       if (words) words = { ...words, caption: numbered(words.caption, planned.story) };
       const song = music.kind === 'asset' ? music.start(planned.story) : null;
       // Without music the clips are all there is to hear.
       const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : planned.story;
-      const mixed = frameStory(music.kind === 'none' ? timed : withoutSteadySound(timed, clips), input.framing, clips);
+      const mixed = frameStory(music.kind === 'none' ? timed : withoutSteadySound(timed, clips), framing, clips);
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...lengthNote(input.seconds, mixed.durationMs), ...mixed.warnings, ...(song ? [`The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer song or a shorter length.');

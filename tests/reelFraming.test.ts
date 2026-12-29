@@ -99,3 +99,71 @@ describe('how a wide video sits in an upright reel', () => {
     expect(parseReelTemplateStart({ ...start, framing: 'sideways' })).toBeNull();
   });
 });
+
+describe('a clean cut', () => {
+  // Three places, filmed one after the other: clips of one place look alike.
+  const scene = (place: number): number[] => Array.from({ length: 144 }, (_, index) => (index * (place + 2)) % 23 + place * 60);
+  const filmed = (index: number, interest: number, place = Math.floor(index / 3)): ClipFacts => wide(index, { motion: { reps: [], movement: [], rate: 12, focus: null, swing: [], scene: scene(place) }, looks: [5, 12, 20].map((second, order) => ({ timeMs: second * 1_000, seen: `Clip ${index}, moment ${order}`, interest: Math.max(0, interest - order * 2) })) });
+  const session = [3, 6, 4, 9, 2, 5, 1, 7, 8].map((interest, index) => filmed(index, interest));
+  const clean = (footage: readonly ClipFacts[], choices: Parameters<typeof planReelTemplate>[2] = {}): Storyboard => { const made = planReelTemplate('clean-cut', footage, choices); if (!made.success) throw new Error(made.error); return made.story; };
+  const order = (story: Storyboard): string[] => [...story.shots].sort((left, right) => left.startMs - right.startMs).map(shot => shot.assetId);
+
+  it('opens on the best moment, then goes through the clips as they were filmed, without a word', () => {
+    const story = clean(session);
+    expect(story.texts).toEqual([]);
+    // Clip 3 has the best moment. The last clip of the day is the ending and stays last.
+    expect(order(story)).toEqual(['clip-3', 'clip-0', 'clip-1', 'clip-2', 'clip-4', 'clip-5', 'clip-6', 'clip-7', 'clip-8']);
+    // Every shot plays at its real speed and stays long enough to be taken in. The last one stays longest.
+    const shots = [...story.shots].sort((left, right) => left.startMs - right.startMs), lengths = shots.map(shot => shot.endMs - shot.startMs);
+    for (const shot of shots) expect((shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs)).toBeCloseTo(1, 1);
+    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(2_000);
+    expect(lengths.at(-1)).toBeGreaterThan(lengths[0]! * 1.9);
+    expect(story.look).toBe('original');
+    expect(shots.every(shot => !shot.hit && shot.zoom === 1)).toBe(true);
+  });
+
+  it('never opens on the last clip, however good it is: that one is the ending', () => {
+    const best = session.map((clip, index) => index === 8 ? filmed(8, 10) : clip);
+    for (const seconds of [undefined, 12, 45]) {
+      const used = order(clean(best, seconds === undefined ? {} : { seconds }));
+      expect(used[0]).toBe('clip-3');
+      expect(used.at(-1)).toBe('clip-8');
+      // Its moments all come at the end, one after the other.
+      expect(used.slice(0, used.indexOf('clip-8'))).not.toContain('clip-8');
+      expect(new Set(used.slice(used.indexOf('clip-8')))).toEqual(new Set(['clip-8']));
+    }
+  });
+
+  it('drops the dullest clips of a short reel, but keeps one of every place and the ending', () => {
+    const story = clean(session, { seconds: 12 }), used = order(story);
+    expect(used.length).toBeLessThan(session.length);
+    expect(used[0]).toBe('clip-3');
+    expect(used.at(-1)).toBe('clip-8');
+    // One of each of the three places is still there, and they are still in the order they were filmed.
+    for (const place of [0, 1, 2]) expect(used.some(id => Math.floor(Number(id.slice(5)) / 3) === place)).toBe(true);
+    const rest = used.slice(1).map(id => Number(id.slice(5)));
+    expect(rest).toEqual([...rest].sort((left, right) => left - right));
+    expect(used).not.toContain('clip-6');
+  });
+
+  it('shows more moments of the liveliest clips when there are few clips for the length', () => {
+    const few = session.slice(0, 4), story = clean(few, { seconds: 30 }), used = order(story);
+    expect(used.length).toBeGreaterThan(few.length);
+    // Never the same clip more than three times, and its moments in the order they happened.
+    for (const clip of few) {
+      const own = story.shots.filter(shot => shot.assetId === clip.assetId).sort((left, right) => left.startMs - right.startMs);
+      expect(own.length).toBeLessThanOrEqual(3);
+      if (clip.assetId !== used[0]) expect(own.map(shot => shot.sourceStartMs)).toEqual(own.map(shot => shot.sourceStartMs).sort((left, right) => left - right));
+    }
+  });
+
+  it('turns sooner when three are in view at once, and stacks whole', () => {
+    const calm = clean(session, { seconds: 30 }), quick = clean(session, { seconds: 30, stacked: true });
+    expect(quick.shots.length).toBeGreaterThan(calm.shots.length);
+    const stacked = frameStory(quick, 'stack', session);
+    expect(stacked.shots.every(shot => shot.place.kind === 'row')).toBe(true);
+    expect(stacked.texts).toEqual([]);
+    compiles(stacked, session);
+    compiles(frameStory(calm, 'soft', session), session);
+  });
+});
