@@ -276,8 +276,19 @@ describe('what makes a clean cut more than a row of shots', () => {
     // A soft copy behind a picture says nothing, and three below each other keep the moment where it was.
     expect(frameStory(story, 'soft', loud).shots.filter(shot => shot.speaks)).toHaveLength(1);
     const stacked = frameStory(withoutSteadySound(clean(loud, { stacked: true }), loud), 'stack', loud);
-    for (const shot of stacked.shots.filter(item => item.speaks)) expect(shot.sourceStartMs + shot.speaks!.fromMs).toBeLessThanOrEqual(6_400);
+    const heardAt = (shot: Storyboard['shots'][number]): readonly [number, number] => { const speed = (shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs); return [shot.sourceStartMs + shot.speaks!.fromMs * speed, shot.sourceStartMs + shot.speaks!.toMs * speed]; };
+    expect(stacked.shots.filter(item => item.speaks)).toHaveLength(1);
+    for (const shot of stacked.shots.filter(item => item.speaks)) { expect(heardAt(shot)[0]).toBeLessThanOrEqual(6_400); expect(heardAt(shot)[1]).toBeGreaterThan(6_500); }
     built(stacked, loud, true);
+    // Near the end of a video the longer shot of a row starts earlier in it. What is heard is still the shout.
+    const late = gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 1 ? shout(285) : shout(-10) }));
+    const below = frameStory(withoutSteadySound(clean(late, { stacked: true }), late), 'stack', late).shots.filter(item => item.speaks);
+    expect(below).toHaveLength(1);
+    const before = withoutSteadySound(clean(late, { stacked: true }), late).shots.find(item => item.speaks)!;
+    expect(Math.abs(heardAt(below[0]!)[0] - heardAt(before)[0])).toBeLessThan(20);
+    expect(below[0]!.sourceStartMs).toBeLessThan(before.sourceStartMs);
+    expect(heardAt(below[0]!)[0]).toBeLessThanOrEqual(28_500);
+    expect(heardAt(below[0]!)[1]).toBeGreaterThan(28_600);
     // A shout far from every moment that was picked from the pictures becomes a moment of its own.
     const far = withoutSteadySound(clean(gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 3 ? shout(180) : shout(-10) }))), gym), own = far.shots.filter(shot => shot.speaks);
     expect(own).toHaveLength(1);
