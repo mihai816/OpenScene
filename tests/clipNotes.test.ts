@@ -180,13 +180,20 @@ describe('notes about new videos', () => {
     const word = (text: string, startMs: number) => ({ text, startMs, endMs: startMs + 300 });
     const listen = vi.fn(async () => [{ startMs: 0, endMs: 9_000, text: 'x', words: [word('today', 500), word('lateral', 900), word('raises', 1_300), word('secret', 5_000)] }]);
     const cut = video('a', { leftOut: [{ startMs: 4_000, endMs: 20_000 }] });
-    const { service, invoke } = setup([project('p', [cut])], { listen: listen as never });
+    const { service, invoke } = setup([project('p', [cut]), project('silent', [video('s')])], { listen: listen as never });
+    // Allowing pictures did not allow words.
+    service.add('silent', [video('s')]);
+    await settled(service, 'silent');
+    expect(listen).not.toHaveBeenCalled();
+    await service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
+    invoke.mockClear();
     service.add('p', [cut]);
     await settled(service, 'p');
     const sent = JSON.stringify(invoke.mock.calls[0]![0]);
     expect(sent).toContain('today lateral raises');
     expect(sent).not.toContain('secret');
     const deaf = setup([project('q', [video('z')])], { listen: (async () => { throw new Error('no whisper'); }) as never });
+    await deaf.service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
     deaf.service.add('q', [video('z')]);
     expect(await settled(deaf.service, 'q')).toMatchObject({ described: 1 });
     expect(JSON.stringify(deaf.invoke.mock.calls[0]![0])).not.toContain('Said in the video');

@@ -64,7 +64,7 @@ export function ClipNotesBar({ status, act, always = false }: { readonly status:
   const total = status.described + status.queued, counts = { done: status.described, total };
   const button = (label: string, action: ClipNotesAction, title?: string): ReactElement => <Button type="button" size="sm" variant="ghost" title={title} onClick={() => act(action)}>{label}</Button>;
   const settings = <Button type="button" size="sm" variant="ghost" onClick={() => openSettings('clip-notes')}>{t('Clip notes settings')}</Button>;
-  const describe = t('Sends pictures of each video, and what is said in it, to the model chosen in Settings, Clip notes');
+  const describe = t('Sends pictures of each video to the model chosen in Settings, Clip notes');
   const line = (text: string, actions: ReactElement, problem = false): ReactElement => <div className="clip-notes-bar" data-problem={problem || undefined} role="status">
     <span title={status.current}>{text}</span><span className="clip-notes-bar__actions">{actions}</span>
   </div>;
