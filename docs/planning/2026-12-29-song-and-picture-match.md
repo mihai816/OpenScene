@@ -1,5 +1,7 @@
 # Matching the pictures to the song: starting point
 
+**There is now [a plan](2026-12-29-song-match-plan.md).** It replaces the first design, the measurements to make and the order of work below. The rest of this page is the background.
+
 Status on 29 December 2026: a task with a first design. Nothing is built. This document is written so that a new session can start from it, question the design and then build it.
 
 To start: open a session in the fork and say "Read `docs/planning/2026-12-29-song-and-picture-match.md`. I want to refine the approach before anything is built." Work through [the open questions](#open-questions) first.
