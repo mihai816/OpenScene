@@ -10,7 +10,7 @@ import type { ClipFacts, ReelShot, ReelText, Storyboard } from './reelTemplates'
 export const REEL_FRAMINGS = [
   { id: 'fill', label: 'Fill the screen', hint: 'Cuts into the picture so it fills the upright screen. A wide video loses its sides.' },
   { id: 'soft', label: 'Whole picture, soft behind', hint: 'A wide video stays whole across the middle, over a blurred copy of itself.' },
-  { id: 'plain', label: 'Whole picture, black around', hint: 'A wide video stays whole across the middle, in its own shape, with nothing behind it.' },
+  { id: 'plain', label: 'Whole picture, nothing behind', hint: 'A wide video stays whole, in its own shape, with nothing behind it. A reel without words made only of wide videos comes out wide itself, and the app you post to decides how it is shown.' },
   { id: 'stack', label: 'Three below each other', hint: 'Three wide videos play at once, one below the other. Each cut changes one of them.' }
 ] as const;
 export type ReelFraming = typeof REEL_FRAMINGS[number]['id'];
@@ -28,6 +28,7 @@ const ABOVE: Room = { x: -15, y: -580, width: 860, height: 280 }, BELOW: Room = 
 /** How far above the middle of its row a label stands. */
 const LABEL_UP = 200;
 const rowMiddle = (row: number): number => Math.round((row + 0.5) * FRAME.height / ROWS - FRAME.height / 2);
+export const WIDE_NOTE = 'The video is wide like your clips, 1920 by 1080, with nothing cut off and nothing around it. The app you post to decides how it is shown.';
 const NOTES: Readonly<Record<Exclude<ReelFraming, 'fill'>, string>> = {
   soft: 'Wide videos stay whole across the middle, over a soft copy of themselves.',
   plain: 'Wide videos stay whole across the middle, in their own shape, with black above and below.',
@@ -86,6 +87,8 @@ export function frameStory(story: Storyboard, framing: ReelFraming | undefined, 
   const sizes = new Map(clips.map(clip => [clip.assetId, clip]));
   const fills = (shot: ReelShot): boolean => { const size = sizes.get(shot.assetId); return shot.place.kind === 'full' && !shot.dim && size !== undefined && size.width > size.height * WIDE; };
   if (!story.shots.some(fills)) return story;
+  // Without words and with nothing but wide videos an upright frame adds only black. The video takes the shape of what it is made of.
+  if (framing === 'plain' && story.texts.length === 0 && story.shots.every(fills)) return { ...story, wide: true, warnings: [...story.warnings, WIDE_NOTE] };
   // Room for a soft copy, a picture and two more rows under whatever a template put on top.
   const base = (shot: ReelShot): number => shot.layer * (ROWS + 1);
   const shots: ReelShot[] = [], single = new Set<string>(), row = new Map<string, number>(), spans = new Map<string, { readonly startMs: number; readonly endMs: number }>();

@@ -75,7 +75,7 @@ const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.
 export function describeStoryboard(story: Storyboard, assets: readonly MediaAsset[], words: ReelWords | null): string {
   const template = reelTemplate(story.template)!, names = new Map(assets.map(asset => [asset.id, asset.displayName])), used = [...new Set(story.shots.map(shot => shot.assetId))];
   const opening = story.texts.find(text => text.role === 'hook')?.text.replaceAll('\n', ' '), ending = story.texts.find(text => text.role === 'ending')?.text.replaceAll('\n', ' ');
-  return [`"${template.name}": ${(story.durationMs / 1000).toFixed(1)} seconds, upright, ${new Set(story.shots.map(shot => shot.startMs)).size} shots cut at ${story.bpm} beats a minute.`,
+  return [`"${template.name}": ${(story.durationMs / 1000).toFixed(1)} seconds, ${story.wide ? 'wide' : 'upright'}, ${new Set(story.shots.map(shot => shot.startMs)).size} shots cut at ${story.bpm} beats a minute.`,
     ...(opening ? [`Opening words: ${opening}`] : []), ...(ending ? [`Closing words: ${ending}`] : []),
     `Clips: ${used.map(id => names.get(id) ?? 'Unknown video').join(', ')}.`,
     ...(words?.caption ? [`Suggested post text: ${words.caption} ${words.hashtags.join(' ')}`] : []), ...story.warnings.map(warning => `Note: ${warning}`)].join('\n');

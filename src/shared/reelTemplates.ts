@@ -136,6 +136,8 @@ export type Storyboard = {
   readonly dropMs: number; readonly look: string; readonly accents: readonly number[];
   /** When the music steps back for the sound of the clip. */ readonly hush?: { readonly fromMs: number; readonly toMs: number };
   readonly shots: readonly ReelShot[]; readonly texts: readonly ReelText[]; readonly warnings: readonly string[];
+  /** The video is wide like the videos it is made of, 1920 by 1080, and not upright. Only without words and with nothing but wide videos. */
+  readonly wide?: true;
 };
 export type TemplateChoices = { readonly hook?: string | undefined; /** The clip that the suggested opening words are about. */ readonly about?: string | undefined; readonly ending?: string | undefined; /** What was lifted, in the user's own words. */ readonly weight?: string | undefined; readonly sound?: ReelSoundId | undefined; readonly look?: string | undefined; /** The tempo of an imported song. */ readonly bpm?: number | undefined; /** Opening words that fit what is seen. */ readonly suggested?: string | undefined; /** Someone picked these clips by hand, so they belong together. */ readonly picked?: boolean | undefined; /** How many versions of this template were made before from the same clips. */ readonly turn?: number | undefined; /** How long the reel should be. Left out, it is as short as its format allows. */ readonly seconds?: number | undefined; /** Three wide videos will be shown below each other, so each cut can come sooner. */ readonly stacked?: boolean | undefined };
 /** How much light a dark clip needs so its neighbours do not make it look dead. A bright one stays as it is. */
@@ -1173,7 +1175,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
   const calm = choices.stacked ? 1_400 : 2_200, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
   // The liveliest moments stay twice as long, so the reel breathes instead of ticking. Not when three are in view, and not when that would drag.
-  const long = !choices.stacked && beats * 2 * board.beat <= 4_600 ? beats * 2 : beats;
+  // To a slow song twice as long is too long, and half as long again is enough.
+  const long = choices.stacked ? beats : [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats;
   const goal = goalOf(choices, bpm), count = goal === undefined ? Math.min(seen.length, template.maxClips) : Math.max(template.minClips, Math.round((goal - beats) / (beats + (long - beats) / 3)));
   const parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
   let kept = [...seen];

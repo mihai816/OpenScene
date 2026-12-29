@@ -69,7 +69,9 @@ function exactFit(shot: ReelShot): { readonly speed: number; readonly sourceEndM
   return { speed: length / room * (1 + 8 * Number.EPSILON), sourceEndMs: shot.sourceEndMs };
 }
 
-function placeOperations(shot: ReelShot, clipId: string, asset: MediaAsset): readonly Record<string, unknown>[] {
+function placeOperations(shot: ReelShot, clipId: string, asset: MediaAsset, wide: boolean): readonly Record<string, unknown>[] {
+  // A wide video shows every clip whole, whatever its exact shape.
+  if (wide) return [{ action: 'clip.fit', clipId, mode: 'contain' }];
   const { place, point } = shot, { width = 0, height = 0 } = asset.metadata ?? {};
   if (place.kind === 'row') return [{ action: 'clip.panel', clipId, row: place.row, rows: place.rows, ...(place.half ? { half: place.half } : {}), zoom: shot.zoom, ...panelFocusForPoint({ ...place, zoom: shot.zoom }, { width: width || FRAME.width, height: height || FRAME.height }, point) }];
   if (place.kind === 'tile') {
@@ -117,7 +119,7 @@ export function compileStoryboard(story: Storyboard, id: string, timeline: Timel
     if (track.kind === 'video' || sound || track !== audio[0]) operations.push({ action: 'track.remove', trackId: track.id });
     else for (const clip of track.clips) operations.push({ action: 'clip.delete', clipId: clip.id });
   }
-  operations.push({ action: 'output.set', shape: 'portrait' });
+  operations.push({ action: 'output.set', shape: story.wide ? 'landscape' : 'portrait' });
   for (const shot of [...story.shots].sort((left, right) => left.startMs - right.startMs || left.layer - right.layer)) {
     const asset = assets.find(item => item.id === shot.assetId && item.kind === 'video');
     if (!asset?.metadata?.width || !asset.metadata.height) return { success: false, error: 'The size of a chosen video is not known yet. Open it in the editor once.' };
@@ -126,7 +128,7 @@ export function compileStoryboard(story: Storyboard, id: string, timeline: Timel
       { action: 'clip.effects', clipId, effects: { speed, volume: shot.heard, ...(shot.flickers ? { deflicker: 0.5 } : {}) } });
     if (shot.place.kind !== 'backdrop' && !shot.dim && story.look !== 'original') operations.push({ action: 'clip.look', clipId, preset: story.look, amount: lookAmount });
     if (shot.lift && !shot.dim && shot.place.kind !== 'backdrop') operations.push({ action: 'clip.effects', clipId, effects: { brightness: Math.round((lookAmount * (VISUAL_EFFECT_PRESETS.find(item => item.id === story.look)?.brightness ?? 0) + shot.lift) * 1000) / 1000 } });
-    operations.push(...placeOperations(shot, clipId, asset));
+    operations.push(...placeOperations(shot, clipId, asset, story.wide === true));
     // Last, so that everything above is measured in the file as it was filmed.
     if (shot.mirrored) operations.push({ action: 'clip.mirror', clipId });
   }

@@ -39,7 +39,7 @@ Checked on 29 December 2026 with automated tests and a stand-in model: the voice
 | Wait for it | About six seconds. Opens on a glimpse of the reaction, counts up what may have caused it, and gives the answer on the drop. | 1–4 clips with a reveal, reaction or surprise |
 | Pick one | Every clip gets a number, then all of them side by side. It ends with a cheeky verdict, after a real laugh when a clip has one. | 3–6 things to choose from: outfits, gifts, meals, places |
 | A day in seconds | Starts with a question about one thing in your clips, answers it for each of the others as a running joke, and ends on it. Dull clips are short or left out. | 3–14 clips from one day or trip |
-| Clean cut | No words on screen. Opens on the best moment, then goes through your clips in the order you filmed them, at their real speed: about two seconds for each, and twice that for the opening, the liveliest moments and the last clip. The opening never comes from the last clip, which is the ending. A short reel leaves out the dullest clips but keeps one from every place you filmed in. Another version opens on the next best moment and leaves the rest as it was. Wide videos stay whole. It is cut to a song of yours; without one you hear the clips. | 3–20 clips from one day, session or trip. They are shown in the order they stand in the project, so import them in the order they were filmed; OpenScene does not read the recording time. Needs a model that can see |
+| Clean cut | No words on screen. Opens on the best moment, then goes through your clips in the order you filmed them, at their real speed: about two seconds for each, up to twice that but never more than four seconds for the opening and the liveliest moments, and twice a plain shot for the last clip. The opening never comes from the last clip, which is the ending. A short reel leaves out the dullest clips but keeps one from every place you filmed in. Another version opens on the next best moment and leaves the rest as it was. Wide videos stay whole. It is cut to a song of yours; without one you hear the clips. | 3–20 clips from one day, session or trip. They are shown in the order they stand in the project, so import them in the order they were filmed; OpenScene does not read the recording time. Needs a model that can see |
 
 Film with the camera on a stand for the exercise templates. A moving camera hides the repetitions.
 
@@ -163,14 +163,14 @@ A reel is upright, and most cameras film wide. Choose **Picture** beside **Look*
 |---|---|
 | **Fill the screen** | The picture is cut so it fills the upright screen. A wide video keeps about a third of its width. This is what a template does when nothing is chosen. |
 | **Whole picture, soft behind** | The whole wide picture across the middle, over a blurred copy of itself. The opening words stand in the soft part above it and the closing words below. |
-| **Whole picture, black around** | The whole wide picture across the middle in its own shape, with nothing behind it. |
+| **Whole picture, nothing behind** | The whole wide picture in its own shape, with nothing behind it. A reel with words is still upright, with black above and below the picture. A reel without words made only of wide videos, which is what *Clean cut* gives, comes out wide itself at 1920 by 1080: the picture fills the video, and the app you post to decides how it is shown. |
 | **Three below each other** | Three wide videos play at once, one below the other. Every cut of the template changes one of them: the one that shows the same video, or else the one that has been there longest. So the cuts stay on the beat and each picture stays about three times as long. A label stands at the top of its own picture. |
 
 The choice changes only shots that fill the screen and come from a video that is wide. Upright videos stay as they are. So do the rows, tiles and windows that a format places itself: *Who did it best?*, *Pick one* and *Rep relay* already show wide videos whole. A run of fewer than three shots, or a video too short to stay for three cuts, is shown whole over a soft copy instead of in a row.
 
 *Clean cut* keeps the whole picture over a soft copy of itself when nothing is chosen, so **Whole picture, soft behind** is its empty choice and **Fill the screen** has to be chosen. Below each other its shots turn sooner and all stay equally long, because three are in view at once.
 
-In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is always 1080 by 1920. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
+In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is 1080 by 1920, except for the wide video just described. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
 
 ## How long the reel is
 

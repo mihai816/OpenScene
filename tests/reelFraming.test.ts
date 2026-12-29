@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { frameStory, REEL_FRAMINGS, type ReelFraming } from '../src/shared/reelFraming';
+import { frameStory, REEL_FRAMINGS, WIDE_NOTE, type ReelFraming } from '../src/shared/reelFraming';
 import { compileStoryboard } from '../src/shared/reelStoryboard';
 import { planReelTemplate, type ClipFacts, type ReelShot, type Storyboard } from '../src/shared/reelTemplates';
 import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
@@ -117,10 +117,10 @@ describe('a clean cut', () => {
     const shots = [...story.shots].sort((left, right) => left.startMs - right.startMs), lengths = shots.map(shot => shot.endMs - shot.startMs);
     for (const shot of shots) expect((shot.sourceEndMs - shot.sourceStartMs) / (shot.endMs - shot.startMs)).toBeCloseTo(1, 1);
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(2_000);
-    // The opening and the ending stay twice as long as a plain shot, and so do the liveliest: a third of them at most.
-    expect(lengths[0]! / Math.min(...lengths)).toBeCloseTo(2, 1);
+    // The opening and the liveliest stay longer than a plain shot, a third of them at most, and the ending longest. To this beat twice as long would drag.
+    expect(lengths[0]! / Math.min(...lengths)).toBeCloseTo(1.5, 1);
     expect(Math.max(...lengths) - lengths.at(-1)!).toBeLessThanOrEqual(2);
-    expect(shots.filter(shot => shot.endMs - shot.startMs > Math.min(...lengths) * 1.5).map(shot => shot.assetId)).toEqual(['clip-3', 'clip-7', 'clip-8']);
+    expect(shots.filter(shot => shot.endMs - shot.startMs > Math.min(...lengths) * 1.25).map(shot => shot.assetId)).toEqual(['clip-3', 'clip-7', 'clip-8']);
     expect(story.look).toBe('original');
     expect(shots.every(shot => !shot.hit && shot.zoom === 1)).toBe(true);
   });
@@ -165,6 +165,25 @@ describe('a clean cut', () => {
       expect(own.length).toBeLessThanOrEqual(3);
       if (clip.assetId !== used[0]) expect(own.map(shot => shot.sourceStartMs)).toEqual(own.map(shot => shot.sourceStartMs).sort((left, right) => left - right));
     }
+  });
+
+  it('comes out wide when nothing is to stand behind wide videos: the picture fills the video', () => {
+    const story = clean(session), wideOne = frameStory(story, 'plain', session);
+    expect(wideOne.wide).toBe(true);
+    // The shots are the same ones. Only the frame they are put in changes.
+    expect(wideOne.shots).toEqual(story.shots);
+    expect(wideOne.warnings).toContain(WIDE_NOTE);
+    const made = compileStoryboard(wideOne, 'plan-1234', createInitialTimeline(), session.map(asset), null);
+    if (!made.success) throw new Error(made.error);
+    expect(made.timeline.output).toEqual({ width: 1_920, height: 1_080 });
+    expect(made.operations.filter(operation => operation.action === 'clip.fit').every(operation => operation.mode === 'contain')).toBe(true);
+    // A clip of 3840 by 2160 fills 1920 by 1080 exactly, and is not moved.
+    for (const clip of made.timeline.tracks.flatMap(track => track.clips)) expect(clip.effects).toMatchObject({ scale: 0.5 });
+    // With words, or with an upright video among them, the reel stays upright and the picture has black around it.
+    expect(frameStory(day(), 'plain', clips).wide).toBeUndefined();
+    const mixed = session.map((clip, index) => index === 2 ? { ...clip, width: 1_080, height: 1_920 } : clip);
+    expect(frameStory(clean(mixed), 'plain', mixed).wide).toBeUndefined();
+    for (const framing of ['soft', 'stack'] satisfies ReelFraming[]) expect(frameStory(story, framing, session).wide).toBeUndefined();
   });
 
   it('turns sooner when three are in view at once, and stacks whole', () => {
