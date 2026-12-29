@@ -35,6 +35,75 @@ Editing cannot add people, faces or a story. Under the templates, **What to film
 - Faces first. A laugh or a struggle stops people from scrolling; a view does not.
 - Keep filming for five seconds after it is over. Reactions come late.
 
+## The reel recipe
+
+The templates decide how a reel is cut. The **Reel Recipe** skill decides what it is for: an uplifting video that a stranger watches to the end and sends to one person. It makes inspiring, positive, lifestyle and fun reels, and it leaves out clickbait. The agent follows the same six steps every time.
+
+Start it in the chat in one of three ways:
+
+- Press **Feel-good reel** in an empty chat, and add what the video is about if you like.
+- Type `/` and choose `/reel-recipe`.
+- Ask in your own words for an inspiring, uplifting, feel-good, positive, lifestyle or wholesome reel.
+
+It needs a model that can see, like the templates it uses.
+
+| Step | What the agent does |
+|---|---|
+| 1. One sentence | Reads the notes on your videos and writes "After this video, somebody feels ___ because they saw ___". The feeling decides the format. Without a person in any video it still makes a reel, and says what to film |
+| 2. The voice | Holds every word on screen and in the post text to five rules, listed below |
+| 3. Make it | Plans a reel of about 30 seconds from the matching template, with a warmer beat than the gym one. If the opening is bait, it plans again with a better one. It saves the reel after you approve |
+| 4. Look at it | Looks at 15 pictures of the finished reel: a person in the first picture, no two pictures alike, an ending that adds something, everyone shown as they would like, every word in the voice, and whether the feeling arrives |
+| 5. Fix once | Changes words, tries another opening, leaves out a dull video or takes the other format of that feeling. One round, and at most two saved reels for a request. What it cannot change, such as a head cut off by the frame, it reports with the time |
+| 6. Hand it over | Says what it saw and could not check, offers the other openings and a post text, names one thing to film next time, and ends with a **Recipe** line |
+
+The feeling decides the format:
+
+| Feeling | Footage | Template |
+|---|---|---|
+| Proud of the effort | One person fresh and near the end, or a whole set that gets hard and is finished | First rep, last rep; Count the reps |
+| Together | Several people sharing one thing, faces in view | Which one are you?; Rep relay |
+| Delight | A real reaction, reveal or surprise | Wait for it |
+| A good day | Clips from one day, trip or event | A day in seconds |
+| A friendly game | People or things to compare side by side | Who did it best?; Pick one |
+
+The voice:
+
+- True and about this video. A line that fits any video is left out.
+- Warm. Nobody is the joke, and nothing is said about a body, looks, age or origin.
+- The words come from what happens in the video. Words you wrote yourself are used as they are. If you ask for a quote and give none, the agent writes one plain line about what is seen, puts no name under it and says that it wrote it.
+- At most one invitation at the end, such as "Send this to a friend". Never "Follow for more" or an order to comment. *Rep relay*, *Which one are you?* and *Pick one* normally end on "Comment your number"; the recipe gives them a small question or an invitation in its place.
+- No bait: nothing the video does not pay off, no made-up numbers, no shouting.
+
+### Making the same video again
+
+Every reel from the recipe ends with one line, for example:
+
+```text
+Recipe: day-in-seconds · a good day · opening "Sunday by the canal" · ending "" · 30 s · sunny
+```
+
+Paste that line into the chat of another project. The agent uses the same format, feeling, length, sound and closing words. The opening is written new for the new footage, in the same form. That is how a series keeps its shape.
+
+### Changing the recipe
+
+The recipe is one file, `.agents/skills/reel-recipe/SKILL.md`. Built-in skills cannot be edited in the app. To try your own rules, copy the file, give it another `name`, change it, and add it with **Settings → AI → Agent Extensions → Import skill**. It then appears under `/` beside the built-in one. A test keeps the built-in file to the templates, beats and limits that exist.
+
+### Why these rules
+
+- In the reviews of 27 December 2026, a person with an expression in the first picture, one simple idea and an ending that adds something moved the score most. More cuts, effects and louder beats hardly mattered. See [the improvement list](planning/2026-12-27-creative-engine-improvements.md).
+- The head of Instagram named watch time, likes and sends as the signals that count most in January 2025, with sends counting most for reaching people who do not follow you yet. An order to comment does not serve any of the three.
+- A study of what people pass on (Berger and Milkman, 2012, on news articles, not video) found that positive content spreads more than negative, and that feelings which stir people up, such as awe and amusement, spread more than calm ones. So the recipe asks for a moment that can be seen, not a quiet montage.
+
+None of this predicts views.
+
+### How this was checked
+
+On 29 December 2026, on Windows 11, at the revision that added the recipe:
+
+- **Automated:** a test holds the recipe to the templates, beats, lengths and tool names that exist, and another checks the button in the chat.
+- **Read by a model, on paper:** four projects were written out as notes and tool results: friends lifting, a day out, a Recipe line with new clips, and views without people. A small Claude model (Haiku) got only the recipe and the tool descriptions and wrote down the calls it would make. It chose the expected format, length and sound in all four, refused the opening "Nobody was ready for this", and replaced a name about a body. Its mistakes changed the recipe: it had refused to make a reel without people, refused a quote the user asked for, and put a placeholder on screen. The two projects that went wrong were read again after the changes.
+- **Not checked:** no reel was made with the recipe in the app, with any model or real footage. Nothing here shows how such a reel does after it is posted.
+
 ## Making a reel
 
 1. Import clips, or drop them on the page.

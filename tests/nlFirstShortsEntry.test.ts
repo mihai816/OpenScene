@@ -647,6 +647,19 @@ describe('NL-first shorts review entry in actual conversational AppShell', () =>
     expect(box.value).toBe(`Use the clips from Monday\n${text('Rep relay')}`);
   });
 
+  it('offers the reel recipe as an idea with its own button', async () => {
+    await mountActualApp();
+    await selectSidebarProject('Project A');
+    const chat = container.querySelector('.desktop-shell__chat')!, box = chat.querySelector('textarea')!;
+    const button = [...chat.querySelectorAll<HTMLButtonElement>('.agent-chat-starters button')].find(item => item.textContent === translate('Feel-good reel', 'ko'))!;
+    expect(button.title).toBe(translate('Follows the reel recipe: one true idea, a person first, a payoff and a kind ending. Add what the video is about if you like.', 'ko'));
+    await act(async () => button.click());
+    expect(box.value).toBe(translate('Make a feel-good reel from my videos. Follow the reel recipe.', 'ko'));
+    // Another idea takes its place, as with every other idea.
+    await act(async () => [...chat.querySelectorAll<HTMLButtonElement>('.agent-chat-starters button')].find(item => item.textContent === translate('Rep relay', 'ko'))!.click());
+    expect(box.value).toBe(translate('Make a "{name}" reel from my clips.', 'ko').replace('{name}', translate('Rep relay', 'ko')));
+  });
+
   it('opens a newly saved child directly from the chat result', async () => {
     await mountActualApp();
     await selectSidebarProject('Project A');
