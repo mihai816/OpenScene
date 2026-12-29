@@ -99,6 +99,11 @@ export function timelineDurationMs(timeline: TimelineDocument): number {
   return durationMs;
 }
 
+/** What a list says about an edit. Clips are counted where they are seen, so a song does not count. */
+export function timelineSummary(timeline: TimelineDocument): { readonly durationMs: number; readonly clipCount: number } {
+  return { durationMs: timelineDurationMs(timeline), clipCount: timeline.tracks.reduce((sum, track) => sum + (track.kind === 'video' ? track.clips.length : 0), 0) };
+}
+
 export function addTrack(timeline: TimelineDocument, input: AddTrackInput): TimelineDocument | null {
   const name = input.name.trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(input.id) || input.id.length > 128 || name.length === 0 || name.length > 80 || timeline.tracks.some((track) => track.id === input.id)) {

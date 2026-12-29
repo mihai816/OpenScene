@@ -18,36 +18,88 @@ const settleFocus = (): Promise<void> => act(async () => { await new Promise(don
 const { setLanguage } = await import(i18nPath) as { setLanguage: (language: 'ko' | 'en') => void };
 // These assertions use the Korean labels; the app itself defaults to English.
 setLanguage('ko');
-it('nests edited versions under the version they were created from', async () => {
+const bridge = { getEditPicture: vi.fn(async () => ({ ok: true, value: { dataUrl: null } })) };
+Object.assign(window, { videoTool: bridge });
+it('lists edits newest first without nesting, says what each was made from, and keeps one folder per AutoClip run', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const open = vi.fn();
+  setLanguage('en');
   try {
     await act(async () => root.render(createElement(ProjectSidebar, {
       projects: [
         { id: 'root', name: 'Project' },
-        { id: 'third', name: 'Nested Edit', editVersion: { rootProjectId: 'root', parentProjectId: 'second', number: 3 } },
-        { id: 'second', name: 'First Child', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } },
+        { id: 'third', name: 'Made from a child', durationMs: 28_400, clipCount: 19, editVersion: { rootProjectId: 'root', parentProjectId: 'second', number: 3 } },
+        { id: 'second', name: 'First Child', durationMs: 0, clipCount: 0, exportedAt: '2026-12-28T10:00:00.000Z', editVersion: { rootProjectId: 'root', parentProjectId: 'root', number: 2 } },
         { id: 'short-a', name: 'Short A', editVersion: { rootProjectId: 'root', parentProjectId: 'second', number: 4, kind: 'shorts', autoClipRunId: 'run-a' } },
-        { id: 'short-b', name: 'Short B', editVersion: { rootProjectId: 'root', parentProjectId: 'second', number: 5, kind: 'shorts', autoClipRunId: 'run-a' } }
+        { id: 'short-b', name: 'Short B', editVersion: { rootProjectId: 'root', parentProjectId: 'gone', number: 5, kind: 'shorts', autoClipRunId: 'run-a' } }
       ], activeProjectId: 'third', busy: false, onSelect: vi.fn(), onCreate: vi.fn(), onOpen: vi.fn(),
       onOpenChat: vi.fn(), onOpenVideoChat: open, onRename: vi.fn(), onCloseProject: vi.fn(), onRemove: vi.fn()
     })));
     expect(host.querySelectorAll('.desktop-project-row__select')).toHaveLength(1);
-    const nested = host.querySelector<HTMLButtonElement>('.desktop-project-sessions__list .desktop-project-sessions__list .desktop-project-sessions__list button');
-    expect(nested?.textContent).toContain('Nested Edit');
-    await act(async () => nested?.click());
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'third' }));
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-chat-tab]')];
+    expect(rows.map(row => row.title)).toEqual(['Short B', 'Short A', 'Made from a child', 'First Child', 'Edit 1']);
+    expect(rows[2]!.textContent).toBe('Made from a child0:28 · 19 clipsfrom First Child');
+    expect(rows[3]!.textContent).toBe('First ChildEmptyExportedfrom the original');
+    expect(rows[0]!.textContent).toBe('Short B');
+    expect(rows[2]!.closest('ul')).toBe(rows[4]!.closest('ul'));
     const groups = host.querySelectorAll('.desktop-project-autoclip');
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.parentElement?.parentElement?.parentElement?.firstElementChild?.textContent).toContain('First Child');
-    const result = [...groups[0]!.querySelectorAll<HTMLButtonElement>('[data-chat-tab]')];
-    expect(result.map(button => button.textContent)).toEqual(['Short A', 'Short B']);
-    await act(async () => result[1]?.click());
-    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'short-b' }));
-  } finally { act(() => root.unmount()); host.remove(); }
+    expect(groups[0]!.querySelectorAll('[data-chat-tab]')).toHaveLength(2);
+    await act(async () => rows[1]!.click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'short-a' }));
+  } finally { setLanguage('ko'); act(() => root.unmount()); host.remove(); }
+});
+
+it('stars an edit, keeps it on top, and cleans up only what was ticked in the list', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  const star = vi.fn(async () => true), removeEdits = vi.fn(async () => true);
+  const edit = (number: number, over: object = {}) => ({ id: `e${number}`, name: `Edit ${number}`, editVersion: { rootProjectId: 'root', parentProjectId: 'root', number }, ...over });
+  const render = (projects: readonly object[]) => act(async () => root.render(createElement(ProjectSidebar, {
+    projects: [{ id: 'root', name: 'Project' }, ...projects], activeProjectId: 'e5', busy: false, onSelect: vi.fn(), onCreate: vi.fn(), onOpen: vi.fn(), onOpenChat: vi.fn(),
+    onOpenVideoChat: vi.fn(), onRename: vi.fn(), onCloseProject: vi.fn(), onRemove: vi.fn(), onRemoveEdits: removeEdits, onGroupEdits: vi.fn(), onStarEdit: star
+  })));
+  const cleanUp = async (): Promise<Element> => {
+    await settleFocus();
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Clean up…')!.click());
+    return document.querySelector('[role="dialog"]')!;
+  };
+  const ticked = (dialog: Element) => [...dialog.querySelectorAll('fieldset label')].filter(label => label.querySelector('input')!.checked).map(label => label.querySelector('span')!.textContent);
+  const button = (dialog: Element) => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  setLanguage('en');
+  try {
+    await render([edit(2), edit(3), edit(4), edit(5)]);
+    // The original has its own place, so it has no star.
+    expect(host.querySelectorAll('.edit-card__star')).toHaveLength(4);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Star Edit 2"]')!.click());
+    expect(star).toHaveBeenCalledWith('e2', true);
+    // Nothing is starred yet, so nothing is picked for deletion.
+    let dialog = await cleanUp();
+    expect(ticked(dialog)).toEqual([]);
+    expect(button(dialog).disabled).toBe(true);
+    await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+
+    await render([edit(2, { starred: true }), edit(3), edit(4, { exportedAt: '2026-12-28T10:00:00.000Z' }), edit(5), edit(6)]);
+    expect([...host.querySelectorAll<HTMLElement>('[data-chat-tab]')].map(row => row.title)).toEqual(['Edit 2', 'Edit 6', 'Edit 5', 'Edit 4', 'Edit 3', 'Edit 1']);
+    dialog = await cleanUp();
+    expect(ticked(dialog)).toEqual(['Edit 6', 'Edit 3']);
+    expect([...dialog.querySelectorAll('small')].map(note => note.textContent)).toEqual(['Starred', '', 'Open now', 'Exported', '']);
+    expect(button(dialog).textContent).toBe('Delete 2 edits');
+    await act(async () => dialog.querySelectorAll<HTMLInputElement>('input')[1]!.click());
+    expect(button(dialog).textContent).toBe('Delete 1 edit');
+    expect(removeEdits).not.toHaveBeenCalled();
+    await act(async () => button(dialog).click());
+    expect(removeEdits).toHaveBeenCalledWith('root', ['e3']);
+
+    star.mockResolvedValue(false);
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Star Edit 2"]')!.click());
+    expect(star).toHaveBeenLastCalledWith('e2', false);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('The star could not be saved');
+    await settleFocus();
+  } finally { setLanguage('ko'); act(() => root.unmount()); host.remove(); }
 });
 
 it('offers one create/open action and confirms external removal without claiming to delete files', async () => {
@@ -81,6 +133,7 @@ it('offers one create/open action and confirms external removal without claiming
     expect(host.querySelector('[role="menu"]')).toBeNull(); // Portaled: opening it cannot move the project list.
     await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(document.querySelector('[role="menu"]')).toBeNull();
+    await settleFocus();
     await openMenu();
     await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '삭제')!.click());
     expect(document.body.textContent).toContain('폴더와 파일은 보존');
@@ -123,7 +176,7 @@ it('opens the row menu on right-click for a project and for the edit under the p
     };
     for (const [selector, label] of [
       ['.desktop-project-row__select', 'Project 프로젝트 메뉴'],
-      ['.desktop-project-sessions__list .desktop-project-sessions__list [data-chat-tab] span', 'Child 프로젝트 메뉴']
+      ['[data-chat-tab][title="Child"] span', 'Child 프로젝트 메뉴']
     ] as const) {
       expect(await rightClick(host.querySelector(selector)!)).toBe(true);
       expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
@@ -163,23 +216,23 @@ it('groups edits in a named folder, and deletes the whole group only after listi
     const folder = host.querySelector('.desktop-project-folder')!;
     expect(host.querySelectorAll('.desktop-project-folder')).toHaveLength(1);
     // The folder holds its members only; an ungrouped edit made from one stays outside.
-    expect([...folder.querySelectorAll('[data-chat-tab]')].map(item => item.textContent)).toEqual(['Edit 2', 'Edit 3', 'Edit 5']);
+    expect([...folder.querySelectorAll('[data-chat-tab]')].map(item => (item as HTMLElement).title)).toEqual(['Edit 5', 'Edit 3', 'Edit 2']);
     await menu(folder.querySelector('summary')!, 'Edit group…');
     const boxes = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')];
-    expect(boxes.map(box => box.checked)).toEqual([true, true, false, true]);
-    await act(async () => boxes[2]!.click());
+    expect(boxes.map(box => box.checked)).toEqual([true, false, true, true]);
+    await act(async () => boxes[1]!.click());
     await submit();
-    expect(group).toHaveBeenLastCalledWith({ rootProjectId: 'root', name: 'Fast', projectIds: ['b', 'c', 'e', 'd'], previousName: 'Fast' });
+    expect(group).toHaveBeenLastCalledWith({ rootProjectId: 'root', name: 'Fast', projectIds: ['e', 'c', 'b', 'd'], previousName: 'Fast' });
     await menu(folder.querySelector('summary')!, 'Ungroup (keep edits)');
     expect(group).toHaveBeenLastCalledWith({ rootProjectId: 'root', name: 'Fast', projectIds: [], previousName: 'Fast' });
 
     await menu(folder.querySelector('summary')!, 'Delete group and its edits');
-    expect([...document.querySelectorAll('[role="dialog"] li')].map(item => item.textContent)).toEqual(['Edit 2', 'Edit 3', 'Edit 5']);
+    expect([...document.querySelectorAll('[role="dialog"] li')].map(item => item.textContent)).toEqual(['Edit 5', 'Edit 3', 'Edit 2']);
     expect(removeEdits).not.toHaveBeenCalled();
     await submit();
-    expect(removeEdits).toHaveBeenLastCalledWith('root', ['b', 'c', 'e']);
+    expect(removeEdits).toHaveBeenLastCalledWith('root', ['e', 'c', 'b']);
 
-    await menu([...host.querySelectorAll('[data-chat-tab]')].find(item => item.textContent === 'Edit 4')!, 'Delete');
+    await menu([...host.querySelectorAll('[data-chat-tab]')].find(item => (item as HTMLElement).title === 'Edit 4')!, 'Delete');
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Delete edit');
     await submit();
     expect(removeEdits).toHaveBeenLastCalledWith('root', ['d']);

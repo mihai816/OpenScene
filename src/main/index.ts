@@ -6,7 +6,7 @@ import { providerRequestUsage, readCodexQuota } from './providerUsage';
 import { readLocalCliUsage } from './localCliUsage';
 import { getLlmProvider } from '../shared/llmProviders';
 import { discoverProviderModels } from './providerModelDiscovery';
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, systemPreferences } from 'electron';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
@@ -67,6 +67,8 @@ import { AudioDetachService } from './audioDetachService';
 import { registerCaptureIpcHandlers } from './captureIpcHandlers';
 import { registerExportIpcHandlers } from './exportIpcHandlers';
 import { ExportFolder, ExportFolderError } from './exportFolder';
+import { EditMarks, pastExports } from './editMarks';
+import { EditPictures } from './editPictures';
 import { ExportIpcService } from './exportIpcService';
 import { ExportJobStore } from './exportJobStore';
 import { INSTAGRAM_SOUND_CHANNELS } from '../shared/instagramSounds';
@@ -166,6 +168,12 @@ const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'
 const projectStore: ProjectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations, directory => exportFolder.keepExports(directory));
 const appExports = join(app.getPath('userData'), 'exports');
 const exportFolder = new ExportFolder({ directory: app.getPath('userData'), appExports, projects: projectStore });
+const editMarks = new EditMarks({ directory: app.getPath('userData'), pastExports: async () => pastExports([appExports, ...await exportFolder.usedDirectories()]) });
+const editPictures = new EditPictures({
+  directory: join(app.getPath('userData'), 'edit-pictures'), open: projectId => projectStore.open(projectId),
+  render: async (project, timeMs) => renderEditedFrames({ project, projectDirectory: await projectStore.resolveDirectory(project.id), timestampsMs: [timeMs] }),
+  shrink: jpeg => nativeImage.createFromBuffer(jpeg).resize({ height: 160, quality: 'good' }).toJPEG(80)
+});
 const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
 const reaAnalysis = new ReaVideoAnalysisService(async ({ projectId, assetId }) => {
   const asset = await projectStore.getAsset(projectId, assetId);
@@ -226,7 +234,9 @@ const timelineIpcService = new TimelineIpcService({
     return readSoundPeaks({ ffmpegPath: ffmpeg.executablePath, filePath, peaksPerSecond: PEAKS_PER_SECOND });
   },
   onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
-  onProjectsDeleted: async ids => { for (const id of ids) await clipNotes.forget(id).catch(error => console.warn('[OpenScene] The notes about a deleted project could not be deleted:', error)); for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
+  marks: editMarks,
+  pictures: editPictures,
+  onProjectsDeleted: async ids => { await editMarks.forget(ids).catch(error => console.warn('[OpenScene] The marks of a deleted edit could not be deleted:', error)); await editPictures.forget(ids).catch(error => console.warn('[OpenScene] The picture of a deleted edit could not be deleted:', error)); for (const id of ids) await clipNotes.forget(id).catch(error => console.warn('[OpenScene] The notes about a deleted project could not be deleted:', error)); for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
   assets: assetLibraryStore,
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
@@ -261,6 +271,7 @@ const exportIpcService = new ExportIpcService({
   jobs: exportJobStore,
   exportsRoot: appExports,
   folder: exportFolder,
+  onExported: (projectId, at) => { void editMarks.markExported(projectId, at).then(notifyProjectsChanged, error => console.warn('[OpenScene] An edit could not be marked as exported:', error)); },
   openPath: (path) => shell.openPath(path),
   revealPath: (path) => shell.showItemInFolder(path)
 });
@@ -273,6 +284,10 @@ const publishingService = createPublishingService(credentialStore, exportIpcServ
 });
 const musicFolder = new MusicFolder({ directory: app.getPath('userData'), ffmpegPath: async () => { const ffmpeg = await discoverFfmpeg(); return ffmpeg.kind === 'unavailable' ? null : ffmpeg.executablePath; } });
 const instagramSounds = createInstagramSoundService({ own: musicFolder, account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json'), openPage: url => shell.openExternal(url) });
+
+function notifyProjectsChanged(): void {
+  for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectsChanged);
+}
 
 function notifyProjectTimelineChanged(projectId: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -384,7 +399,7 @@ function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId
 const clipNotes = new ClipNotesService({
   directory: join(app.getPath('userData'), 'footage-index'), settingsPath: join(app.getPath('userData'), 'clip-notes.json'),
   openProject: projectId => projectStore.open(projectId), openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
-  measure: measureVideoSource, sheet: extractContactSheet, isBusy: computerIsBusy,
+  measure: measureVideoSource, sheet: extractContactSheet, activity: measureActivity, isBusy: computerIsBusy,
   listen: async (projectId, assetId, endMs, signal) => {
     const heard = await transcriptionService.transcribeWords({ projectId, assetId, startMs: 0, endMs, language: 'auto', signal });
     return heard.success ? heard.cues : [];

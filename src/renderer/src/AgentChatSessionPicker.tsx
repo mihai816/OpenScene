@@ -14,13 +14,15 @@ import { useI18n } from './i18n';
 type Props = {
   readonly busy: boolean;
   readonly onOpenChat: () => void;
-  readonly videoChatTabs?: readonly VideoChatTab[];
+  readonly videoChatTabs?: readonly VideoChatTreeNode[];
   readonly onOpenVideoChat?: (tab: VideoChatTab) => void;
+  /** What a row shows. Without it, an icon and the name. */
+  readonly renderVideoCard?: (tab: VideoChatTab, open: boolean) => ReactElement | null;
   readonly renderVideoActions?: (projectId: string) => ReactElement | null;
   readonly renderFolderActions?: (folder: VideoChatFolder) => ReactElement | null;
 };
 
-export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpenVideoChat, renderVideoActions, renderFolderActions }: Props): ReactElement {
+export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpenVideoChat, renderVideoCard, renderVideoActions, renderFolderActions }: Props): ReactElement {
   const { t } = useI18n();
   const { sessions, activeProject, startNewSession, switchSession, deleteSession, isBusy, pendingApproval } = useAgentChat();
   const [doomed, setDoomed] = useState<AgentChatSessionRow | null>(null);
@@ -48,14 +50,15 @@ export function AgentChatSessionPicker({ busy, onOpenChat, videoChatTabs, onOpen
               <li key={`${tab.projectId}:${tab.chatTab}`}>
                 <div className="desktop-project-video-row">
                 <Button variant="navigation" size="sm" className="desktop-project-sessions__session"
-                  data-chat-tab={tab.chatTab} aria-current={current ? 'true' : undefined}
+                  title={renderVideoCard ? localizedVideoTabLabel(tab.label, t) : undefined} data-chat-tab={tab.chatTab} aria-current={current ? 'true' : undefined}
                   disabled={disabled} onClick={() => onOpenVideoChat(tab)}>
-                  <SidebarIcon name="video" />
-                  <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}><NumberedName name={localizedVideoTabLabel(tab.label, t)} /></span>
+                  {renderVideoCard?.(tab, current) ?? <>
+                    <SidebarIcon name="video" />
+                    <span className="desktop-project-sessions__tab" title={localizedVideoTabLabel(tab.label, t)}><NumberedName name={localizedVideoTabLabel(tab.label, t)} /></span>
+                  </>}
                 </Button>
                 {renderVideoActions?.(tab.projectId)}
                 </div>
-                {tab.children?.length ? renderBranches(tab.children) : null}
               </li>
             );
           })}

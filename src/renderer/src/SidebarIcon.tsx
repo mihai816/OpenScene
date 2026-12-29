@@ -11,6 +11,7 @@ const iconPaths = {
   folder: 'M3.5 6h6l2 2h9v10h-17z',
   chat: 'M4 5h16v11H9l-5 4z',
   video: 'M4 5.5h16v13H4z M10 9l5 3-5 3z',
+  broom: 'M19 4l-7 8M9 10l6 5-3 5H5l1-6z M8.500 20l1-3',
   refresh: 'M20 11a8 8 0 1 0-2 6m2-11v5h-5'
 } as const;
 

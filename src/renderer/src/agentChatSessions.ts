@@ -5,7 +5,6 @@ export type VideoChatTab = {
   readonly projectId: string;
   readonly chatTab: EditAgentChatTab;
   readonly label: string;
-  readonly children?: readonly VideoChatTreeNode[];
 };
 
 /** A folder of edits: one AutoClip run, or a group the user named. */
@@ -19,7 +18,7 @@ export type VideoChatTreeNode = VideoChatTab | VideoChatFolder;
 
 export function videoChatFolderProjectIds(folder: VideoChatFolder): readonly string[] {
   const collect = (nodes: readonly VideoChatTreeNode[]): readonly string[] =>
-    nodes.flatMap(node => [...('runId' in node ? [] : [node.projectId]), ...collect(node.children ?? [])]);
+    nodes.flatMap(node => 'runId' in node ? collect(node.children) : [node.projectId]);
   return collect(folder.children);
 }
 
