@@ -1294,7 +1294,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   }
   const inPair = (clip: ClipFacts): boolean => paired.some(pair => pair.one.clip === clip || pair.other.clip === clip);
 
-  const count = Math.max(template.minClips, (goal === undefined ? Math.min(seen.length, template.maxClips) : Math.round((goal - beats) / (beats + (long - beats) / 3))) - paired.length);
+  // How many moments fit: the length less the two at once and the longer ending, at about one long shot in three.
+  const count = Math.max(template.minClips, goal === undefined ? Math.min(seen.length, template.maxClips) - paired.length : Math.round((goal - 2 * beats - paired.length * together) / (beats + (long - beats) / 3)) + 1);
   // A clip with a light moment is worth more than its best picture says.
   const worth = (clip: ClipFacts): number => most(clip) + (clip.looks!.some(look => look.reaction) ? 2 : 0) - (dead(clip, ranked(clip)[0]!) ? 3 : 0);
   let kept = [...seen];
@@ -1332,6 +1333,23 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   for (const moment of further) {
     if (chosen.length >= count) break;
     if (apart(moment)) chosen.push(moment);
+  }
+  if (goal !== undefined) {
+    // Still short of the length: every other moment that is not dead, also one that is closer to another than usual.
+    const close = (moment: Moment): boolean => chosen.every(other => other.clip !== moment.clip || Math.abs(other.look.timeMs - moment.look.timeMs) >= beats * board.beat);
+    for (const moment of kept.flatMap(clip => ranked(clip).filter(look => !dead(clip, look)).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest)) {
+      if (chosen.length >= count) break;
+      if (!chosen.some(other => other.look === moment.look) && close(moment)) chosen.push(moment);
+    }
+    // What was heard and the light moments came on top of the count, and the reel would run over. The weakest go that are not needed: a second moment of a clip first, then a clip whose part of the day has another.
+    while (chosen.length > count) {
+      const free = chosen.filter(moment => !said.has(moment.look) && !moment.look.reaction && moment.clip !== ending && !inPair(moment.clip) || chosen.filter(other => other.clip === moment.clip).length > 1 && !said.has(moment.look) && !moment.look.reaction && moment.clip !== ending);
+      const second = free.filter(moment => chosen.some(other => other !== moment && other.clip === moment.clip)), shared = free.filter(moment => chosen.some(other => other.clip !== moment.clip && part(other.clip) === part(moment.clip)));
+      const from = second.length ? second : shared;
+      if (from.length === 0) break;
+      const weakest = from.reduce((worst, moment) => moment.look.interest <= worst.look.interest ? moment : worst);
+      chosen.splice(chosen.indexOf(weakest), 1);
+    }
   }
   const inOrder = [...chosen].sort((left, right) => kept.indexOf(left.clip) - kept.indexOf(right.clip) || left.look.timeMs - right.look.timeMs);
   // The first second decides whether someone stays, so the best moment comes first. Never a moment of the last clip: the ending would be given away, and seen twice. Another version opens on the next best.

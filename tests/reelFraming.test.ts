@@ -254,6 +254,16 @@ describe('what makes a clean cut more than a row of shots', () => {
     built(stack, gym);
   });
 
+  it('comes out about as long as asked, with what is heard and the light moments counted in', () => {
+    // A shout in two clips and a laugh in two more: each adds a moment that the length has to make room for.
+    const shout = (at: number): number[] => Array.from({ length: 300 }, (_, index) => index === at || index === at + 1 ? -28 : -40 + index % 3);
+    const full = gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 1 ? shout(250) : index === 3 ? shout(180) : shout(-10), looks: item.looks!.map((look, order) => order === 2 && (index === 2 || index === 4) ? { ...look, reaction: true as const } : look) }));
+    for (const bpm of [94.5, 120.5, 128]) for (const seconds of [15, 30, 45]) for (const stacked of [false, true]) {
+      const story = clean(full, { seconds, bpm, stacked });
+      expect(Math.abs(story.durationMs - seconds * 1_000), `${seconds} s at ${bpm}${stacked ? ', three below each other' : ''}: ${story.durationMs}`).toBeLessThanOrEqual(4_500);
+    }
+  });
+
   it('passes over a moment in which nobody moves for one in which something happens', () => {
     // The machine clip: nothing moves for its first ten seconds, while somebody gets ready. Its best picture is in there, at six seconds.
     const moving = (from: number): number[] => Array.from({ length: 360 }, (_, index) => index / 12 >= from ? 0.3 + index % 5 * 0.02 : 0.02);
