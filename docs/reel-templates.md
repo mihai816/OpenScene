@@ -53,6 +53,7 @@ Film with the camera on a stand for the exercise templates. A moving camera hide
 - **Your own sound.** OpenScene measures the part of each clip's sound where voices and the knock of plates are. Where that stands 7 dB or more above what the clip usually sounds like, the cut goes there: the nearest moment moves to include it, or it becomes a moment of its own. The clip is heard for about a second and the song steps back for it, once for every 15 seconds of reel at most and never twice within eight seconds. Everywhere else a clip with only steady noise stays silent, as in the other templates. The result names the times, because the model that checks the reel cannot hear it.
 - **Even light.** How light the person is, where the movement is or where the moment was found, is compared between the clips. A clip that is dark there, such as someone against a window, is lifted by up to 0.12, and a very bright one is taken down by up to 0.05.
 - **The ending.** The picture and the sound fade out over the last two beats, 0.9 seconds at most.
+- **Longer than 40 seconds.** Every shot gets more time, about three seconds, or two when three are below each other, because a longer video is watched more like a film. Each clip may show more than three moments when there are few clips for the length.
 
 ## What to film
 

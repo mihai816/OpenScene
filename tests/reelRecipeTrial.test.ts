@@ -85,7 +85,7 @@ const BRIEF_SETS: Readonly<Record<string, readonly Brief[]>> = {
   // Longer than a reel usually is, to see which picture carries 45 to 90 seconds.
   long: [
     { id: 'long-stack-45', text: `Make a clean reel of our chest day without any text, 45 seconds long. Stack three clips below each other and cut it to Back In Black. ${RECIPE}` },
-    { id: 'long-soft-60', text: `Make a clean reel of our chest day without any text, 60 seconds long, the whole picture over a blurred background, cut to Indestructible. ${RECIPE}` },
+    { id: 'long-soft-45', text: `Make a clean reel of our chest day without any text, 45 seconds long, the whole picture over a blurred background, cut to Indestructible. ${RECIPE}` },
     { id: 'long-wide-60', text: `Make a clean, cinematic video of our chest day without any text, 60 seconds long. Keep the videos in their original shape with nothing behind them and cut it to Back In Black. ${RECIPE}` },
     { id: 'long-stack-75', text: `Make a clean reel of our chest day without any text, 75 seconds long. Stack three clips below each other and cut it to Indestructible. ${RECIPE}` },
     { id: 'long-wide-90', text: `Make a clean, cinematic video of our chest day without any text, 90 seconds long. Keep the videos in their original shape with nothing behind them and cut it to Indestructible. ${RECIPE}` }

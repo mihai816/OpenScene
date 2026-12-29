@@ -1228,7 +1228,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   if (seen.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
   const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
-  const calm = choices.stacked ? 1_400 : 2_200, usual = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
+  // Longer than a reel usually is, it is watched more like a film: every shot gets more time.
+  const film = (choices.seconds ?? 0) > 40, calm = choices.stacked ? (film ? 2_000 : 1_400) : film ? 3_000 : 2_200, usual = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
   // A long reel with few moments to show turns half as often, instead of ending early.
   const wanted = goalOf(choices, bpm), beats = wanted !== undefined && seen.reduce((sum, clip) => sum + clip.looks!.length, 0) * usual < wanted * 0.9 ? usual * 2 : usual;
   // The liveliest moments stay longer, so the reel breathes instead of ticking. Not when three are in view. To a slow song twice as long is too long, and half as long again is enough.
