@@ -16,7 +16,7 @@ import { useLlmModel } from './LlmProviderContext';
 import { useReelChoice } from './reelChoices';
 import { ReelReviewCard } from './ReelReviewCard';
 import { VideoResultActions, type OpenVideoResult } from './VideoResultActions';
-import { useClipUrlWhenNear } from './editor/clipPicture';
+import { ClipStill, useClipUrlWhenNear } from './editor/clipPicture';
 import type { TimelineEditorController } from './editor/useTimelineEditor';
 import './reelTemplateStudio.css';
 
@@ -71,15 +71,14 @@ function shortNames(names: readonly string[]): readonly string[] {
 
 function ClipCard({ asset, label, projectId, order, disabled, onToggle }: { readonly asset: MediaAsset; readonly label: string; readonly projectId: string; readonly order: number; readonly disabled: boolean; readonly onToggle: () => void }): ReactElement {
   const { t } = useI18n();
-  const card = useRef<HTMLButtonElement>(null), video = useRef<HTMLVideoElement>(null);
+  const card = useRef<HTMLButtonElement>(null), [playing, setPlaying] = useState(false);
   const url = useClipUrlWhenNear(card, projectId, asset.id);
   const middle = (asset.metadata?.durationMs ?? 2_000) / 2_000, chosen = order > 0;
-  const play = (): void => { void video.current?.play()?.catch(() => {}); };
-  const rest = (): void => { if (video.current) { video.current.pause(); video.current.currentTime = middle; } };
+  const play = (): void => setPlaying(true), rest = (): void => setPlaying(false);
   return <button ref={card} type="button" className="reel-clip" aria-pressed={chosen} disabled={disabled} title={asset.displayName}
     aria-label={t(chosen ? 'Leave out {name}' : 'Use {name}', { name: asset.displayName })}
     onClick={onToggle} onPointerEnter={play} onPointerLeave={rest} onFocus={play} onBlur={rest}>
-    <span className="reel-clip__picture">{url && <video ref={video} src={`${url}#t=${middle}`} muted loop playsInline preload="metadata" tabIndex={-1} />}</span>
+    <span className="reel-clip__picture">{url && <ClipStill assetId={asset.id} url={url} atMs={middle * 1_000} />}{url && playing && <video src={`${url}#t=${middle}`} autoPlay muted loop playsInline tabIndex={-1} />}</span>
     <span className="reel-clip__mark" aria-hidden="true">{chosen ? '✓' : ''}</span>
     <span className="reel-clip__name"><bdi>{label}</bdi></span>
     {asset.metadata && <span className="reel-clip__length">{formatDuration(asset.metadata.durationMs)}</span>}

@@ -50,6 +50,7 @@ export const IPC_CHANNELS = {
   projectSubtitleRemove: 'project-subtitles:remove',
   projectSubtitlesChanged: 'project-subtitles:changed',
   projectAssetPlaybackUrl: 'project-assets:playback-url',
+  projectAssetSoundPeaks: 'project-assets:sound-peaks',
   prepareFinishedSound: 'finished-sound:prepare',
   followSubject: 'subject:follow',
   getSubjectTracking: 'subject:mode',

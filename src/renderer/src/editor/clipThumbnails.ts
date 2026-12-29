@@ -41,6 +41,15 @@ function remember(key: string, dataUrl: string): void {
   cache.set(key, dataUrl);
 }
 
+/** A video that never answers would otherwise hold up every picture after it. */
+const DECODE_TIMEOUT_MS = 10_000;
+
+function inTime(work: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('decode timed out')), DECODE_TIMEOUT_MS); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 /** Resolves when the element has the frame at `atMs` ready to be drawn. */
 function seekThumbnailFrame(video: HTMLVideoElement, atMs: number): Promise<void> {
   const targetSeconds = Math.max(0, atMs / 1_000);
@@ -67,30 +76,30 @@ function seekThumbnailFrame(video: HTMLVideoElement, atMs: number): Promise<void
   });
 }
 
-async function loaded(url: string): Promise<HTMLVideoElement> {
-  const video = document.createElement('video');
+async function load(video: HTMLVideoElement, url: string): Promise<void> {
   video.crossOrigin = 'anonymous';
   video.muted = true;
   video.preload = 'auto';
   // Not attached to the document: it is a decoder, not something to look at.
-  await new Promise<void>((resolve, reject) => {
+  await inTime(new Promise<void>((resolve, reject) => {
     video.addEventListener('loadeddata', () => resolve(), { once: true });
     video.addEventListener('error', () => reject(new Error('load failed')), { once: true });
     video.src = url;
-  });
-  return video;
+  }));
 }
 
 /** Height in device pixels. Small: this is a strip a few millimetres tall. */
 const FRAME_HEIGHT = 72;
+/** A card in the media list or on Make a reel is a few hundred pixels tall at most. */
+const STILL_HEIGHT = 320;
 
-function draw(video: HTMLVideoElement): string | null {
+function draw(video: HTMLVideoElement, frameHeight: number): string | null {
   const width = video.videoWidth;
   const height = video.videoHeight;
   if (width <= 0 || height <= 0) return null;
   const canvas = document.createElement('canvas');
-  canvas.height = FRAME_HEIGHT;
-  canvas.width = Math.max(1, Math.round((width / height) * FRAME_HEIGHT));
+  canvas.height = Math.min(frameHeight, height);
+  canvas.width = Math.max(1, Math.round((width / height) * canvas.height));
   const context = canvas.getContext('2d');
   if (context === null) return null;
   context.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -99,8 +108,8 @@ function draw(video: HTMLVideoElement): string | null {
   return canvas.toDataURL('image/jpeg', 0.6);
 }
 
-function framesFor(assetId: string, url: string, timesMs: readonly number[]): Promise<readonly string[]> {
-  const wanted = timesMs.map((atMs) => ({ atMs, key: thumbnailKey(assetId, atMs) }));
+function framesFor(assetId: string, url: string, timesMs: readonly number[], frameHeight = FRAME_HEIGHT): Promise<readonly string[]> {
+  const wanted = timesMs.map((atMs) => ({ atMs, key: `${thumbnailKey(assetId, atMs)}@${frameHeight}` }));
   if (wanted.every(({ key }) => cache.has(key))) {
     return Promise.resolve(wanted.map(({ key }) => cache.get(key) as string));
   }
@@ -115,9 +124,12 @@ function framesFor(assetId: string, url: string, timesMs: readonly number[]): Pr
           frames.push(cached);
           continue;
         }
-        video ??= await loaded(url);
-        await seekThumbnailFrame(video, atMs);
-        const drawn = draw(video);
+        if (video === null) {
+          video = document.createElement('video');
+          await load(video, url);
+        }
+        await inTime(seekThumbnailFrame(video, atMs));
+        const drawn = draw(video, frameHeight);
         if (drawn === null) continue;
         remember(key, drawn);
         frames.push(drawn);
@@ -159,6 +171,18 @@ export function useClipThumbnails(input: {
   }, [assetId, signature, url]);
 
   return frames;
+}
+
+/** One picture of a video. Null while it is being read, empty when it cannot be. */
+export function useClipStill(assetId: string, url: string, atMs: number): string | null {
+  const [still, setStill] = useState<string | null>(null);
+  useEffect(() => {
+    if (url === '') return;
+    let live = true;
+    void framesFor(assetId, url, [atMs], STILL_HEIGHT).then(([frame]) => { if (live) setStill(frame ?? ''); });
+    return () => { live = false; };
+  }, [assetId, atMs, url]);
+  return still;
 }
 
 /** Test seam: module-level state is deliberate, and deliberate state has to be resettable. */

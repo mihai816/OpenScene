@@ -41,8 +41,8 @@
 .reel-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--os-space-2); max-block-size: 430px; overflow: auto; padding: 2px; }
 .reel-clip { position: relative; display: grid; gap: 4px; min-inline-size: 0; padding: 4px; cursor: pointer; color: inherit; font: inherit; font-size: 11px; text-align: start; background: none; border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); }
 .reel-clip[aria-pressed='false'] .reel-clip__picture { opacity: 0.45; }
-.reel-clip__picture { display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 3px; background: #16181d; }
-.reel-clip__picture video { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.reel-clip__picture { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 3px; background: #16181d; }
+.reel-clip__picture :is(img, video) { position: absolute; inset: 0; display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .reel-clip__mark { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; display: grid; place-items: center; inline-size: 20px; block-size: 20px; border: 1.5px solid #fff; border-radius: 50%; color: #16181d; background: rgb(0 0 0 / 35%); font-weight: 700; }
 .reel-clip[aria-pressed='true'] .reel-clip__mark { background: #ffd83d; border-color: #ffd83d; }
 /* The end of a camera's file name is the part that differs. */

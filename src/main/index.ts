@@ -58,7 +58,8 @@ import { executeRegisteredEditorTool } from './mcpToolDispatch';
 import { AssetLibraryStore } from './assetLibraryStore';
 import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
 import { readFlicker, readMotionFrames, readSharpness } from './motionProfile';
-import { readSoundEnergy } from './audioAnalysis';
+import { readSoundEnergy, readSoundPeaks } from './audioAnalysis';
+import { PEAKS_PER_SECOND } from '../shared/audioPeaks';
 import { TemplateReelError, TemplateReelService } from './templateReelService';
 import { parseReelReviewInput } from '../shared/reelReview';
 import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
@@ -219,6 +220,11 @@ const llmPromptRouter = new LlmPromptRouter({
 });
 const timelineIpcService = new TimelineIpcService({
   projects: projectStore,
+  readSoundPeaks: async filePath => {
+    const ffmpeg = await discoverFfmpeg();
+    if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
+    return readSoundPeaks({ ffmpegPath: ffmpeg.executablePath, filePath, peaksPerSecond: PEAKS_PER_SECOND });
+  },
   onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
   onProjectsDeleted: async ids => { for (const id of ids) await clipNotes.forget(id).catch(error => console.warn('[OpenScene] The notes about a deleted project could not be deleted:', error)); for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
   assets: assetLibraryStore,

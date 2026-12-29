@@ -42,7 +42,7 @@ vi.mock('../src/renderer/src/editor/ReaEditorAnalysisHost', () => ({
   ReaEditorAnalysisHost: () => null
 }));
 vi.mock('../src/renderer/src/editor/clipThumbnails', () => ({
-  useClipThumbnails: () => []
+  useClipThumbnails: () => [], useClipStill: () => null
 }));
 vi.mock('../src/renderer/src/editor/clipWaveform', () => ({
   useClipWaveform: () => []

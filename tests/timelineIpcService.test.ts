@@ -95,6 +95,24 @@ describe('timeline IPC service', () => {
     });
   });
 
+  it('reads the sound of a file in the project, and of nothing else', async () => {
+    await withTempDirectory(async (directory) => {
+      const projects = new ProjectStore(join(directory, 'projects'), new ProjectLocationRegistry(join(directory, 'project-locations.json')));
+      const assets = new AssetLibraryStore(join(directory, 'projects'), projects), read: string[] = [];
+      const service = new TimelineIpcService({ projects, assets, readSoundPeaks: async (filePath) => { read.push(filePath); return read.length === 1 ? [0, 0.5] : null; } });
+      const project = await projects.create({ name: 'Sound' });
+      const sourcePath = join(directory, 'take.webm');
+      await writeFile(sourcePath, Buffer.from([1, 2, 3]));
+      const asset = await assets.import({ projectId: project.id, sourcePath, displayName: 'Take', kind: 'video', mimeType: 'video/webm' });
+
+      expect(await service.getAssetSoundPeaks({ projectId: project.id, assetId: asset.id })).toEqual({ ok: true, value: [0, 0.5] });
+      expect(await service.getAssetSoundPeaks({ projectId: project.id, assetId: asset.id })).toEqual({ ok: true, value: [] });
+      expect(await service.getAssetSoundPeaks({ projectId: project.id, assetId: 'missing' })).toMatchObject({ ok: false, error: { code: 'ASSET_NOT_FOUND' } });
+      expect(await service.getAssetSoundPeaks({ filePath: 'C:/Windows/win.ini' })).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      expect(read).toHaveLength(2);
+    });
+  });
+
   it('reopens the selected project folder with the same assets and chat', async () => {
     await withTempDirectory(async (directory) => {
       const workspace = join(directory, 'workspace');

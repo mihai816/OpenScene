@@ -196,6 +196,8 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
   getAssetPlaybackUrl(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<AssetPlaybackUrl>>;
+  /** The loudest sample in each step of a file's sound, for drawing it. Empty when it has none. */
+  getAssetSoundPeaks(input: GetAssetPlaybackUrlInput): Promise<ApiResponse<readonly number[]>>;
   /** The sound of this edit as the export will carry it. Null when it has none. */
   getSubjectTracking(): Promise<ApiResponse<import('../shared/subjectTrackingMode').SubjectTrackingMode>>;
   setSubjectTracking(mode: import('../shared/subjectTrackingMode').SubjectTrackingMode): Promise<ApiResponse<import('../shared/subjectTrackingMode').SubjectTrackingMode>>;
@@ -437,6 +439,7 @@ const videoTool: VideoToolApi = {
   prepareFinishedSound: (input) => ipcRenderer.invoke(IPC_CHANNELS.prepareFinishedSound, input),
   getAssetPlaybackUrl: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetPlaybackUrl, input) as Promise<ApiResponse<AssetPlaybackUrl>>,
+  getAssetSoundPeaks: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetSoundPeaks, input) as Promise<ApiResponse<readonly number[]>>,
   saveTimeline: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectTimelineSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   saveAiProjectDocument: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAiDocumentSave, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
