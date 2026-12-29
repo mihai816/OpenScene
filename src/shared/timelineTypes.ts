@@ -377,7 +377,15 @@ export type LocalProjectSummary = {
   readonly storage?: 'internal' | 'external';
   /** Folder name (never the full path) for externally stored projects. */
   readonly folderName?: string;
+  readonly durationMs?: number;
+  readonly clipCount?: number;
+  /** The user wants to keep this edit in reach. */
+  readonly starred?: true;
+  /** When the last finished video of it was made. */
+  readonly exportedAt?: string;
 };
+
+export type StarEditInput = { readonly projectId: string; readonly starred: boolean };
 
 export type PlaceClipInput = {
   readonly trackId: string;

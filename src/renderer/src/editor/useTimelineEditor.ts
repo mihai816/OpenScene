@@ -192,6 +192,9 @@ export function useTimelineEditor() {
     void refreshProjects();
   }, [refreshProjects]);
 
+  // A finished export marks its edit, whichever one is open by then.
+  useEffect(() => window.videoTool.onProjectsChanged?.(() => { void refreshProjects(); }), [refreshProjects]);
+
   useEffect(() => {
     setMetadataProbeFailuresByAssetId({});
     setMetadataProbeRetryRevisionsByAssetId({});

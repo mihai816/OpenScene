@@ -17,6 +17,7 @@ import type {
   DeleteProjectEditsInput,
   DeleteProjectInput,
   GroupProjectEditsInput,
+  StarEditInput,
   GetAssetPlaybackUrlInput,
   ImportRecordingResultAssetInput,
   ImportProjectAssetsInput,
@@ -87,6 +88,12 @@ export function parseGroupProjectEditsInput(value: unknown): GroupProjectEditsIn
   const projectIds = parseEditIds(value.projectIds, rootProjectId);
   if (projectIds === null || (projectIds.length === 0 && previousName === undefined)) return null;
   return { rootProjectId, name, projectIds, ...(previousName === undefined ? {} : { previousName }) };
+}
+
+export function parseStarEditInput(value: unknown): StarEditInput | null {
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'starred']) || typeof value.starred !== 'boolean') return null;
+  const projectId = getOpaqueId(value, 'projectId');
+  return projectId === null ? null : { projectId, starred: value.starred };
 }
 
 export function parseImportProjectAssetsInput(value: unknown): ImportProjectAssetsInput | null {

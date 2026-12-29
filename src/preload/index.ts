@@ -67,6 +67,7 @@ import type {
   DeleteProjectEditsResult,
   DeleteProjectInput,
   GroupProjectEditsInput,
+  StarEditInput,
   DetachVideoAudioInput,
   DetachVideoAudioResult,
   GetAssetPlaybackUrlInput,
@@ -189,6 +190,11 @@ export interface VideoToolApi extends JevCredentialApi, JevConfigApi, FootageSha
   /** Delete edits of one project; edits based on them move to the nearest remaining edit. */
   deleteProjectEdits(input: DeleteProjectEditsInput): Promise<ApiResponse<DeleteProjectEditsResult>>;
   groupProjectEdits(input: GroupProjectEditsInput): Promise<ApiResponse<{ readonly grouped: true }>>;
+  starEdit(input: StarEditInput): Promise<ApiResponse<{ readonly starred: boolean }>>;
+  /** A small picture of the edit as it looks when exported. Null when there is nothing to show. */
+  getEditPicture(input: OpenProjectInput): Promise<ApiResponse<{ readonly dataUrl: string | null }>>;
+  /** Something the project list shows has changed. */
+  onProjectsChanged(listener: () => void): () => void;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
   importDroppedAssets(projectId: string, files: readonly File[]): Promise<ApiResponse<ImportProjectAssetsResult>>;
@@ -412,6 +418,13 @@ const videoTool: VideoToolApi = {
   deleteProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDelete, input) as Promise<ApiResponse<{ readonly deleted: boolean }>>,
   deleteProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDeleteEdits, input) as Promise<ApiResponse<DeleteProjectEditsResult>>,
   groupProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsGroupEdits, input) as Promise<ApiResponse<{ readonly grouped: true }>>,
+  starEdit: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsStarEdit, input) as Promise<ApiResponse<{ readonly starred: boolean }>>,
+  getEditPicture: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsEditPicture, input) as Promise<ApiResponse<{ readonly dataUrl: string | null }>>,
+  onProjectsChanged: (listener) => {
+    const subscription = (): void => listener();
+    ipcRenderer.on(IPC_CHANNELS.projectsChanged, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.projectsChanged, subscription);
+  },
   renameProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsRename, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   importProjectAssets: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,

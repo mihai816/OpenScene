@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { measuredToolPercent } from './agentToolProgress';
 
-import { createInitialTimeline } from '../shared/timelineLogic';
+import { createInitialTimeline, timelineSummary } from '../shared/timelineLogic';
 import { PROJECT_SCHEMA_VERSION, resultAssetOriginKey } from '../shared/timelineTypes';
 import type {
   CreateProjectInput,
@@ -418,16 +418,17 @@ export class ProjectStore {
     );
     const internalSummaries = internalSnapshots
       .filter((snapshot): snapshot is LocalProjectSnapshot => snapshot !== null)
-      .map(({ id, name, createdAt, updatedAt, projectType, editVersion }): LocalProjectSummary => ({ id, name, createdAt, updatedAt, ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }), storage: 'internal' }));
+      .map(({ id, name, createdAt, updatedAt, projectType, editVersion, timeline }): LocalProjectSummary => ({ id, name, createdAt, updatedAt, ...timelineSummary(timeline), ...(editVersion === undefined ? {} : { editVersion }), ...(projectType === undefined ? {} : { projectType }), storage: 'internal' }));
     const externalSummaries = externalSnapshots
       .filter((entry): entry is { snapshot: LocalProjectSnapshot; directory: string } => entry !== null)
-      .map(({ snapshot: { id, name, createdAt, updatedAt, projectType, editVersion }, directory }): LocalProjectSummary => ({
+      .map(({ snapshot: { id, name, createdAt, updatedAt, projectType, editVersion, timeline }, directory }): LocalProjectSummary => ({
         id,
         ...(editVersion === undefined ? {} : { editVersion }),
         ...(projectType === undefined ? {} : { projectType }),
         name,
         createdAt,
         updatedAt,
+        ...timelineSummary(timeline),
         storage: 'external',
         folderName: basename(directory)
       }));

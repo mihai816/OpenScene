@@ -63,6 +63,8 @@ type ExportIpcServiceDependencies = {
   readonly inspectContainerMetadata?: (input: InspectContainerMetadataInput) => Promise<MetadataTagInventory>;
   readonly inspectCaptionSupport?: (executablePath: string) => Promise<boolean>;
   readonly inspectEncoders?: (executablePath: string) => Promise<string>;
+  /** A finished video the user keeps, not one the app makes for itself. */
+  readonly onExported?: (projectId: string, at: Date) => void;
   readonly selectGpuEncoder?: (executablePath: string, frame: H264EncodingFrame) => Promise<readonly string[] | null>;
 };
 
@@ -242,6 +244,7 @@ export class ExportIpcService {
       this.runInBackground(async () => {
         try {
           await this.runExport(job.id, prepared);
+          if (!options.temporary && this.dependencies.jobs.get(job.id)?.state.kind === 'completed') this.dependencies.onExported?.(project.id, this.now());
         } finally {
           this.pendingJobs.delete(job.id);
         }
