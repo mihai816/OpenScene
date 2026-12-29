@@ -1166,6 +1166,8 @@ function dayInSeconds(template: ReelTemplate, clips: readonly ClipFacts[], choic
 export const VOICE_HOP_MS = 100;
 /** This far above what a clip usually sounds like, a voice or a knock is something to hear. */
 const TELLING_DB = 7;
+/** Between two times a clip's own sound comes up. */
+const HEARD_APART_MS = 8_000;
 /** How long a clip's own sound is up for: the shout or the knock, and what follows it. */
 const TELLING_MS = { before: 250, after: 950 } as const;
 
@@ -1347,8 +1349,12 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   }
   // A clip's own sound comes up where a voice or a knock stands out of it, and the music steps back for that. Rarely, so it stays an event.
   const most2 = Math.max(1, Math.round(at * board.beat / 15_000));
-  for (const loud of [...heard].sort((left, right) => right.by - left.by).slice(0, most2)) {
-    const shot = board.shots[loud.shot]!, room = shot.endMs - shot.startMs;
+  const up: number[] = [];
+  for (const loud of [...heard].sort((left, right) => right.by - left.by)) {
+    const shot = board.shots[loud.shot]!, room = shot.endMs - shot.startMs, when = shot.startMs + loud.atMs;
+    // Two of them close together are one long interruption.
+    if (up.length >= most2 || up.some(other => Math.abs(other - when) < HEARD_APART_MS)) continue;
+    up.push(when);
     board.shots[loud.shot] = { ...shot, speaks: { fromMs: Math.max(0, loud.atMs - TELLING_MS.before), toMs: Math.min(room, loud.atMs + TELLING_MS.after) } };
   }
   const made = board.story(template, at, Math.min(dropBeat || beats, at), sound, bpm, choices.look ?? 'original');
