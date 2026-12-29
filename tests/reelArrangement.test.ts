@@ -45,6 +45,16 @@ describe('a clean cut in a chosen order', () => {
     expect(story.durationMs % 2_000).toBe(0);
   });
 
+  it('keeps the chosen moment in view when the calmest part nearby comes after it', () => {
+    // Somebody moves until just after the moment and is gone then. The builder looks for calm, and an empty room is calm.
+    const movement = Array.from({ length: 30 * 12 }, (_, index) => index < 19.4 * 12 ? 1 : 0.02), leaving = clips.map(clip => ({ ...clip, motion: { reps: [], movement, rate: 12, scene: [], focus: null, swing: [] } as unknown as NonNullable<ClipFacts['motion']> }));
+    const made = planReelTemplate('clean-cut', leaving, { bpm: 120, seconds: 14, arranged: { turns: [turn(3, 4), turn(0, 19), turn(2, 4), turn(1, 4)], hit: 1 } });
+    if (!made.success) throw new Error(made.error);
+    const shot = made.story.shots[1]!, share = (19_000 - shot.sourceStartMs) / (shot.sourceEndMs - shot.sourceStartMs);
+    expect(share).toBeGreaterThanOrEqual(0.25);
+    expect(share).toBeLessThanOrEqual(0.8);
+  });
+
   it('keeps the filmed order without one', () => {
     const order = build({ bpm: 120, seconds: 14 }).shots.slice(1).map(shot => Number(shot.assetId.slice(-1)));
     expect(order).toEqual([...order].sort((left, right) => left - right));

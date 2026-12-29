@@ -1360,6 +1360,11 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   const ending = seen.at(-1)!;
   // The ending is what it is.
   const partOf = (clip: ClipFacts, look: ReelLook, lengthMs: number): LivelyPart => { const shown = livelyPart(clip, look, lengthMs); return clip === ending ? { ...settle(clip, look, Math.min(lengthMs, clip.durationMs)), dead: false } : shown; };
+  // A moment that was chosen for what is in it has to be in its shot. The calmest part nearby can be the one after somebody has left.
+  const chosenPart = (clip: ClipFacts, look: ReelLook, lengthMs: number): LivelyPart => {
+    const length = Math.min(lengthMs, clip.durationMs), shown = partOf(clip, look, length), share = (look.timeMs - shown.fromMs) / length;
+    return share >= 0.25 && share <= 0.8 ? shown : { ...around(clip, look.timeMs - length * 0.6, length), dead: shown.dead };
+  };
   const deadOnes = new Map<ReelLook, boolean>(), dead = (clip: ClipFacts, look: ReelLook): boolean => { if (!deadOnes.has(look)) deadOnes.set(look, partOf(clip, look, beats * board.beat).dead); return deadOnes.get(look)!; };
   // The moments of a video, the ones in which something happens first.
   // Two threads only tightens, so a smile comes after everything else there. Faces looks for them first.
@@ -1375,7 +1380,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
     const [one, other] = lineUpLifters([clip, next]);
     if (!one || !other || one.clip !== clip || other.clip !== next) return [];
     // The last clean repetition of a set is the hard one.
-    const hard = (lifter: Lifter): Rep | undefined => { const odd = oddOnes(lifter.reps); return lifter.reps.filter((_, at) => !odd[at]).at(-1); }, oneRep = hard(one), otherRep = hard(other);
+    // Getting off a machine moves as much as a repetition. With three or more that look alike, the hard one is among those.
+    const hard = (lifter: Lifter): Rep | undefined => { const odd = oddOnes(lifter.reps), alike = lifter.reps.filter(rep => (rep.usual ?? 0) >= 0.8); return (alike.length >= 3 ? alike : lifter.reps.filter((_, at) => !odd[at])).at(-1); }, oneRep = hard(one), otherRep = hard(other);
     // Both far ends at the same instant, and enough of both clips around them.
     if (!oneRep || !otherRep || [[clip, oneRep] as const, [next, otherRep] as const].some(([shown, rep]) => rep.turnMs < meet || shown.durationMs - rep.turnMs < togetherMs - meet)) return [];
     return [{ one, oneRep, other, otherRep, interest: most(clip) + most(next) }];
@@ -1544,7 +1550,7 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
     } else {
       // What is to be heard comes a third into the shot, so it is neither cut off nor over before anyone listens.
       // Slowed down, half as much of the video fills the same time.
-      const slow = index === slowed, piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : partOf(clip, look, slow ? length / 2 : length), loud = slow ? null : telling(clip, piece.fromMs, piece.toMs);
+      const slow = index === slowed, piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : (turn.asked ? chosenPart : partOf)(clip, look, slow ? length / 2 : length), loud = slow ? null : telling(clip, piece.fromMs, piece.toMs);
       if (loud) heard.push({ ...loud, atMs: loud.atMs - piece.fromMs, shot: board.shots.length });
       // Shown and then shown closer, on a beat: the same moment goes on, only nearer. Not what is heard, which would be cut in two.
       const nearer = closer > 0 && !slow && !loud && !look.reaction && index > 0 && !last && own >= 2 && length >= 1_000 && !(style === 'kinetic' && own === held && held > beats), firstMs = Math.floor(own / 2) * board.beat, cutMs = piece.fromMs + (piece.toMs - piece.fromMs) * firstMs / length;
