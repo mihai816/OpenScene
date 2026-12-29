@@ -6,7 +6,7 @@ import { countTimelineAssetUsage, DEFAULT_MEDIA_LIBRARY_FILTERS, mediaLibraryFil
 import { rangesLength, usableRanges } from '../../../shared/leftOut';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { useI18n, type Translate } from '../i18n';
-import { ClipNotesBar, useClipNotes } from '../clipNotes';
+import { ClipNoteLabel, ClipNotesBar, useClipNotes } from '../clipNotes';
 import { ClipPicture } from './clipPicture';
 import { mediaAssetReady } from './editorTimelineView';
 import { TIMELINE_MEDIA_DRAG_TYPE } from './mediaAssetDrag';
@@ -47,14 +47,14 @@ export function AssetBin({ editor, filter, filters, onFiltersChange, placeLabel,
     durationLabel: durationLabel(asset, editor.metadataProbeFailuresByAssetId[asset.id], t),
     usageCount: usage.get(asset.id) ?? 0,
     ready: mediaAssetReady(asset),
-    ...(clipNotes.status?.notes[asset.id] ? { note: { label: clipNotes.status.notes[asset.id]!.what, detail: [clipNotes.status.notes[asset.id]!.summary, clipNotes.status.notes[asset.id]!.people].filter(Boolean).join(' · ') } } : {}),
+    ...(clipNotes.status?.notes[asset.id] ? { note: <ClipNoteLabel note={clipNotes.status.notes[asset.id]!} onCorrect={what => clipNotes.correct(asset.id, what)} onAgain={() => clipNotes.act('again', asset.id)} /> } : {}),
     ...(project !== null && asset.kind === 'video' ? { picture: <ClipPicture projectId={project.id} assetId={asset.id} durationMs={asset.metadata?.durationMs ?? null} /> } : {}),
     ...(editor.metadataProbeFailuresByAssetId[asset.id] === undefined ? {} : { failureMessage: editor.metadataProbeFailuresByAssetId[asset.id] })
   }));
 
   return <>
   <EditorMediaLibrary
-    status={filter === undefined ? <ClipNotesBar {...clipNotes} /> : null}
+    status={filter === undefined ? <ClipNotesBar {...clipNotes} always /> : null}
     mode={filter === 'audio' ? 'audio' : 'media'}
     hasProject={project !== null}
     busy={editor.isBusy}

@@ -384,6 +384,10 @@ const clipNotes = new ClipNotesService({
   directory: join(app.getPath('userData'), 'footage-index'), settingsPath: join(app.getPath('userData'), 'clip-notes.json'),
   openProject: projectId => projectStore.open(projectId), openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
   measure: measureVideoSource, sheet: extractContactSheet, isBusy: computerIsBusy,
+  listen: async (projectId, assetId, endMs, signal) => {
+    const heard = await transcriptionService.transcribeWords({ projectId, assetId, startMs: 0, endMs, language: 'auto', signal });
+    return heard.success ? heard.cues : [];
+  },
   ffmpegPath: async () => {
     const ffmpeg = await discoverFfmpeg();
     if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);

@@ -19,14 +19,14 @@ afterEach(async () => { await Promise.all(services.map(service => service.shutdo
 const video = (id: string, extra: Partial<MediaAsset> = {}): MediaAsset => ({ id, displayName: `${id}.mp4`, projectRelativePath: `assets/${id}.mp4`, kind: 'video', mimeType: 'video/mp4', byteLength: 10, metadata: { durationMs: 20_000 }, createdAt: '', updatedAt: '', ...extra }) as MediaAsset;
 const project = (id: string, assets: readonly MediaAsset[], extra: Partial<LocalProjectSnapshot> = {}): LocalProjectSnapshot => ({ id, name: id, assets, timeline: { tracks: [], transitions: [], titles: [] }, ...extra }) as unknown as LocalProjectSnapshot;
 
-function setup(projects: readonly LocalProjectSnapshot[], options: { reply?: (messages: readonly BaseMessage[]) => Promise<unknown>; busy?: () => boolean; model?: () => string | undefined; content?: (assetId: string) => string } = {}) {
+function setup(projects: readonly LocalProjectSnapshot[], options: { reply?: (messages: readonly BaseMessage[]) => Promise<unknown>; busy?: () => boolean; model?: () => string | undefined; content?: (assetId: string) => string; listen?: ConstructorParameters<typeof ClipNotesService>[0]['listen'] } = {}) {
   const invoke = vi.fn(async (messages: BaseMessage[]) => new AIMessage(JSON.stringify(options.reply ? await options.reply(messages) : ANSWER)));
   const sheet = vi.fn(async ({ timestampsMs }: { timestampsMs: readonly number[] }) => ({ jpegBase64: 'AAAA', timesMs: timestampsMs }));
   const resolveModel = vi.fn(async () => options.model?.() ?? { identity: 'test-model', handle: { invoke } });
   const service = new ClipNotesService({
     directory: join(directory, 'index'), settingsPath: join(directory, 'clip-notes.json'), openProject: async id => projects.find(item => item.id === id) ?? null,
     openAsset: async (_projectId, assetId) => { const filePath = join(directory, assetId); writeFileSync(filePath, options.content?.(assetId) ?? assetId); return { filePath, file: await open(filePath) }; },
-    measure: async () => ({ durationMs: 20_000 }), ffmpegPath: async () => 'ffmpeg', sheet, resolveModel, isBusy: async () => options.busy?.() ?? false, busyRetryMs: 10
+    measure: async () => ({ durationMs: 20_000 }), ffmpegPath: async () => 'ffmpeg', sheet, resolveModel, isBusy: async () => options.busy?.() ?? false, busyRetryMs: 10, ...(options.listen ? { listen: options.listen } : {})
   });
   services.push(service);
   return { service, invoke, sheet, resolveModel };
@@ -46,7 +46,7 @@ describe('notes about new videos', () => {
     expect(resolveModel).toHaveBeenCalledTimes(1);
     expect((invoke.mock.calls[0]![0][1]!.content as { type: string }[]).filter(part => part.type === 'image_url')).toHaveLength(1);
     // Pictures become times of the file, in order.
-    expect((await service.status('edit')).notes.a).toMatchObject({ what: 'Bench press', bestAtMs: 5_000, moments: [{ atMs: 1_666, seen: 'lifting off' }, { atMs: 5_000, seen: 'bar at the chest' }] });
+    expect((await service.status('edit')).notes.a).toMatchObject({ what: 'Bench press', bestAtMs: 2_500, moments: [{ atMs: 833, seen: 'lifting off' }, { atMs: 2_500, seen: 'bar at the chest' }] });
     // A later start reads them again and asks nobody.
     const later = setup([root, edit]);
     await later.service.load();
@@ -141,6 +141,83 @@ describe('notes about new videos', () => {
     expect(later.service.settings).toEqual(local);
   });
 
+  it('looks again when asked, also at a file it knows, but not at what the user corrected', async () => {
+    let what = 'Barbell row';
+    const { service, invoke } = setup([project('p', [video('a'), video('b')])], { reply: async () => ({ ...ANSWER, what }) });
+    service.add('p', [video('a'), video('b')]);
+    await settled(service, 'p');
+    expect(await service.correct('p', 'a', 'Weighted dips')).toMatchObject({ notes: { a: { what: 'Weighted dips', summary: 'Weighted dips', corrected: true, bestAtMs: 2_500 } } });
+    what = 'Parallel bar dips';
+    expect(await service.act('p', 'again')).toMatchObject({ queued: 1, described: 1, notes: { b: { what: 'Barbell row' } } });
+    expect((await settled(service, 'p')).notes).toMatchObject({ a: { what: 'Weighted dips' }, b: { what: 'Parallel bar dips' } });
+    expect(invoke).toHaveBeenCalledTimes(3);
+    // Asked for this one by name, so the user wants it.
+    await service.act('p', 'again', 'a');
+    expect((await settled(service, 'p')).notes.a).toMatchObject({ what: 'Parallel bar dips' });
+    expect((await service.status('p')).notes.a).not.toHaveProperty('corrected');
+    // A correction survives a restart and reaches the agent.
+    await service.correct('p', 'a', 'Dips');
+    const later = setup([project('p', [video('a'), video('b')])]);
+    expect((await later.service.notesFor(project('p', [video('a')]))).get('a')).toMatchObject({ what: 'Dips', corrected: true });
+    expect(await service.correct('p', 'gone', 'x')).toBeNull();
+  });
+
+  it('keeps a correction made while the model was looking', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { service, invoke } = setup([project('p', [video('a')])], { reply: () => invoke.mock.calls.length === 1 ? Promise.resolve(ANSWER) : new Promise(resolve => { answer = resolve; }) });
+    service.add('p', [video('a')]);
+    await settled(service, 'p');
+    await service.act('p', 'again');
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await service.correct('p', 'a', 'Dips');
+    answer({ ...ANSWER, what: 'Bent-over row' });
+    await vi.waitFor(async () => expect(await service.status('p')).toMatchObject({ state: 'idle', notes: { a: { what: 'Dips' } } }));
+    await service.shutdown();
+    expect((await service.status('p')).notes.a!.what).toBe('Dips');
+  });
+
+  it('adds what is said, without the parts that were left out, and does without when nothing can listen', async () => {
+    const word = (text: string, startMs: number) => ({ text, startMs, endMs: startMs + 300 });
+    const listen = vi.fn(async () => [{ startMs: 0, endMs: 9_000, text: 'x', words: [word('today', 500), word('lateral', 900), word('raises', 1_300), word('secret', 5_000)] }]);
+    const cut = video('a', { leftOut: [{ startMs: 4_000, endMs: 20_000 }] });
+    const { service, invoke } = setup([project('p', [cut]), project('silent', [video('s')])], { listen: listen as never });
+    // Allowing pictures did not allow words.
+    service.add('silent', [video('s')]);
+    await settled(service, 'silent');
+    expect(listen).not.toHaveBeenCalled();
+    await service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
+    invoke.mockClear();
+    service.add('p', [cut]);
+    await settled(service, 'p');
+    const sent = JSON.stringify(invoke.mock.calls[0]![0]);
+    expect(sent).toContain('today lateral raises');
+    expect(sent).not.toContain('secret');
+    // Turned off again: that note no longer reaches the agent, unless the user made it their own.
+    await service.saveSettings(DEFAULT_CLIP_NOTES_SETTINGS);
+    expect((await service.notesFor(project('p', [cut]))).size).toBe(0);
+    expect(await service.status('p')).toMatchObject({ described: 0, missing: 1, notes: {} });
+    await service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
+    await service.correct('p', 'a', 'Lateral raises');
+    await service.saveSettings(DEFAULT_CLIP_NOTES_SETTINGS);
+    expect((await service.notesFor(project('p', [cut]))).get('a')).toMatchObject({ what: 'Lateral raises' });
+    const deaf = setup([project('q', [video('z')])], { listen: (async () => { throw new Error('no whisper'); }) as never });
+    await deaf.service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
+    deaf.service.add('q', [video('z')]);
+    expect(await settled(deaf.service, 'q')).toMatchObject({ described: 1 });
+    expect(JSON.stringify(deaf.invoke.mock.calls[0]![0])).not.toContain('Said in the video');
+  });
+
+  it('moves a saved old default to the new one once, and leaves a later choice alone', async () => {
+    writeFileSync(join(directory, 'clip-notes.json'), JSON.stringify({ settings: { enabled: false, modelId: 'local-cli:claude-code/haiku' }, paused: false, wanted: [] }));
+    const { service } = setup([]);
+    await service.load();
+    expect(service.settings).toEqual({ enabled: false, modelId: 'local-cli:claude-code/sonnet' });
+    await service.saveSettings({ enabled: true, modelId: 'local-cli:claude-code/haiku' });
+    const later = setup([]);
+    await later.service.load();
+    expect(later.service.settings.modelId).toBe('local-cli:claude-code/haiku');
+  });
+
   it('forgets a deleted project', async () => {
     const { service } = setup([project('p', [video('a')])]);
     service.add('p', [video('a')]);
@@ -154,7 +231,7 @@ describe('notes about new videos', () => {
   it('never looks at what was left out', () => {
     expect(noteTimes(20_000, [{ startMs: 0, endMs: 10_000 }]).every(time => time >= 10_000 && time < 20_000)).toBe(true);
     expect(noteTimes(20_000, [{ startMs: 0, endMs: 20_000 }])).toEqual([]);
-    expect([noteTimes(8_000, undefined).length, noteTimes(25_000, undefined).length, noteTimes(80_000, undefined).length]).toEqual([4, 6, 9]);
+    expect([noteTimes(900, undefined).length, noteTimes(2_000, undefined).length, noteTimes(80_000, undefined).length]).toEqual([4, 8, 12]);
   });
 
   const without = (asset: MediaAsset, startMs: number, endMs: number): MediaAsset => ({ ...asset, leftOut: [{ startMs, endMs }] });

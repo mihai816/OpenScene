@@ -38,7 +38,7 @@ Each step works on the saved child of the one before it. Order matters: captions
 2. **Structure.** Keep only ranges that serve the sentence from step 1. Remove repeats and false starts; `slips` in the transcript lists likely ones.
 3. **Pauses.** `removeProjectPauses` for talking footage. Leave a pause that lands a joke or a reveal: raise `minPauseMs`, or skip this step.
 4. **Movement.** Change something on screen every two to four seconds: a new shot, a cutaway, a punch-in or a title. For a punch-in, use `clip.punch` on the subject: zoom 1.1 to 1.2 to vary a talking shot, up to 1.5 on a key word. Use `clip.ramp` to dwell on the best second of an action, and `freezeProjectFrame` for one reveal, both before captions. Save `clip.shake` for one impact or drop, and `zoom` or `whip` transitions for a change of scene. Hard cuts are the default. Use a crossfade only for a change of time or place.
-5. **Sound.** Keep the voice clear: `duckDb` 10 to 14 on the music track, `denoise` near 0.4 only if there is audible hiss, and `audio.loudness` -14. For montage, call `findProjectBeats` and cut on its times, usually every second or fourth beat.
+5. **Sound.** Keep the voice clear: `duckDb` 10 to 14 on the music track, `denoise` near 0.4 only if there is audible hiss, and `audio.loudness` -14. For montage, call `findProjectBeats` and cut on its times, usually every second or fourth beat. New cuts settle on the nearest pause, scene change or beat by themselves; leave them there.
 6. **Captions.** `captionProjectEdit` last. Two to four words at a time. In vertical video it places them clear of app controls.
 
 ## 4. Keep text where it can be seen
