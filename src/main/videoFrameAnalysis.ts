@@ -62,6 +62,24 @@ export function planFrameTimestamps(input: FramePlanInput): readonly number[] {
   );
 }
 
+/**
+ * The same number of frames, but every shot gets its share.
+ *
+ * Even steps can miss a short shot altogether, and show a long one five times.
+ * Without a cut in the range the steps stay even.
+ */
+export function planShotTimestamps(evenMs: readonly number[], range: { readonly startMs: number; readonly endMs: number }, shotStartsMs: readonly number[]): readonly number[] {
+  const edges = [range.startMs, ...[...new Set(shotStartsMs)].filter(atMs => atMs > range.startMs && atMs < range.endMs).sort((left, right) => left - right), range.endMs];
+  // A flash of a few frames is not a shot worth a picture.
+  const shots = edges.slice(1).map((endMs, index) => ({ startMs: edges[index]!, lengthMs: endMs - edges[index]!, frames: 0 })).filter(shot => shot.lengthMs >= 200);
+  if (evenMs.length < 2 || shots.length < 2) return evenMs;
+  for (let left = evenMs.length; left > 0; left -= 1) {
+    const next = shots.reduce((best, shot) => shot.lengthMs / (shot.frames === 0 ? 0.001 : shot.frames + 1) > best.lengthMs / (best.frames === 0 ? 0.001 : best.frames + 1) ? shot : best);
+    next.frames += 1;
+  }
+  return shots.flatMap(shot => Array.from({ length: shot.frames }, (_, index) => Math.round(shot.startMs + (index + 0.5) * shot.lengthMs / shot.frames)));
+}
+
 export type ExtractedFrame = {
   readonly timeMs: number;
   readonly jpegBase64: string;

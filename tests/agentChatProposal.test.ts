@@ -469,7 +469,7 @@ it('refuses a moment or length outside the timeline, and shows exact times befor
     }
     expect(await projects.list()).toHaveLength(1);
     const edit = { projectId: source.id, ranges: [{ aroundMs: 24_667, lengthMs: 15_000 }] };
-    expect(await server.describeKeptRanges(edit)).toBe('Keeps 15 s to 30 s.');
+    expect(await server.describeKeptRanges(edit)).toBe('Keeps 15 s to 30 s. A new cut may move up to 1 s, to a pause in speech or a scene change.');
     expect(await server.describeKeptRanges({ projectId: source.id, ranges: [{ startMs: 0, endMs: 1000 }] })).toBeNull();
     expect(await server.createProjectEdit(edit)).toMatchObject({ success: true, durationMs: 15_000 });
   });

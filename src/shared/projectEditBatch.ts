@@ -16,7 +16,8 @@ export const projectEditInput = z.object({
   operations: z.array(z.record(z.string(), z.unknown()).describe(
     'Each operation is a flat object with an action string and only its documented fields, for example {"action":"clip.trim","clipId":"existing-clip-id","edge":"right","atMs":12000}. Read getEditingCapabilities for action names, fields and examples.'
   )).min(1).max(64).describe('Supply operations or ranges, never both. Imports require operations.').optional(),
-  ranges: z.array(z.union([keptRange, keptMoment])).min(1).max(32).optional()
+  ranges: z.array(z.union([keptRange, keptMoment])).min(1).max(32).optional(),
+  exact: z.boolean().optional().describe('New cuts move up to a second to the nearest pause in speech, scene change or beat. true keeps every time as given: only when the user named the exact times.')
 }).strict().refine(input => Boolean(input.operations) !== Boolean(input.ranges) && (!input.imports || Boolean(input.operations)));
 export type ProjectAssetImport = z.infer<typeof projectAssetImport>;
 export type ProjectEditRange = z.infer<typeof keptRange> | z.infer<typeof keptMoment>;
