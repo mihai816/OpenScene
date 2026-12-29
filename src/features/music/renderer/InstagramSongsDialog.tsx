@@ -6,6 +6,7 @@ import { Button, Dialog, DialogContent, DialogTitle, Input } from '../../../rend
 import { formatDuration } from '../../../renderer/src/format';
 import { useI18n, type Translate } from '../../../renderer/src/i18n';
 import { openSettings } from '../../../renderer/src/openSettings';
+import './music.css';
 
 function trendText(trend: SoundTrend | undefined, t: Translate): string | null {
   if (trend === undefined || trend.kind === 'first-check') return null;

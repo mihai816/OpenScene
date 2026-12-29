@@ -1,4 +1,4 @@
-import { parseShotNotes } from '../shared/productionAssets';
+import { parseShotNotes } from '../shared/shotNotes';
 import { PROJECT_SCHEMA_VERSION } from '../shared/timelineTypes';
 import { parseProjectBrandStyle, parseProjectType } from '../shared/projectTypes';
 import { RESULT_ASSET_ORIGIN_KINDS, resultAssetOriginKey, type BrowserAssetMetadata, type LocalProjectSnapshot, type MediaAsset, type MediaKind, type ResultAssetOrigin, type TimelineDocument } from '../shared/timelineTypes';

@@ -4,6 +4,8 @@ import { useState, type ReactElement } from 'react';
 import { HYPERFRAMES_FORMATS, HYPERFRAMES_THEMES, HYPERFRAMES_DESIGNS, HYPERFRAMES_MOTIONS, type HyperframesTitle } from '../shared/comfyShot';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Input } from '../../../renderer/components/ui';
 import { useI18n } from '../../../renderer/src/i18n';
+import '../../../renderer/src/productionStudio.css';
+import './aiVideo.css';
 
 export const FORMAT_LABELS = { landscape: 'Landscape', portrait: 'Portrait', square: 'Square' } as const;
 const THEME_LABELS = { indigo: 'Indigo', amber: 'Amber', mono: 'Monochrome' } as const;

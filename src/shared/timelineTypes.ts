@@ -331,7 +331,7 @@ export type TimelineDocument = {
 
 export type ProjectEditVersion = {
   readonly kind?: 'shorts';
-  readonly shotNotes?: import('./productionAssets').ShotNotes;
+  readonly shotNotes?: import('./shotNotes').ShotNotes;
   readonly autoClipRunId?: string;
   /** User-chosen folder name shared by a batch of edits in the same project. */
   readonly group?: string;

@@ -1,0 +1,15 @@
+.clip-notes-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--os-space-1) var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--text-caption); }
+.clip-notes-bar > span:first-child { flex: 1 1 12rem; min-width: 0; }
+.clip-notes-bar[data-problem] > span:first-child { color: var(--color-text); }
+.clip-notes-bar__actions { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
+.clip-note-label { display: flex; align-items: center; gap: var(--os-space-1); inline-size: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-weak); font-size: var(--text-micro); text-align: start; cursor: pointer; }
+.clip-note-label > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-note-label:hover, .clip-note-label:focus-visible { color: var(--color-text); text-decoration: underline; }
+.clip-note-label__form { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
+.clip-note-label__form input { flex: 1 1 100%; min-width: 0; }
+.clip-note-label__form p { margin: 0; font-size: var(--text-micro); }
+.clip-notes-settings { display: grid; gap: var(--os-space-3); }
+.clip-notes-settings p { margin: 0; }
+.clip-notes-settings__switch, .clip-notes-settings__local { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--os-space-2); }
+.clip-notes-settings__model { display: grid; justify-items: start; gap: var(--os-space-1); }
+.clip-notes-settings__model select { max-inline-size: 100%; }

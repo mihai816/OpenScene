@@ -3,6 +3,8 @@ import { SPEECH_PROVIDERS, type SpeechConnection, type SpeechJob, type SpeechVoi
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Textarea } from '../../../renderer/components/ui';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
 import { useI18n } from '../../../renderer/src/i18n';
+import '../../../renderer/src/productionStudio.css';
+import './voice.css';
 type Props={readonly editor:TimelineEditorController;readonly onCreated?:(assetId:string)=>void};
 export function GenerateSpeechDialog({editor,onCreated}:Props) {
   const {t}=useI18n();const [open,setOpen]=useState(false);

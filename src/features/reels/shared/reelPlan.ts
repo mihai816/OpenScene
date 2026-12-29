@@ -1,26 +1,11 @@
 import { CLIP_PANEL_RANGES, PANEL_OUTPUT_FRAME, parseClipPanel, type ClipPanel } from '../../../shared/clipPanel';
 import { applyEditorOperations } from '../../../shared/editorOperations';
+import type { FootageEvidence } from '../../../shared/footageEvidence';
 import { clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
 import type { MediaAsset, PersistedTimelineClip, TimelineDocument } from '../../../shared/timelineTypes';
 
-/** Something seen or heard at a known time in one source. Times are measured by the app, never written by a model. */
-export type FootageEvidence = {
-  readonly id: string;
-  readonly assetId: string;
-  readonly kind: 'frame' | 'speech';
-  readonly startMs: number;
-  readonly endMs: number;
-  /** The exact moment, for a frame. */
-  readonly timeMs: number;
-  readonly text: string;
-  /** 0..10, the model's opinion. */
-  readonly interest: number;
-  /** 0..1, measured from the picture. */
-  readonly activity: number;
-  /** Where the main subject is, 0..1 from the left and top. */
-  readonly subject?: { readonly x: number; readonly y: number };
-};
+export type { FootageEvidence };
 
 export type ReelBrief = {
   readonly request: string;

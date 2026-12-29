@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
-import { parseShotNotes, type ShotNotes } from '../../../shared/productionAssets';
+import { parseShotNotes, type ShotNotes } from '../../../shared/shotNotes';
 import { HYPERFRAMES_FORMATS, PRODUCTION_SEQUENCE_LIMIT, type ComfyShotJob, type ProductionSequence } from '../shared/comfyShot';
 import type { ApiResponse } from '../../../shared/models';
 import { createInitialTimeline, INITIAL_AUDIO_TRACK_ID, INITIAL_VIDEO_TRACK_ID, placeClip } from '../../../shared/timelineLogic';

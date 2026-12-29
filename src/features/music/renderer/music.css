@@ -1,0 +1,18 @@
+.instagram-songs { display: grid; gap: var(--os-space-3); min-block-size: 0; }
+.instagram-songs__search { display: flex; flex-wrap: wrap; gap: var(--os-space-2); }
+.instagram-songs__search select { inline-size: auto; }
+.instagram-songs__search input { flex: 1 1 160px; min-inline-size: 0; }
+.instagram-songs p, .instagram-songs__note { margin: 0; overflow-wrap: anywhere; }
+.instagram-songs__note, .instagram-songs__name span { color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.instagram-songs__list { display: grid; margin: 0; padding: 0; max-block-size: min(50vh, 440px); overflow-y: auto; list-style: none; }
+.instagram-songs__list li { display: flex; align-items: center; gap: var(--os-space-2); padding: var(--os-space-2); border-block-end: 1px solid var(--os-ui-border); }
+.instagram-songs__name { display: grid; flex: 1; min-inline-size: 0; }
+.instagram-songs__name > * { overflow-wrap: anywhere; }
+.instagram-songs__folder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-2); padding: var(--os-space-2); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); font-size: var(--type-control); }
+.instagram-songs__folder > span { flex: 1 1 240px; }
+.instagram-songs__own { margin-inline-start: var(--os-space-2); padding: 1px 6px; border: 1px solid var(--os-ui-border-strong); border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 500; }
+.program-monitor__song { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-3); padding: 0 var(--os-space-2) var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
+.program-monitor__song label { display: flex; align-items: center; gap: var(--os-space-1); }
+.program-monitor__song .program-monitor__song-name { flex: 1 1 160px; min-inline-size: 0; color: var(--os-ui-fg); }
+.program-monitor__song-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.program-monitor__song input[type="range"] { inline-size: 72px; }

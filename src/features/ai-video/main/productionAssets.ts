@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { GOOGLE_FLOW_IMAGE_ASPECTS, GOOGLE_FLOW_IMAGE_MODEL_IDS } from '../shared/googleFlow';
-import { SHOT_REFERENCES } from '../../../shared/productionAssets';
+import { SHOT_REFERENCES } from '../shared/productionAssets';
 import type { ApiResponse } from '../../../shared/models';
 import type { MediaAsset, ResultAssetOrigin } from '../../../shared/timelineTypes';
 import type { AssetLibraryStore } from '../../../main/assetLibraryStore';

@@ -5,6 +5,7 @@ import { Button, Input, Textarea } from '../../../renderer/components/ui';
 import { useI18n } from '../../../renderer/src/i18n';
 import { InstagramSongsDialog } from '../../music/renderer/InstagramSongsDialog';
 import { useInstagramSong } from '../../music/renderer/instagramSongPreference';
+import './publishing.css';
 
 type Destination = 'file' | PublishPlatform;
 

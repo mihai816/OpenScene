@@ -3,6 +3,7 @@ import { Button } from '../../../renderer/components/ui';
 import { CLIP_NOTE_LENGTHS, type ClipNote, type ClipNotesAction, type ClipNotesStatus } from '../shared/clipNotes';
 import { useI18n } from '../../../renderer/src/i18n';
 import { openSettings } from '../../../renderer/src/openSettings';
+import './clipNotes.css';
 
 const ACTIVE_POLL_MS = 2_000, QUIET_POLL_MS = 6_000;
 

@@ -3,6 +3,7 @@ import { REEL_VOLUME } from '../../publishing/shared/publishing';
 import { formatDuration } from '../../../renderer/src/format';
 import { useI18n } from '../../../renderer/src/i18n';
 import type { ChosenSong, ReelVolumes } from './instagramSongPreference';
+import './music.css';
 
 /** Seeking is heard as a click, so a song that is already close is left alone. */
 const TOLERANCE_SECONDS = 0.12;

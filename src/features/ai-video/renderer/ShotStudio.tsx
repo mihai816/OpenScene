@@ -1,6 +1,6 @@
 import { GenerateSpeechDialog } from '../../voice/renderer/GenerateSpeechDialog';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
-import { parseShotNotes, type ShotNotes } from '../../../shared/productionAssets';
+import { parseShotNotes, type ShotNotes } from '../../../shared/shotNotes';
 import type { ComfyShotJob, ComfyShotStart, HyperframesTitle } from '../shared/comfyShot';
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Textarea } from '../../../renderer/components/ui';
 import { useAgentChat } from '../../../renderer/src/AgentChatContext';
@@ -15,6 +15,8 @@ import { useI18n } from '../../../renderer/src/i18n';
 import { takeSongOver } from '../../music/renderer/instagramSongPreference';
 import { StudioMusic } from '../../../renderer/src/StudioChoices';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
+import '../../../renderer/src/productionStudio.css';
+import './aiVideo.css';
 
 const INPUTS = [
   { id: 'images', label: 'Reference images', kind: 'image', category: 'Image' },

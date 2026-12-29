@@ -6,6 +6,7 @@ import { ollamaLlmModel } from '../../../shared/ollamaModels';
 import { ClaudeFootageConsent } from '../../../renderer/src/ClaudeFootageConsent';
 import { useI18n } from '../../../renderer/src/i18n';
 import { useLlmModel } from '../../../renderer/src/LlmProviderContext';
+import './clipNotes.css';
 
 const CLAUDE = 'local-cli:claude-code';
 const DEFAULT_ENDPOINT = 'http://localhost:11434';

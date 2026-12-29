@@ -6,10 +6,12 @@ import {
   type GoogleFlowImageModelId,
   type GoogleFlowStatus
 } from '../shared/googleFlow';
-import { SHOT_REFERENCES, SHORTS_STYLE_REFERENCES, type ReferenceImageProvider } from '../../../shared/productionAssets';
+import { SHOT_REFERENCES, SHORTS_STYLE_REFERENCES, type ReferenceImageProvider } from '../shared/productionAssets';
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Textarea } from '../../../renderer/components/ui';
 import { useI18n } from '../../../renderer/src/i18n';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
+import '../../../renderer/src/productionStudio.css';
+import './aiVideo.css';
 
 type ShotReference = (typeof SHOT_REFERENCES)[number];
 

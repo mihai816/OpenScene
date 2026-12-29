@@ -5,6 +5,8 @@ import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from
 import { FORMAT_LABELS } from './HyperframesTitleDialog';
 import { useI18n } from '../../../renderer/src/i18n';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
+import '../../../renderer/src/productionStudio.css';
+import './aiVideo.css';
 
 type SceneRow = { readonly id: number; readonly scene: ProductionScene };
 const SCENE_LABELS = { media: 'Video clip', title: 'Motion title', website: 'Website' } as const;

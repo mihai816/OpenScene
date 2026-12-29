@@ -5,6 +5,7 @@ import { useI18n } from '../../../renderer/src/i18n';
 import { MusicFolderRow } from './InstagramSongsDialog';
 import { songFileTitle } from './ownSongPreference';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
+import './music.css';
 
 /** A folder can hold thousands. The search finds the rest. */
 const SHOWN = 200;

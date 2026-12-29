@@ -192,11 +192,6 @@
   object-position: center;
 }
 .program-monitor .monitor-controls { min-height: 30px; }
-.program-monitor__song { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-3); padding: 0 var(--os-space-2) var(--os-space-2); color: var(--os-ui-fg-muted); font-size: var(--os-font-size-sm); }
-.program-monitor__song label { display: flex; align-items: center; gap: var(--os-space-1); }
-.program-monitor__song .program-monitor__song-name { flex: 1 1 160px; min-inline-size: 0; color: var(--os-ui-fg); }
-.program-monitor__song-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.program-monitor__song input[type="range"] { inline-size: 72px; }
 .program-monitor[data-review-mode="true"] > .monitor-controls { padding: var(--space-2) var(--space-2) 0; margin-block-start: var(--space-1); }
 .program-monitor[data-review-mode="true"] .program-monitor__transport { flex: 1 1 100%; display: grid; gap: 6px; }
 .program-monitor[data-review-mode="true"] .os-playhead-scrubber__range { flex: 1 1 auto; min-inline-size: 0; }

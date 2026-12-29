@@ -75,3 +75,6 @@ export function getMimeType(record: PlainRecord, key: string): string | null {
   const value = getTrimmedString(record, key, TIMELINE_VALIDATION_LIMITS.mimeTypeLength);
   return value !== null && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(value) ? value : null;
 }
+
+/** An id the app made for a project, file or job. */
+export const isStoredId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);

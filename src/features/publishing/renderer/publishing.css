@@ -1,0 +1,7 @@
+.export-delivery { display: grid; gap: var(--os-space-2); }
+.export-delivery label { display: grid; gap: var(--os-space-1); }
+.export-delivery .export-delivery__confirm { display: flex; align-items: start; gap: var(--os-space-2); }
+.export-delivery p { margin: 0; overflow-wrap: anywhere; }
+.export-delivery__song { display: grid; gap: var(--os-space-1); }
+.export-delivery__song strong { overflow-wrap: anywhere; }
+.export-delivery__song-actions { display: flex; flex-wrap: wrap; gap: var(--os-space-2); }

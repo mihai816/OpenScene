@@ -383,7 +383,7 @@ export class ProjectStore {
   }
 
   async saveGeneratedShotEdit(projectId: string, sourceProjectId: string, timeline: TimelineDocument, signal: AbortSignal,
-    shotNotes?: import('../shared/productionAssets').ShotNotes): Promise<LocalProjectSnapshot> {
+    shotNotes?: import('../shared/shotNotes').ShotNotes): Promise<LocalProjectSnapshot> {
     const source = await this.requireProject(sourceProjectId);
     const rootProjectId = source.editVersion?.rootProjectId ?? source.id;
     if (rootProjectId === projectId || sourceProjectId === projectId) throw new ProjectStoreError('A generated shot must use a separate project.');

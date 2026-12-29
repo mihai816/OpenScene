@@ -1,5 +1,5 @@
 import type { CloudVideoShot } from './videoGeneration';
-import type { ShotNotes } from '../../../shared/productionAssets';
+import type { ShotNotes } from '../../../shared/shotNotes';
 
 export const COMFY_SHOT_CHANNELS = {
   start: 'comfy-shot:start',

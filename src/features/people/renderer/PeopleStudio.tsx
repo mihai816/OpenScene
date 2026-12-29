@@ -6,7 +6,7 @@ import { Button } from '../../../renderer/components/ui';
 import { formatDuration } from '../../../renderer/src/format';
 import { useI18n } from '../../../renderer/src/i18n';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
-import '../../reels/renderer/reelTemplateStudio.css';
+import '../../../renderer/src/studioPage.css';
 import './peopleStudio.css';
 
 const STAGES: Record<PeopleJob['stage'], string> = { looking: 'Looking for people…', grouping: 'Working out who is who…' };

@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { matchesFileName, sameSong, type InstagramSoundPreview, type SoundName } from '../shared/instagramSounds';
 import type { ApiResponse } from '../../../shared/models';
 import type { MusicFolderSong, MusicFolderStatus } from '../shared/musicFolder';
-import { isShortsId } from '../../shorts/shared/shortsValidators';
+import { isStoredId } from '../../../shared/timelineValidationPrimitives';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import type { AssetLibraryStore } from '../../../main/assetLibraryStore';
 import { supportedAssetFormatForExtension } from '../../../main/assetLibrarySupport';
@@ -163,7 +163,7 @@ export class MusicFolder {
 
 /** Copies a song from the folder into a project. A song that is already there is used again. */
 export async function useMusicFolderSong(deps: { readonly folder: MusicFolder; readonly projects: Pick<ProjectStore, 'open'>; readonly assets: Pick<AssetLibraryStore, 'import'> }, payload: unknown): Promise<ApiResponse<MediaAsset>> {
-  const input = z.strictObject({ projectId: z.string().refine(isShortsId), songId: z.string().regex(/^[a-f0-9]{32}$/u) }).safeParse(payload);
+  const input = z.strictObject({ projectId: z.string().refine(isStoredId), songId: z.string().regex(/^[a-f0-9]{32}$/u) }).safeParse(payload);
   if (!input.success) return fail('INVALID_INPUT', 'Choose a song from your music folder.');
   const { projectId } = input.data;
   try {

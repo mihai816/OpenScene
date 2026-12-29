@@ -1,7 +1,7 @@
-import { hasAllowedKeys, isPlainRecord } from '../../../shared/timelineValidationPrimitives';
+import { hasAllowedKeys, isPlainRecord, isStoredId } from '../../../shared/timelineValidationPrimitives';
 import type { ShortsStartInput } from './shortsTypes';
 import { CUE_CLIP_LIMITS } from '../../../shared/visualCue';
-export const isShortsId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(value);
+export const isShortsId = isStoredId;
 export function parseShortsStart(value: unknown): ShortsStartInput | null {
   if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'assetId', 'modelId', 'openAiAuthMode', 'ollamaBaseUrl', 'reasoningEffort', 'requestedCount', 'minDurationMs', 'maxDurationMs', 'outputMode', 'sourceMode', 'referenceNotes', 'referenceAssetId', 'musicAssetId', 'visualCue', 'wholePicture']) ||
     (value.referenceAssetId !== undefined && !isShortsId(value.referenceAssetId)) ||

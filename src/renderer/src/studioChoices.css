@@ -3,11 +3,6 @@
 .studio-choice > span { color: var(--os-ui-fg-muted); }
 .studio-choice__picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1); min-inline-size: 0; }
 .studio-choice__song { max-inline-size: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.studio-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--os-space-2); }
-.studio-way { display: grid; align-content: start; justify-items: start; gap: var(--os-space-2); padding: var(--os-space-3); border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); background: var(--os-ui-sidebar-surface); }
-.studio-way p { margin: 0; font-size: var(--type-control); }
-.studio-way small { color: var(--os-ui-fg-muted); font-size: var(--type-control); }
-.studio-way__actions { display: flex; flex-wrap: wrap; gap: var(--os-space-1); }
 /* Two ways to choose leave no room for the note beside them. */
 .studio-choice--stacked { grid-template-columns: 64px minmax(0, 1fr); }
 .studio-choice--stacked > span { grid-column: 2; }
@@ -17,6 +12,3 @@
 /* Both together fill the panel: the song takes what it needs, the library the rest. */
 .editor-tool-panel:has(> .studio-choice) { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
 .editor-tool-panel > .studio-choice { block-size: auto; }
-.instagram-songs__folder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-1) var(--os-space-2); padding: var(--os-space-2); border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-sm); font-size: var(--type-control); }
-.instagram-songs__folder > span { flex: 1 1 240px; }
-.instagram-songs__own { margin-inline-start: var(--os-space-2); padding: 1px 6px; border: 1px solid var(--os-ui-border-strong); border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 500; }

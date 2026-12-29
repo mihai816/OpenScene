@@ -18,6 +18,7 @@ import { ReelReviewCard } from './ReelReviewCard';
 import { VideoResultActions, type OpenVideoResult } from '../../../renderer/src/VideoResultActions';
 import { ClipStill, useClipUrlWhenNear } from '../../../renderer/src/editor/clipPicture';
 import type { TimelineEditorController } from '../../../renderer/src/editor/useTimelineEditor';
+import '../../../renderer/src/studioPage.css';
 import './reelTemplateStudio.css';
 
 const STAGES: Record<ReelTemplateStage, string> = { 'analyzing-footage': 'Watching the clips…', planning: 'Planning the cuts…', 'copying-media': 'Building the reel…' };

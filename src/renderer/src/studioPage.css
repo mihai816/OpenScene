@@ -1,0 +1,15 @@
+/* The page of a studio with numbered steps: Make a reel and Remove people. */
+.reel-studio { display: grid; gap: var(--os-space-4); min-inline-size: 0; }
+.reel-studio > section { display: grid; gap: var(--os-space-2); min-inline-size: 0; }
+.reel-studio h2 { display: flex; align-items: center; gap: var(--os-space-2); margin: 0; font-size: 14px; }
+.reel-studio h2 > span { display: grid; place-items: center; inline-size: 22px; block-size: 22px; border-radius: 50%; background: var(--os-ui-fg); color: var(--os-ui-bg, Canvas); font-size: 12px; }
+.reel-studio p { margin: 0; color: var(--os-ui-fg-muted); overflow-wrap: anywhere; }
+.reel-studio p[role='alert'] { color: var(--os-ui-danger, #e5484d); }
+.reel-studio__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--os-space-2); }
+.reel-studio__row > span { color: var(--os-ui-fg-muted); font-size: var(--type-control); }
+.reel-drop { padding: var(--os-space-2); margin: calc(var(--os-space-2) * -1); border: 1px dashed transparent; border-radius: var(--os-ui-radius-md); }
+.reel-studio[data-dropping] .reel-drop { border-color: var(--os-ui-focus-ring); background: var(--os-ui-sidebar-surface); }
+.reel-drop__empty { display: grid; place-items: center; min-block-size: 120px; text-align: center; border: 1px dashed var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); padding: var(--os-space-3); }
+.reel-progress { display: grid; gap: var(--os-space-1); max-inline-size: 420px; }
+.reel-progress progress { inline-size: 100%; }
+.reel-result { display: grid; gap: var(--os-space-2); padding: var(--os-space-3); border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); }
