@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -181,6 +181,16 @@ describe.skipIf(!available)('rendered sound', () => {
     const silent = file('no-sound.mov');
     await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=10:d=1', '-c:v', 'mpeg4', '-y', silent]);
     expect(await readSoundPeaks({ ffmpegPath: ffmpeg, filePath: silent, peaksPerSecond: 20 })).toBeNull();
+  });
+
+  it('reads media in every container a project takes, but no list that points to other files', async () => {
+    const peaks = (name: string) => readSoundPeaks({ ffmpegPath: ffmpeg, filePath: file(name), peaksPerSecond: 20 });
+    for (const [name, codec] of [['tone.wav', 'pcm_s16le'], ['tone.mp4', 'aac'], ['tone.mov', 'aac'], ['tone.m4a', 'aac'], ['tone.mp3', 'libmp3lame'], ['tone.webm', 'libopus'], ['tone.opus', 'libopus']] as const) {
+      await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=440:d=1', '-c:a', codec, '-y', file(name)]);
+      expect(await peaks(name), name).not.toBeNull();
+    }
+    await writeFile(file('list.mp4'), "ffconcat version 1.0\nfile 'tone.wav'\n");
+    expect(await peaks('list.mp4')).toBeNull();
   });
 });
 
