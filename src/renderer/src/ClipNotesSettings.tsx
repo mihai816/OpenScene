@@ -41,7 +41,8 @@ export function ClipNotesSettings(): ReactElement {
   if (chosen && ![...claude, ...local].some(model => model.id === chosen)) (usesClaude ? claude : local).unshift({ id: chosen, label: usesClaude ? `Claude ${chosen.split('/')[1] ?? ''}`.trim() : chosen.slice(chosen.indexOf('/') + 1) });
   const choose = (modelId: string): void => {
     if (!settings) return;
-    const speech = settings.speech ? { speech: settings.speech } : {};
+    // Words that stay on this computer were allowed, which does not allow sending them to Anthropic.
+    const speech = settings.speech && (usesClaude || modelId.split('/')[0] !== CLAUDE) ? { speech: settings.speech } : {};
     void save(modelId.split('/')[0] === CLAUDE ? { enabled: settings.enabled, modelId, ...speech } : { enabled: settings.enabled, modelId, ...speech, ollamaBaseUrl: providerConfig.ollamaBaseUrl?.trim() || DEFAULT_ENDPOINT });
   };
   return <div className="clip-notes-settings">

@@ -192,6 +192,14 @@ describe('notes about new videos', () => {
     const sent = JSON.stringify(invoke.mock.calls[0]![0]);
     expect(sent).toContain('today lateral raises');
     expect(sent).not.toContain('secret');
+    // Turned off again: that note no longer reaches the agent, unless the user made it their own.
+    await service.saveSettings(DEFAULT_CLIP_NOTES_SETTINGS);
+    expect((await service.notesFor(project('p', [cut]))).size).toBe(0);
+    expect(await service.status('p')).toMatchObject({ described: 0, missing: 1, notes: {} });
+    await service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
+    await service.correct('p', 'a', 'Lateral raises');
+    await service.saveSettings(DEFAULT_CLIP_NOTES_SETTINGS);
+    expect((await service.notesFor(project('p', [cut]))).get('a')).toMatchObject({ what: 'Lateral raises' });
     const deaf = setup([project('q', [video('z')])], { listen: (async () => { throw new Error('no whisper'); }) as never });
     await deaf.service.saveSettings({ ...DEFAULT_CLIP_NOTES_SETTINGS, speech: true });
     deaf.service.add('q', [video('z')]);

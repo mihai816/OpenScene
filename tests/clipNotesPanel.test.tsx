@@ -35,6 +35,10 @@ it('offers Claude models and the local ones that can see, and saves the choice',
   expect(speech.checked).toBe(false);
   await act(async () => speech.click());
   expect(save).toHaveBeenLastCalledWith({ enabled: true, modelId: 'local_ollama/qwen3.5:9b', ollamaBaseUrl: 'http://localhost:11434', speech: true });
+  // Allowed for a model on this computer, not for Anthropic.
+  await act(async () => { select.value = 'local-cli:claude-code/sonnet'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(save).toHaveBeenLastCalledWith({ enabled: true, modelId: 'local-cli:claude-code/sonnet' });
+  await act(async () => { select.value = 'local_ollama/qwen3.5:9b'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, modelId: 'local_ollama/qwen3.5:9b' }));
   expect(select.disabled).toBe(true);
