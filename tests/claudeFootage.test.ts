@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeFootageModel, isClaudeCodeModel } from '../src/main/claudeFootageModel';
+import { createFootageModels } from '../src/main/footageModels';
 import type { FootageModel } from '../src/main/footageIndex';
 import { FootageSharingStore, registerFootageSharingIpc } from '../src/main/footageSharing';
 import { findCueClips, VisualCueError } from '../src/main/visualCueFinder';
@@ -105,6 +106,14 @@ describe('Claude as the model that looks at footage', () => {
     const startup = source.slice(source.indexOf('app.whenReady().then(async () => {'));
     expect(startup.indexOf('await footageSharing.load();')).toBeGreaterThan(0);
     expect(startup.indexOf('await installIpcHandlers();')).toBeGreaterThan(startup.indexOf('await footageSharing.load();'));
-    expect(source).toContain('claudeFootageModel(input.modelId, () => footageSharing.claudeAllowed, invokeLocalChat)');
+    expect(source).toContain('footage: createFootageModels(credentials, footageSharing)');
+  });
+
+  it('asks for the saved choice each time a model is chosen, and never offers Claude as a model on this computer', () => {
+    const sharing = { claudeAllowed: false }, models = createFootageModels({} as never, sharing);
+    expect(models.chosen({ modelId: 'local-cli:claude-code' })).toContain('only after you allow it');
+    sharing.claudeAllowed = true;
+    expect(models.chosen({ modelId: 'local-cli:claude-code' })).toMatchObject({ identity: 'local-cli:claude-code' });
+    expect(models.local({ modelId: 'local-cli:claude-code' })).toContain('needs a local Ollama model');
   });
 });

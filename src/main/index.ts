@@ -1,125 +1,64 @@
-import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../features/voice/shared/speechGeneration';
-import { SpeechGenerationService } from '../features/voice/main/speechGenerationService';
-import { createSpeechGenerationTools } from '../features/voice/main/speechGenerationTools';
-import { areSavedProjectVersionsRelated, getSavedProjectFamily } from './projectEditFamily';
-import { providerRequestUsage, readCodexQuota } from './providerUsage';
-import { readLocalCliUsage } from './localCliUsage';
-import { getLlmProvider } from '../shared/llmProviders';
-import { discoverProviderModels } from './providerModelDiscovery';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell } from 'electron';
-import { existsSync } from 'node:fs';
-import { performance } from 'node:perf_hooks';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron';
 import { join } from 'node:path';
-import { registerAgentExtensions } from './agentExtensions';
-import { developmentUserDataPath } from './developmentProfile';
-import { VIDEO_GENERATION_CHANNELS } from '../features/ai-video/shared/videoGeneration';
-import { GOOGLE_FLOW_CHANNELS } from '../features/ai-video/shared/googleFlow';
-import { VIDEO_GENERATION_CREDENTIAL_PREFIX, VideoGenerationService } from '../features/ai-video/main/videoGenerationService';
-import { createHyperframesTool } from '../features/ai-video/main/hyperframesTool';
-import { GoogleFlowCliService } from '../features/ai-video/main/googleFlowCli';
-import { GOOGLE_FLOW_IMAGE_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GoogleFlowVideo } from '../features/ai-video/main/googleFlowVideo';
-import { createSubtitleExportTool } from './subtitleExportTool';
-import { registerProjectSubtitleFiles } from './projectSubtitleFiles';
-import { EXTERNAL_MCP_TOOL_NAMES } from '../shared/agentExtensions';
-import { registerLocalRuntimeInstaller } from './localRuntimeInstaller';
-import { resolveWhisperCppRuntime } from './whisperCppAdapter';
-
-import { IPC_CHANNELS } from '../shared/ipc';
-import { createCozyStudioTool, startCozyStudio } from '../features/ai-video/main/cozyStudio';
-import { PRODUCTION_ASSET_CHANNELS } from '../shared/productionAssets';
-import { createProductionAssetService } from '../features/ai-video/main/productionAssets';
-import { COMFY_SHOT_CHANNELS } from '../features/ai-video/shared/comfyShot';
-import { ComfyShotService } from '../features/ai-video/main/comfyShotService';
-import type { MediaKind } from '../shared/timelineTypes';
-import { installApplicationMenu, windowControlsOverlay } from './applicationMenu';
-import { customTitleFonts } from './customTitleFonts';
-import { EditPerception } from './editPerception';
-import { FinishedSoundService } from './finishedSound';
-import { createSubjectFollower } from './subjectTracking';
-import { SubjectTrackingSetting } from './subjectTrackingSetting';
-import { FOLLOW_SUBJECT_TOOL } from '../shared/subjectTrackingMode';
-import { readTitleFontData } from './titleFontData';
-import { executeRegisteredEditorTool } from './mcpToolDispatch';
-import { AssetLibraryStore } from './assetLibraryStore';
-import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
-import { readFlicker, readMotionFrames, readSharpness } from './motionProfile';
-import { readSoundEnergy, readSoundPeaks } from './audioAnalysis';
+import { createAiVideo } from '../features/ai-video/main';
+import { createClipNotes } from '../features/clip-notes/main';
+import { createMusic } from '../features/music/main';
+import { createPeople } from '../features/people/main';
+import { createPublishing } from '../features/publishing/main';
+import { createReels } from '../features/reels/main';
+import { createShorts } from '../features/shorts/main';
+import { createVoice } from '../features/voice/main';
 import { PEAKS_PER_SECOND } from '../shared/audioPeaks';
-import { TemplateReelError, TemplateReelService } from '../features/reels/main/templateReelService';
-import { parseReelReviewInput } from '../features/reels/shared/reelReview';
-import { parseReelTemplateStart } from '../features/reels/shared/reelTemplateTypes';
+import { IPC_CHANNELS } from '../shared/ipc';
+import type { MediaKind } from '../shared/timelineTypes';
+import type { AgentChatSessionManager } from './agentChatSession';
+import { startAgent } from './agentStartup';
+import { getWorkspaceWindow, notifyProjectsChanged, requireFfmpeg, type AppContext } from './appContext';
+import { installApplicationMenu } from './applicationMenu';
+import { AssetLibraryStore } from './assetLibraryStore';
+import { readSoundPeaks } from './audioAnalysis';
+import { registerAudioDetachIpcHandler } from './audioDetachIpcHandlers';
 import { AudioDetachService } from './audioDetachService';
-import { registerExportIpcHandlers } from './exportIpcHandlers';
-import { ExportFolder, ExportFolderError } from './exportFolder';
-import { EditMarks, pastExports } from './editMarks';
-import { EditPictures } from './editPictures';
-import { ExportIpcService } from './exportIpcService';
-import { ExportJobStore } from './exportJobStore';
-import { INSTAGRAM_SOUND_CHANNELS } from '../features/music/shared/instagramSounds';
-import { PUBLISH_CHANNELS } from '../features/publishing/shared/publishing';
-import { EXPORT_FOLDER_CHANNELS } from '../shared/exportFolder';
-import { MUSIC_FOLDER_CHANNELS } from '../features/music/shared/musicFolder';
-import { MusicFolder, useMusicFolderSong } from '../features/music/main/musicFolder';
-import { instagramSongTempo } from '../features/music/main/instagramSongTempo';
-import { createInstagramSoundService } from '../features/music/main/instagramSounds';
-import { createPublishingService, PUBLISH_CREDENTIAL_PREFIX } from '../features/publishing/main/publishingService';
-import { fail, ok } from './ipcResponses';
-import { resolvePreloadScriptPath } from './preloadPath';
-import { ProjectLocationRegistry } from './projectLocations';
-import { ProjectStore } from './projectStore';
-import { registerTimelineAssetProtocol, registerTimelineAssetScheme } from './timelineAssetProtocol';
-import { registerTimelineIpcHandlers } from './timelineIpcHandlers';
-import { TimelineIpcService } from './timelineIpcService';
-import { setupUpdater } from './updater';
-import { registerUpdaterIpcHandlers } from './updaterIpcHandlers';
-import { promptForUpdate, promptForUpdateState } from './updaterPrompt';
-
-import { buildAgentChatGraph } from './agentChatGraph';
-import { AgentChatHistoryStore } from './agentChatHistoryStore';
-import { registerAgentChatIpcHandlers } from './agentChatIpcHandlers';
-import { registerLocalChatRuntimeSetup } from './localChatRuntimeSetup';
-import { createAgentChatModel } from './agentChatModel';
-import { AgentChatSessionManager } from './agentChatSession';
-import { AgentTaskPlanner } from './agentTaskPlanner';
-import { localProcesses } from './localProcesses';
-import { AGENT_CHAT_SPEND_TOOL_NAMES, agentChatMutatingToolNames, createAgentChatTools } from './agentChatTools';
 import { ChatGptCodexAdapter } from './chatGptCodexAdapter';
 import { ChatGptOAuthService } from './chatGptOAuthService';
 import { CredentialStore } from './credentialStore';
-import { claudeFootageModel, isClaudeCodeModel } from './claudeFootageModel';
-import { ClipNotesService, registerClipNotesIpc } from '../features/clip-notes/main/clipNotes';
-import { computerIsBusy } from './computerLoad';
+import { customTitleFonts } from './customTitleFonts';
+import { developmentUserDataPath } from './developmentProfile';
+import { renderEditedFrames } from './editedFrameRenderer';
+import { EditMarks, pastExports } from './editMarks';
+import { EditPerception } from './editPerception';
+import { EditPictures } from './editPictures';
+import { ExportFolder } from './exportFolder';
+import { registerExportFolderIpc } from './exportFolderIpc';
+import { registerExportIpcHandlers } from './exportIpcHandlers';
+import { ExportIpcService } from './exportIpcService';
+import { ExportJobStore } from './exportJobStore';
+import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
+import { FinishedSoundService } from './finishedSound';
+import { createFootageModels } from './footageModels';
 import { FootageSharingStore, registerFootageSharingIpc } from './footageSharing';
-import { invokeLocalChat } from './localCliChat';
 import { LlmExecutionAdapter } from './llmAdapter';
 import { LlmPromptRouter } from './llmPromptRouter';
-import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from './openVideoMcpServer';
-import { registerChatGptOAuthIpcHandlers } from './registerChatGptOAuthIpcHandlers';
+import { localProcesses } from './localProcesses';
+import { registerLocalRuntimeInstaller } from './localRuntimeInstaller';
+import { APP_NAME, createWindow } from './mainWindow';
+import { discoverOllama } from './ollamaDiscovery';
+import { ProjectLocationRegistry } from './projectLocations';
+import { ProjectStore } from './projectStore';
+import { registerProviderIpc } from './providerIpc';
 import { registerLlmPromptIpcHandler } from './registerLlmPromptIpcHandler';
+import { createSubjectFollower } from './subjectTracking';
+import { SubjectTrackingSetting } from './subjectTrackingSetting';
+import { registerTimelineAssetProtocol, registerTimelineAssetScheme } from './timelineAssetProtocol';
+import { registerTimelineIpcHandlers } from './timelineIpcHandlers';
+import { TimelineIpcService } from './timelineIpcService';
+import { readTitleFontData } from './titleFontData';
 import { registerTranscriptionIpcHandlers } from './transcriptionIpcHandlers';
 import { TranscriptionService } from './transcriptionService';
-import { ShortsService } from '../features/shorts/main/shortsService';
-import { createShortsCandidateProvider } from '../features/shorts/main/shortsCandidateProvider';
-import { FootageIndexer, measureActivity, type FootageModel } from './footageIndex';
-import { findCueClips, VisualCueError } from './visualCueFinder';
-import { extractVideoSection } from '../features/shorts/main/videoSection';
-import { readColourFrames, readFacePicture } from '../features/people/main/colourFrames';
-import { openFacePool } from '../features/people/main/facePool';
-import faceWorkerPath from '../features/people/main/faceWorker?modulePath';
-import { PeopleRemovalError, PeopleRemovalService } from '../features/people/main/peopleRemovalService';
-import { parsePeopleApplyInput, parsePeopleProjectInput, type PeopleApplied } from '../features/people/shared/peopleRemoval';
-import { ReelService } from '../features/reels/main/reelService';
-import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from '../features/reels/main/reelAgentTools';
-import { extractContactSheet, extractVideoFrames, tileFrames } from './videoFrameAnalysis';
-import { renderEditedFrames } from './editedFrameRenderer';
-import { ReelPreviewService, renderSmallVideo } from '../features/reels/main/reelPreview';
-import { ReelReviewError, ReelReviewService } from '../features/reels/main/reelReviewService';
-import { discoverFfmpeg } from './ffmpegDiscovery';
-import { selectGpuH264Encoder } from './ffmpegHardwareEncoding';
-import { discoverOllama, discoveredOllamaModel, isLocalOllamaEditModel } from './ollamaDiscovery';
-import { measureExportedFile } from './exportMeasurement';
-import { detectVideoSceneCuts } from './videoSceneDetection';
-import { MediaProcessError } from './mediaProcess';
+import { setupUpdater } from './updater';
+import { registerUpdaterIpcHandlers } from './updaterIpcHandlers';
+import { promptForUpdate, promptForUpdateState } from './updaterPrompt';
+import { resolveWhisperCppRuntime } from './whisperCppAdapter';
 
 try {
   // Node loads the developer's local .env without bundling its secrets into
@@ -140,49 +79,37 @@ const developmentUserData = developmentUserDataPath({
 });
 if (developmentUserData) app.setPath('userData', developmentUserData);
 
-const projectLocations = new ProjectLocationRegistry(join(app.getPath('userData'), 'project-locations.json'));
-const projectStore: ProjectStore = new ProjectStore(join(app.getPath('userData'), 'projects'), projectLocations, directory => exportFolder.keepExports(directory));
-const appExports = join(app.getPath('userData'), 'exports');
-const exportFolder = new ExportFolder({ directory: app.getPath('userData'), appExports, projects: projectStore });
-const editMarks = new EditMarks({ directory: app.getPath('userData'), pastExports: async () => pastExports([appExports, ...await exportFolder.usedDirectories()]) });
+const userData = app.getPath('userData');
+
+// The editor's own services.
+const projectLocations = new ProjectLocationRegistry(join(userData, 'project-locations.json'));
+const projects: ProjectStore = new ProjectStore(join(userData, 'projects'), projectLocations, directory => exportFolder.keepExports(directory));
+const appExports = join(userData, 'exports');
+const exportFolder = new ExportFolder({ directory: userData, appExports, projects });
+const editMarks = new EditMarks({ directory: userData, pastExports: async () => pastExports([appExports, ...await exportFolder.usedDirectories()]) });
 const editPictures = new EditPictures({
-  directory: join(app.getPath('userData'), 'edit-pictures'), open: projectId => projectStore.open(projectId),
-  render: async (project, timeMs) => renderEditedFrames({ project, projectDirectory: await projectStore.resolveDirectory(project.id), timestampsMs: [timeMs] }),
+  directory: join(userData, 'edit-pictures'), open: projectId => projects.open(projectId),
+  render: async (project, timeMs) => renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs: [timeMs] }),
   shrink: jpeg => nativeImage.createFromBuffer(jpeg).resize({ height: 160, quality: 'good' }).toJPEG(80)
 });
-const assetLibraryStore = new AssetLibraryStore(join(app.getPath('userData'), 'projects'), projectStore);
-const audioDetachService = new AudioDetachService({ projects: projectStore, assets: assetLibraryStore });
-const exportJobStore = new ExportJobStore();
-const credentialStore = new CredentialStore(app.getPath('userData'));
-const subjectTracking = new SubjectTrackingSetting(app.getPath('userData'));
-const finishedSound = new FinishedSoundService(join(app.getPath('userData'), 'finished-sound'), projectId => projectStore.open(projectId),
-  new EditPerception(projectId => projectStore.resolveDirectory(projectId)));
-const reelPreviews = new ReelPreviewService(join(app.getPath('userData'), 'reel-previews'), projectId => projectStore.open(projectId),
-  async (project, outputPath, signal) => renderSmallVideo(project, await projectStore.resolveDirectory(project.id), outputPath, signal));
-const footageSharing = new FootageSharingStore(app.getPath('userData'));
+const assets = new AssetLibraryStore(join(userData, 'projects'), projects);
+const audioDetachService = new AudioDetachService({ projects, assets });
+const credentials = new CredentialStore(userData);
+const subjectTracking = new SubjectTrackingSetting(userData);
+const finishedSound = new FinishedSoundService(join(userData, 'finished-sound'), projectId => projects.open(projectId),
+  new EditPerception(projectId => projects.resolveDirectory(projectId)));
+const footageSharing = new FootageSharingStore(userData);
 const updaterController = setupUpdater();
 const updaterPromptIo = {
   showMessageBox: (input: Parameters<typeof dialog.showMessageBox>[0]) => dialog.showMessageBox(input),
   openExternal: (url: string) => shell.openExternal(url)
 };
 const chatGptOAuthService = new ChatGptOAuthService(app.getPath('userData'));
-const llmExecutionAdapter = new LlmExecutionAdapter(credentialStore);
-const llmPromptRouter = new LlmPromptRouter({
-  apiKeyAdapter: llmExecutionAdapter,
-  chatGptAdapter: new ChatGptCodexAdapter({ oauthService: chatGptOAuthService })
-});
 const timelineIpcService = new TimelineIpcService({
-  projects: projectStore,
-  readSoundPeaks: async filePath => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
-    return readSoundPeaks({ ffmpegPath: ffmpeg.executablePath, filePath, peaksPerSecond: PEAKS_PER_SECOND });
-  },
+  projects, assets, marks: editMarks, pictures: editPictures,
+  readSoundPeaks: async filePath => readSoundPeaks({ ffmpegPath: await requireFfmpeg(), filePath, peaksPerSecond: PEAKS_PER_SECOND }),
   onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
-  marks: editMarks,
-  pictures: editPictures,
-  onProjectsDeleted: async ids => { await editMarks.forget(ids).catch(error => console.warn('[OpenScene] The marks of a deleted edit could not be deleted:', error)); await editPictures.forget(ids).catch(error => console.warn('[OpenScene] The picture of a deleted edit could not be deleted:', error)); for (const id of ids) await clipNotes.forget(id).catch(error => console.warn('[OpenScene] The notes about a deleted project could not be deleted:', error)); for (const id of ids) await peopleRemoval.forget(id).catch(error => console.warn('[OpenScene] What was found about people could not be deleted:', error)); },
-  assets: assetLibraryStore,
+  onProjectsDeleted: forgetProjects,
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
     filters: dialogFilters(acceptedKinds, extensions)
@@ -192,205 +119,43 @@ const timelineIpcService = new TimelineIpcService({
     properties: ['openDirectory', 'createDirectory']
   })
 });
-const transcriptionService = new TranscriptionService({
+const transcription = new TranscriptionService({
   resolveRuntime: async () => {
-    const installed = await resolveWhisperCppRuntime({ workingDirectory: app.getPath('userData') });
+    const installed = await resolveWhisperCppRuntime({ workingDirectory: userData });
     return installed.status.ready ? installed : resolveWhisperCppRuntime();
   },
-  getAsset: (projectId, assetId) => projectStore.getAsset(projectId, assetId),
+  getAsset: (projectId, assetId) => projects.getAsset(projectId, assetId),
   openAsset: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId)
 });
 const exportIpcService = new ExportIpcService({
   selectGpuEncoder: selectGpuH264Encoder,
-  projects: projectStore,
-  assets: assetLibraryStore,
-  jobs: exportJobStore,
-  exportsRoot: appExports,
-  folder: exportFolder,
+  projects, assets, jobs: new ExportJobStore(), exportsRoot: appExports, folder: exportFolder,
   onExported: (projectId, at) => { void editMarks.markExported(projectId, at).then(notifyProjectsChanged, error => console.warn('[OpenScene] An edit could not be marked as exported:', error)); },
   openPath: (path) => shell.openPath(path),
   revealPath: (path) => shell.showItemInFolder(path)
 });
 
-const publishingService = createPublishingService(credentialStore, exportIpcService, url => shell.openExternal(url), async name => {
-  const options = { defaultPath: name, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] };
-  const result = workspaceWindow && !workspaceWindow.isDestroyed()
-    ? await dialog.showSaveDialog(workspaceWindow, options) : await dialog.showSaveDialog(options);
-  return result.canceled ? undefined : result.filePath;
-});
-const musicFolder = new MusicFolder({ directory: app.getPath('userData'), ffmpegPath: async () => { const ffmpeg = await discoverFfmpeg(); return ffmpeg.kind === 'unavailable' ? null : ffmpeg.executablePath; } });
-const instagramSounds = createInstagramSoundService({ own: musicFolder, account: publishingService.instagramAccount, historyFile: join(app.getPath('userData'), 'instagram-sounds.json'), openPage: url => shell.openExternal(url) });
+// The features. Each one lives in src/features/<name> and gets the editor's services from here.
+const context: AppContext = { userData, projects, assets, credentials, transcription, exports: exportIpcService, footage: createFootageModels(credentials, footageSharing) };
+const publishing = createPublishing(context);
+const music = createMusic(context, publishing.service.instagramAccount);
+const reels = createReels(context, music.songTempo);
+const shorts = createShorts(context, chatGptOAuthService);
+const people = createPeople(context);
+const clipNotes = createClipNotes(context);
+const voice = createVoice(context);
+const aiVideo = createAiVideo(context, join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'));
+const features = { publishing, music, reels, shorts, people, clipNotes, voice, aiVideo };
+let agentSessions: AgentChatSessionManager | null = null;
 
-function notifyProjectsChanged(): void {
-  for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectsChanged);
+/** Everything kept about deleted edits goes with them. One that cannot be deleted does not stop the rest. */
+async function forgetProjects(ids: readonly string[]): Promise<void> {
+  const attempt = (work: Promise<unknown>, kept: string) => work.catch(error => console.warn(`[OpenScene] ${kept} could not be deleted:`, error));
+  await attempt(editMarks.forget(ids), 'The marks of a deleted edit');
+  await attempt(editPictures.forget(ids), 'The picture of a deleted edit');
+  for (const id of ids) await attempt(clipNotes.forget(id), 'The notes about a deleted project');
+  for (const id of ids) await attempt(people.forget(id), 'What was found about people');
 }
-
-function notifyProjectTimelineChanged(projectId: string): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.webContents.isDestroyed()) window.webContents.send(IPC_CHANNELS.projectTimelineChanged, { projectId });
-  }
-}
-
-const googleFlowCli = new GoogleFlowCliService(join(app.getPath('userData'), 'google-flow-settings.json'));
-const productionAssets = createProductionAssetService(projectStore, assetLibraryStore,
-  join(__dirname, process.env.ELECTRON_RENDERER_URL ? '../../public/shot-references' : '../renderer/shot-references'),
-  () => credentialStore.getCredentialValue('geminiApiKey'), googleFlowCli);
-const speechGeneration = new SpeechGenerationService(join(app.getPath('userData'), 'speech-previews'), projectStore, assetLibraryStore, credentialStore, (projectId, asset) => {
-  for (const window of BrowserWindow.getAllWindows()) if (!window.webContents.isDestroyed()) window.webContents.send(SPEECH_SAVED_CHANNEL, { projectId, asset });
-});
-const videoGeneration = new VideoGenerationService(credentialStore, assetLibraryStore, undefined, undefined, googleFlowCli);
-const comfyShots = new ComfyShotService(projectStore, assetLibraryStore, async () => {
-  const ffmpeg = await discoverFfmpeg();
-  if (ffmpeg.kind === 'unavailable') throw new Error('Install FFmpeg and FFprobe in Settings to import a generated shot.');
-  return ffmpeg.executablePath;
-}, notifyProjectTimelineChanged, undefined, undefined, videoGeneration);
-
-async function measureVideoSource(projectId: string, assetId: string) {
-  const ffmpeg = await discoverFfmpeg();
-  if (ffmpeg.kind === 'unavailable') throw new Error('Source inspection requires configured FFmpeg and FFprobe.');
-  const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
-  if (!source) throw new Error('The local source is unavailable.');
-  try {
-    const measured = await measureExportedFile({ ffmpegPath: ffmpeg.executablePath, filePath: source.filePath });
-    if (!measured) throw new Error('Source inspection requires FFprobe beside FFmpeg.');
-    return { durationMs: measured.durationMs, width: measured.widthPx, height: measured.heightPx, hasSoundTrack: measured.hasSoundTrack };
-  } finally { await source.file.close(); }
-}
-
-const reelService = new ReelService({
-  directory: join(app.getPath('userData'), 'reel-plans'), projects: projectStore, measure: measureVideoSource, onChildSaved: notifyProjectTimelineChanged,
-  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
-  indexer: new FootageIndexer({
-    directory: join(app.getPath('userData'), 'footage-index'), extractFrames: extractVideoFrames,
-    projectExists: async projectId => (await projectStore.open(projectId).catch(() => undefined)) !== null,
-    ffmpegPath: async () => {
-      const ffmpeg = await discoverFfmpeg();
-      if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
-      return ffmpeg.executablePath;
-    },
-    transcribe: async (source, signal) => {
-      if (!(await transcriptionService.runtimeStatus()).ready) return 'unavailable';
-      const started = await transcriptionService.start({ projectId: source.projectId, assetId: source.assetId, language: 'auto' });
-      if (!started.ok) return 'unavailable';
-      while (!transcriptionService.isSettled(started.value.id)) {
-        if (signal.aborted) transcriptionService.cancel(started.value.id);
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      const job = transcriptionService.get(started.value.id);
-      if (job?.errorCode === 'no_spoken_segments' || job?.errorCode === 'no_audio_track') return [];
-      return job?.status === 'completed' && job.draft ? job.draft.cues : 'unavailable';
-    }
-  })
-});
-
-const templateReels = new TemplateReelService({
-  songTempo: async (id, signal) => {
-    const ffmpeg = await discoverFfmpeg();
-    return ffmpeg.kind === 'unavailable' ? null : instagramSongTempo(instagramSounds.preview, id, ffmpeg.executablePath, signal);
-  },
-  directory: join(app.getPath('userData'), 'reel-plans'), cacheDirectory: join(app.getPath('userData'), 'footage-index'), projects: projectStore, onChildSaved: notifyProjectTimelineChanged,
-  openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId), readFrames: readMotionFrames, readFlicker, readSound: async (ffmpegPath, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal }))?.full ?? null, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
-  ffmpegPath: async () => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new TemplateReelError('Set up FFmpeg in Settings first.');
-    return ffmpeg.executablePath;
-  }
-});
-
-const peopleRemoval = new PeopleRemovalService({
-  directory: join(app.getPath('userData'), 'people'), projects: projectStore, openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
-  openPool: () => openFacePool(faceWorkerPath, app.isPackaged ? join(process.resourcesPath, 'face-models') : join(app.getAppPath(), 'resources', 'face-models')),
-  readFrames: readColourFrames, readPicture: readFacePicture,
-  ffmpegPath: async () => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new PeopleRemovalError('Set up FFmpeg in Settings first.');
-    return ffmpeg.executablePath;
-  }
-});
-
-const reelReviews = new ReelReviewService({
-  open: projectId => projectStore.open(projectId), directory: projectId => projectStore.resolveDirectory(projectId), renderFrames: renderEditedFrames, tile: tileFrames,
-  ffmpegPath: async () => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new ReelReviewError('Set up FFmpeg in Settings first.');
-    return ffmpeg.executablePath;
-  }
-});
-
-/** The chosen model when it may look at footage: one on this computer, or Claude once the user has allowed that. */
-function templateFootageModel(selection: { modelId: string; ollamaBaseUrl?: string | undefined; openAiAuthMode?: unknown }): FootageModel | string {
-  return isClaudeCodeModel(selection.modelId) ? claudeFootageModel(selection.modelId, () => footageSharing.claudeAllowed, invokeLocalChat) : localFootageModel(selection);
-}
-
-/** A model on this computer that can see footage. A string says what to change. */
-function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId: string; ollamaBaseUrl?: string | undefined; openAiAuthMode?: unknown }): FootageModel | string {
-  if (!isLocalOllamaEditModel(modelId, ollamaBaseUrl, openAiAuthMode)) return 'Watching whole recordings needs a local Ollama model. Choose one in the model menu; your footage stays on this computer.';
-  const discovered = discoveredOllamaModel(modelId, ollamaBaseUrl);
-  if (!discovered?.vision) return 'This model cannot see video frames. Choose a local model with vision, such as qwen3.5.';
-  return { identity: `${discovered.name}@${discovered.digest ?? 'unknown'}`,
-    handle: createAgentChatModel([], credentialStore, null)({ modelId, ollamaBaseUrl, openAiAuthMode: undefined, reasoningEffort: undefined }) };
-}
-
-const clipNotes = new ClipNotesService({
-  directory: join(app.getPath('userData'), 'footage-index'), settingsPath: join(app.getPath('userData'), 'clip-notes.json'),
-  openProject: projectId => projectStore.open(projectId), openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
-  measure: measureVideoSource, sheet: extractContactSheet, activity: measureActivity, isBusy: computerIsBusy,
-  listen: async (projectId, assetId, endMs, signal) => {
-    const heard = await transcriptionService.transcribeWords({ projectId, assetId, startMs: 0, endMs, language: 'auto', signal });
-    return heard.success ? heard.cues : [];
-  },
-  ffmpegPath: async () => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new Error(ffmpeg.reason);
-    return ffmpeg.executablePath;
-  },
-  resolveModel: async ({ modelId, ollamaBaseUrl }) => {
-    if ((await discoverFfmpeg()).kind === 'unavailable') return 'Set up FFmpeg in Settings to look at the footage.';
-    if (isClaudeCodeModel(modelId)) return claudeFootageModel(modelId, () => footageSharing.claudeAllowed, invokeLocalChat);
-    // Nobody may have connected Ollama since the app started.
-    const found = await discoverOllama({ baseUrl: ollamaBaseUrl });
-    return found.ok ? localFootageModel({ modelId, ollamaBaseUrl }) : 'Ollama did not answer. Start it, then try again, or choose another model for clip notes in Settings.';
-  }
-});
-
-const shortsService = new ShortsService({
-  projects: projectStore, assets: assetLibraryStore, exports: exportIpcService, transcription: transcriptionService,
-  onChildSaved: notifyProjectTimelineChanged,
-  jobsDirectory: join(app.getPath('userData'), 'shorts-jobs'),
-  providerFor: input => createShortsCandidateProvider(createAgentChatModel([], credentialStore, chatGptOAuthService)({
-    modelId: input.modelId, openAiAuthMode: input.openAiAuthMode, ollamaBaseUrl: input.ollamaBaseUrl, reasoningEffort: input.reasoningEffort
-  }), { localOllamaDirectJson: isLocalOllamaEditModel(input.modelId, input.ollamaBaseUrl, input.openAiAuthMode) }),
-  measureSource: measureVideoSource,
-  findCueClips: async (input, measured, signal, onProgress) => {
-    // Claude is the one exception to looking at footage on this computer only, and only once the user has said so.
-    const model = isClaudeCodeModel(input.modelId) ? claudeFootageModel(input.modelId, () => footageSharing.claudeAllowed, invokeLocalChat) : localFootageModel(input);
-    if (typeof model === 'string') throw new VisualCueError(model);
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new VisualCueError('Set up FFmpeg in Settings to look at the footage.');
-    const source = await assetLibraryStore.openPlaybackSource(input.projectId, input.assetId);
-    if (!source) throw new VisualCueError('The video is no longer available. Import it again.');
-    try {
-      return await findCueClips({ filePath: source.filePath, ...measured, leftOut: input.leftOut, cue: input.visualCue, wholePicture: input.wholePicture, requestedCount: input.requestedCount, minDurationMs: input.minDurationMs, maxDurationMs: input.maxDurationMs },
-        { ffmpegPath: ffmpeg.executablePath, model, extractFrames: extractVideoFrames, measureActivity }, signal, onProgress);
-    } finally { await source.file.close(); }
-  },
-  extractSection: async (filePath, section, signal) => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new Error('Set up FFmpeg in Settings to create clips.');
-    return extractVideoSection(ffmpeg.executablePath, filePath, section, signal);
-  },
-  detectSceneCuts: async (projectId, assetId, durationMs, signal) => {
-    const ffmpeg = await discoverFfmpeg();
-    if (ffmpeg.kind === 'unavailable') throw new MediaProcessError('runtime-unavailable');
-    const source = await assetLibraryStore.openPlaybackSource(projectId, assetId);
-    if (!source) throw new MediaProcessError('invalid-media');
-    try {
-      return await detectVideoSceneCuts(ffmpeg.executablePath, source.filePath, durationMs, signal);
-    } finally {
-      await source.file.close();
-    }
-  }
-});
 
 function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensions: readonly string[]): Electron.FileFilter[] {
   if (acceptedKinds?.length === 1 && acceptedKinds[0] === 'image') {
@@ -405,94 +170,9 @@ function dialogFilters(acceptedKinds: readonly MediaKind[] | undefined, extensio
   return [{ name: 'Media', extensions: [...extensions] }];
 }
 
-/**
- * Application identity set in code rather than inferred from package metadata.
- * macOS reads the application-menu title from the running bundle, so a dev run
- * still shows Electron; this is what a packaged build and the About panel use.
- */
-const APP_NAME = 'OpenScene';
-let workspaceWindow: BrowserWindow | null = null;
-let activeAgentChatSessions: AgentChatSessionManager | null = null;
-/** Window icon for platforms that take one; macOS uses the bundle icon. */
-function appIconPath(): string | undefined {
-  const iconPath = app.isPackaged
-    ? join(process.resourcesPath, 'icon.png')
-    : join(__dirname, '../../resources/icon.png');
-  return existsSync(iconPath) ? iconPath : undefined;
-}
-
-function createWindow(): void {
-  const mainWindow = new BrowserWindow({
-    width: 1220,
-    height: 820,
-    minWidth: 980,
-    minHeight: 680,
-    title: APP_NAME,
-    ...(appIconPath() === undefined ? {} : { icon: appIconPath() as string }),
-    backgroundColor: '#10100f',
-    show: false,
-    // Keep platform caption controls and let the renderer draw the title bar around them.
-    ...(process.platform === 'darwin'
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 12 } }
-      : { titleBarStyle: 'hidden' as const, titleBarOverlay: windowControlsOverlay(nativeTheme.shouldUseDarkColors ? 'dark' : 'light') }),
-    webPreferences: {
-      preload: resolvePreloadScriptPath(__dirname),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false
-    }
-  });
-  workspaceWindow = mainWindow;
-  mainWindow.once('closed', () => { if (workspaceWindow === mainWindow) workspaceWindow = null; });
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-  });
-
-  mainWindow.on('restore', () => {
-    mainWindow.webContents.invalidate();
-  });
-
-  // Keep native accelerators registered while the renderer draws the window menu.
-  if (process.platform !== 'darwin') mainWindow.setMenuBarVisibility(false);
-
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event) => {
-    event.preventDefault();
-  });
-  mainWindow.webContents.on('console-message', (details) => {
-    if (details.level !== 'warning' && details.level !== 'error') return;
-    const log = details.level === 'error' ? console.error : console.warn;
-    log(`[OpenScene][Renderer] console.${details.level} ${JSON.stringify({
-      message: details.message,
-      source: details.sourceId,
-      line: details.lineNumber
-    })}`);
-  });
-  mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
-    console.error(`[OpenScene][Renderer] preload.failed ${JSON.stringify({ preloadPath, error: error.message })}`);
-  });
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-    if (!isMainFrame) return;
-    console.error(`[OpenScene][Renderer] load.failed ${JSON.stringify({ errorCode, errorDescription, url: validatedURL })}`);
-  });
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    console.error(`[OpenScene][Renderer] process.gone ${JSON.stringify({ reason: details.reason, exitCode: details.exitCode })}`);
-  });
-
-  const devServerUrl = process.env.ELECTRON_RENDERER_URL;
-  if (typeof devServerUrl === 'string' && devServerUrl.length > 0) {
-    void mainWindow.loadURL(devServerUrl);
-    return;
-  }
-
-  void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
-}
-
 async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.getTitleFontData, (_event, input: unknown) => readTitleFontData(input));
-  const followSubject = createSubjectFollower(projectStore, () => subjectTracking.mode);
+  const followSubject = createSubjectFollower(projects, () => subjectTracking.mode);
   ipcMain.handle(IPC_CHANNELS.getSubjectTracking, () => ({ ok: true, value: subjectTracking.mode }));
   ipcMain.handle(IPC_CHANNELS.setSubjectTracking, (_event, mode: unknown) => subjectTracking.set(mode));
   ipcMain.handle(IPC_CHANNELS.followSubject, (_event, input: unknown) => followSubject(input));
@@ -504,351 +184,28 @@ async function installIpcHandlers(): Promise<void> {
   });
   registerTimelineIpcHandlers(ipcMain, timelineIpcService);
   registerAudioDetachIpcHandler(ipcMain, audioDetachService);
-  registerTranscriptionIpcHandlers(ipcMain, transcriptionService);
+  registerTranscriptionIpcHandlers(ipcMain, transcription);
   registerLocalRuntimeInstaller(ipcMain, app.isPackaged ? process.resourcesPath : app.getAppPath(),
-    app.getPath('userData'), () => transcriptionService.runtimeStatus());
+    userData, () => transcription.runtimeStatus());
   registerUpdaterIpcHandlers(ipcMain, {
     controller: updaterController,
     currentVersion: app.getVersion(),
     listWindows: () => BrowserWindow.getAllWindows()
   });
   registerExportIpcHandlers(ipcMain, exportIpcService);
-  const isWorkspaceSender = (event: Electron.IpcMainInvokeEvent): boolean => workspaceWindow !== null
-    && !workspaceWindow.isDestroyed() && event.sender === workspaceWindow.webContents && event.senderFrame === event.sender.mainFrame;
-  ipcMain.handle(PUBLISH_CHANNELS.accounts, event => isWorkspaceSender(event) ? publishingService.accounts() : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
-  for (const action of ['connect', 'disconnect', 'upload', 'saveFile'] as const) {
-    ipcMain.handle(PUBLISH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
-      ? publishingService[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
-  }
-  for (const action of ['list', 'preview', 'open'] as const) {
-    ipcMain.handle(INSTAGRAM_SOUND_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
-      ? instagramSounds[action](payload) : fail('PERMISSION_DENIED', 'Untrusted publishing request.'));
-  }
-  instagramSounds.startDailyChecks();
-  for (const action of ['get', 'choose', 'reset'] as const) {
-    ipcMain.handle(EXPORT_FOLDER_CHANNELS[action], async event => {
-      if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted export folder request.');
-      try {
-        if (action === 'choose' && workspaceWindow) {
-          const chosen = await dialog.showOpenDialog(workspaceWindow, { title: 'Choose where to save exported videos', defaultPath: app.getPath('videos'), properties: ['openDirectory', 'createDirectory'] });
-          if (!chosen.canceled && chosen.filePaths[0]) await exportFolder.choose(chosen.filePaths[0]);
-        } else if (action === 'reset') await exportFolder.reset();
-        return ok(await exportFolder.status());
-      } catch (error) { return fail('UNKNOWN_ERROR', error instanceof ExportFolderError ? error.message : 'The export folder could not be changed. Try again.'); }
-    });
-  }
-  for (const action of ['get', 'choose', 'refresh', 'forget'] as const) {
-    ipcMain.handle(MUSIC_FOLDER_CHANNELS[action], async event => {
-      if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
-      try {
-        if (action === 'choose' && workspaceWindow) {
-          const chosen = await dialog.showOpenDialog(workspaceWindow, { title: 'Choose the folder with your songs', defaultPath: app.getPath('music'), properties: ['openDirectory'] });
-          if (!chosen.canceled && chosen.filePaths[0]) await musicFolder.choose(chosen.filePaths[0]);
-        } else if (action === 'refresh') void musicFolder.refresh();
-        else if (action === 'forget') await musicFolder.forget();
-        return ok(musicFolder.status());
-      } catch { return fail('UNKNOWN_ERROR', 'The music folder could not be used. Choose another one.'); }
-    });
-  }
-  ipcMain.handle(MUSIC_FOLDER_CHANNELS.songs, event => isWorkspaceSender(event) ? ok(musicFolder.list()) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
-  ipcMain.handle(MUSIC_FOLDER_CHANNELS.play, async (event, songId: unknown) => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted music folder request.');
-    const sound = typeof songId === 'string' ? await musicFolder.playById(songId, AbortSignal.timeout(60_000)).catch(() => null) : null;
-    return sound ? ok(sound) : fail('ASSET_NOT_FOUND', 'This song could not be read. Choose another one.');
-  });
-  ipcMain.handle(MUSIC_FOLDER_CHANNELS.use, (event, payload: unknown) => isWorkspaceSender(event)
-    ? useMusicFolderSong({ folder: musicFolder, projects: projectStore, assets: assetLibraryStore }, payload) : fail('PERMISSION_DENIED', 'Untrusted music folder request.'));
-  ipcMain.handle(PRODUCTION_ASSET_CHANNELS.importReference, (_event, payload: unknown) => productionAssets.importReference(payload));
-  ipcMain.handle(PRODUCTION_ASSET_CHANNELS.generateImage, (event, payload: unknown) => {
-    if (workspaceWindow === null || workspaceWindow.isDestroyed() ||
-      event.sender !== workspaceWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
-      return fail('INVALID_INPUT', 'Open the OpenScene workspace to generate a reference image.');
-    }
-    return productionAssets.generateImage(payload);
-  });
-  for (const action of Object.keys(SPEECH_CHANNELS) as (keyof typeof SPEECH_CHANNELS)[]) {
-    ipcMain.handle(SPEECH_CHANNELS[action], (event, payload: unknown) => isWorkspaceSender(event)
-      ? action === 'connections' ? speechGeneration.connections() : speechGeneration[action](payload)
-      : fail('PERMISSION_DENIED', 'Untrusted speech request.'));
-  }
-  ipcMain.handle(VIDEO_GENERATION_CHANNELS.providers, event => isWorkspaceSender(event)
-    ? videoGeneration.connections() : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
-  ipcMain.handle(VIDEO_GENERATION_CHANNELS.configure, (event, payload: unknown) => isWorkspaceSender(event)
-    ? videoGeneration.configure(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
-  ipcMain.handle(GOOGLE_FLOW_CHANNELS.status, async event => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
-    try { return ok(await googleFlowCli.getStatus({ checkCredits: true })); }
-    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not check Google Flow status.'); }
-  });
-  ipcMain.handle(GOOGLE_FLOW_CHANNELS.install, async event => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
-    try { return ok(await googleFlowCli.install()); }
-    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not install gflow-cli.'); }
-  });
-  ipcMain.handle(GOOGLE_FLOW_CHANNELS.login, async event => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
-    try { return ok(await googleFlowCli.login()); }
-    catch (error) { return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Google Flow sign-in did not complete.'); }
-  });
-  ipcMain.handle(GOOGLE_FLOW_CHANNELS.updateSettings, async (event, payload: unknown) => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
-    try {
-      await googleFlowCli.updateSettings(payload);
-      return ok(await googleFlowCli.getStatus({ checkCredits: true }));
-    } catch (error) {
-      return fail('INVALID_INPUT', error instanceof Error ? error.message : 'Could not save Google Flow settings.');
-    }
-  });
-  ipcMain.handle(IPC_CHANNELS.openGoogleFlowChrome, async event => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted Google Flow request.');
-    try {
-      await googleFlowCli.login();
-      return ok(true);
-    } catch (error) {
-      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Google Flow Chrome sign-in could not be opened.');
-    }
-  });
-  ipcMain.handle(COMFY_SHOT_CHANNELS.start, (event, payload: unknown) => isWorkspaceSender(event)
-    ? comfyShots.start(payload) : fail('PERMISSION_DENIED', 'Untrusted generation request.'));
-  ipcMain.handle(COMFY_SHOT_CHANNELS.get, (_event, payload: unknown) => comfyShots.get(payload));
-  ipcMain.handle(COMFY_SHOT_CHANNELS.list, (_event, payload: unknown) => comfyShots.list(payload));
-  ipcMain.handle(COMFY_SHOT_CHANNELS.openCozyClay, async () => {
-    try {
-      return ok({ url: await startCozyStudio(join(app.getPath('userData'), 'cozy-studio')) });
-    } catch (error) {
-      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'CozyClay could not start.');
-    }
-  });
-  ipcMain.handle(COMFY_SHOT_CHANNELS.cancel, (_event, payload: unknown) => comfyShots.cancel(payload));
-  ipcMain.handle(IPC_CHANNELS.reelTemplateStart, (_event, payload: unknown) => {
-    const input = parseReelTemplateStart(payload);
-    if (!input) return fail('INVALID_INPUT', 'Check the template, clips and words.');
-    const model = input.modelId ? templateFootageModel({ modelId: input.modelId, ollamaBaseUrl: input.ollamaBaseUrl }) : null;
-    return ok(templateReels.start(input, model));
-  });
-  ipcMain.handle(IPC_CHANNELS.reelTemplateGet, (_event, jobId: unknown) => {
-    const job = typeof jobId === 'string' ? templateReels.get(jobId) : null;
-    return job ? ok(job) : fail('JOB_NOT_FOUND', 'That reel is no longer being made.');
-  });
-  ipcMain.handle(IPC_CHANNELS.reelTemplateCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && templateReels.cancel(jobId) }));
-  ipcMain.handle(IPC_CHANNELS.peopleScan, (_event, payload: unknown) => {
-    const input = parsePeopleProjectInput(payload);
-    return input ? ok(peopleRemoval.startScan(input)) : fail('INVALID_INPUT', 'Open a project first.');
-  });
-  ipcMain.handle(IPC_CHANNELS.peopleMemory, async (_event, payload: unknown) => {
-    const input = parsePeopleProjectInput(payload);
-    return input ? ok(await peopleRemoval.memory(input)) : fail('INVALID_INPUT', 'Open a project first.');
-  });
-  const marking = async (change: () => Promise<PeopleApplied>) => {
-    try { return ok(await change()); } catch (error) {
-      if (!(error instanceof PeopleRemovalError)) console.warn('[OpenScene] Marking footage failed:', error);
-      return fail('INVALID_INPUT', error instanceof PeopleRemovalError ? error.message : 'The project could not be saved, so nothing was changed.');
-    }
-  };
-  ipcMain.handle(IPC_CHANNELS.peopleApply, (_event, payload: unknown) => {
-    const input = parsePeopleApplyInput(payload);
-    return input ? marking(() => peopleRemoval.apply(input)) : fail('INVALID_INPUT', 'Choose at least one person.');
-  });
-  ipcMain.handle(IPC_CHANNELS.peopleClear, (_event, payload: unknown) => {
-    const input = parsePeopleProjectInput(payload);
-    return input ? marking(() => peopleRemoval.clear(input)) : fail('INVALID_INPUT', 'Open a project first.');
-  });
-  ipcMain.handle(IPC_CHANNELS.peopleGet, (_event, jobId: unknown) => {
-    const job = typeof jobId === 'string' ? peopleRemoval.get(jobId) : null;
-    return job ? ok(job) : fail('JOB_NOT_FOUND', 'That search is no longer running.');
-  });
-  ipcMain.handle(IPC_CHANNELS.peopleCancel, (_event, jobId: unknown) => ok({ accepted: typeof jobId === 'string' && peopleRemoval.cancel(jobId) }));
-  ipcMain.handle(IPC_CHANNELS.reelPreview, (_event, projectId: unknown) => reelPreviews.prepare(projectId));
-  ipcMain.handle(IPC_CHANNELS.reelReview, async (_event, payload: unknown) => {
-    const input = parseReelReviewInput(payload);
-    if (!input) return fail('INVALID_INPUT', 'Choose an edit and a model first.');
-    const model = templateFootageModel({ modelId: input.modelId, ollamaBaseUrl: input.ollamaBaseUrl });
-    if (typeof model === 'string') return fail('INVALID_INPUT', model);
-    try { return ok(await reelReviews.review(input.projectId, model)); }
-    catch (error) { return fail('UNKNOWN_ERROR', error instanceof ReelReviewError ? error.message : 'The review did not finish. Check that the model is running, then try again.'); }
-  });
-  ipcMain.handle(IPC_CHANNELS.shortsStart, (_event, payload: unknown) => shortsService.start(payload));
-  ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
-  ipcMain.handle(IPC_CHANNELS.shortsGet, (_event, payload: unknown) => shortsService.get(payload));
-  ipcMain.handle(IPC_CHANNELS.shortsList, (_event, payload: unknown) => shortsService.list(payload));
-  ipcMain.handle(IPC_CHANNELS.shortsCancel, (_event, payload: unknown) => shortsService.cancel(payload));
-  ipcMain.handle(IPC_CHANNELS.shortsMaterialize, (_event, payload: unknown) => shortsService.materialize(payload));
-  ipcMain.handle(IPC_CHANNELS.shortsExport, (_event, payload: unknown) => shortsService.export(payload));
-  ipcMain.handle(IPC_CHANNELS.getProviderUsage, async (event, payload: unknown) => {
-    if (workspaceWindow === null || workspaceWindow.isDestroyed() || event.sender !== workspaceWindow.webContents ||
-      event.senderFrame !== workspaceWindow.webContents.mainFrame) return fail('INVALID_INPUT', 'Untrusted usage request.');
-    if (payload !== undefined) return fail('INVALID_INPUT', 'Usage reads do not accept a payload.');
-    try {
-      const connected = (await chatGptOAuthService.getStatus()).kind === 'connected';
-      const [codex, cliUsage] = await Promise.all([connected ? readCodexQuota(chatGptOAuthService) : null, readLocalCliUsage()]);
-      return ok({ codex, ...cliUsage, recentRequests: providerRequestUsage.snapshot() });
-    } catch { return fail('UNKNOWN_ERROR', 'Provider usage is unavailable.'); }
-  });
-  registerChatGptOAuthIpcHandlers({
-    service: {
-      getStatus: () => chatGptOAuthService.getStatus(),
-      startDeviceAuthorization: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.startDeviceAuthorization(); },
-      cancelAuthorization: () => chatGptOAuthService.cancelAuthorization(),
-      logout: () => { providerRequestUsage.invalidate(); return chatGptOAuthService.logout(); }
-    },
-    openDeviceAuthorizationPage: (url) => shell.openExternal(url),
-    registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
-  });
+  registerExportFolderIpc(exportFolder);
+  registerProviderIpc(credentials, chatGptOAuthService);
   registerLlmPromptIpcHandler({
-    router: llmPromptRouter,
+    router: new LlmPromptRouter({ apiKeyAdapter: new LlmExecutionAdapter(credentials), chatGptAdapter: new ChatGptCodexAdapter({ oauthService: chatGptOAuthService }) }),
     registerHandler: (channel, handler) => ipcMain.handle(channel, (_event, payload: unknown) => handler(payload))
   });
-
-  registerFootageSharingIpc({ ipcMain, getOwnWindow: () => workspaceWindow, store: {
+  ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
+  registerFootageSharingIpc({ ipcMain, getOwnWindow: getWorkspaceWindow, store: {
     get claudeAllowed() { return footageSharing.claudeAllowed; },
     set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; }
   } });
-  registerClipNotesIpc({ ipcMain, getOwnWindow: () => workspaceWindow, service: clipNotes });
-
-  ipcMain.handle(IPC_CHANNELS.getProviderCredentials, async () => {
-    try {
-      const status = await credentialStore.getCredentialStatus();
-      for (const key of Object.keys(status)) {
-        if (key.startsWith(PUBLISH_CREDENTIAL_PREFIX) || key.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) delete status[key];
-      }
-      return ok(status);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to retrieve credential status');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.setProviderCredential, async (_event, provider: any, apiKey: string) => {
-    if (typeof provider !== 'string') return fail('INVALID_INPUT', 'Invalid credential provider.');
-    if (provider.startsWith(VIDEO_GENERATION_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use video generation connection operations.');
-    if (provider.startsWith(PUBLISH_CREDENTIAL_PREFIX)) return fail('PERMISSION_DENIED', 'Use publishing account operations.');
-    if (provider.startsWith('@accounts/')) return fail('PERMISSION_DENIED', 'Use provider account operations.');
-    try {
-      providerRequestUsage.invalidate();
-      await credentialStore.setCredential(provider, apiKey);
-      return ok({ updated: true });
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to save credential');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.providerAccounts, async (_event, providerId: unknown, action: unknown) => {
-    if (typeof providerId !== 'string' || !action || typeof action !== 'object' || !('kind' in action)) {
-      return fail('INVALID_INPUT', 'Invalid provider account operation.');
-    }
-    const provider = getLlmProvider(providerId);
-    if (action.kind !== 'list') providerRequestUsage.invalidate();
-    try {
-      if (providerId === 'chatgpt') {
-        if (action.kind === 'select' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.selectAccount(action.id);
-        else if (action.kind === 'remove' && 'id' in action && typeof action.id === 'string') await chatGptOAuthService.removeAccount(action.id);
-        else if (action.kind !== 'list') return fail('INVALID_INPUT', 'Use device authorization to manage ChatGPT credentials.');
-        return ok(await chatGptOAuthService.listAccounts());
-      }
-      if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown provider.');
-      if (action.kind === 'add' && 'key' in action && typeof action.key === 'string' && action.key.trim()
-        && action.key.length <= 16384 && 'label' in action && typeof action.label === 'string' && action.label.length <= 80) {
-        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: 'add', key: action.key.trim(), label: action.label.trim() });
-      } else if ((action.kind === 'select' || action.kind === 'remove') && 'id' in action && typeof action.id === 'string') {
-        await credentialStore.updateProviderAccounts(provider.credentialKey, { kind: action.kind, id: action.id });
-      } else if (action.kind !== 'list') {
-        return fail('INVALID_INPUT', 'Invalid provider account operation.');
-      }
-      return ok(await credentialStore.listProviderAccounts(provider.credentialKey));
-    } catch {
-      return fail('UNKNOWN_ERROR', 'Could not update provider accounts.');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.providerModels, async (_event, providerId: unknown) => {
-    if (typeof providerId !== 'string') return fail('INVALID_INPUT', 'Invalid model provider.');
-    const provider = getLlmProvider(providerId === 'chatgpt' ? 'openai' : providerId);
-    if (!provider?.credentialKey || provider.adapter === 'media') return fail('INVALID_INPUT', 'Unknown model provider.');
-    try {
-      if (providerId === 'chatgpt') {
-        return ok(await discoverProviderModels(provider, '', await chatGptOAuthService.acquireCredentials()));
-      }
-      const key = await credentialStore.getCredentialValue(provider.credentialKey);
-      if (!key) return fail('INVALID_INPUT', 'No active provider account.');
-      return ok(await discoverProviderModels(provider, key));
-    } catch (error) {
-      return fail('UNKNOWN_ERROR', error instanceof Error ? error.message : 'Could not load provider models.');
-    }
-  });
-
-  const mcpServerInstance = new OpenVideoMcpServer();
-  mcpServerInstance.setServices(projectStore, exportIpcService);
-  mcpServerInstance.setGoogleFlowVideo(new GoogleFlowVideo(projectStore, assetLibraryStore, notifyProjectTimelineChanged, googleFlowCli));
-  mcpServerInstance.setEditAssetOpener(async (projectId, assetId) =>
-    (await assetLibraryStore.openPlaybackSource(projectId, assetId))?.file ?? null);
-  mcpServerInstance.setTranscriptionService(transcriptionService);
-  mcpServerInstance.publishing = publishingService;
-  mcpServerInstance.instagramSounds = instagramSounds;
-  mcpServerInstance.clipNotes = project => clipNotes.notesFor(project);
-  mcpServerInstance.subjectTracking = () => subjectTracking.mode;
-  mcpServerInstance.setShortsService(shortsService);
-  // Agent tools write the project straight to disk; tell open editors to reload
-  // so the change shows up on the timeline instead of being silently shadowed.
-  mcpServerInstance.setProjectTimelineChangeNotifier(notifyProjectTimelineChanged);
-
-  ipcMain.handle(IPC_CHANNELS.mcpGetTools, async () => {
-    try {
-      const definition = getOpenVideoMcpDefinition();
-      return ok(definition);
-    } catch (err) {
-      return fail('UNKNOWN_ERROR', err instanceof Error ? err.message : 'Failed to inspect MCP tools');
-    }
-  });
-
-  ipcMain.handle(IPC_CHANNELS.mcpExecuteTool, async (event, toolName: string, params: unknown) => {
-    if (!isWorkspaceSender(event)) return fail('PERMISSION_DENIED', 'Untrusted editing tool request.');
-    return executeRegisteredEditorTool(mcpServerInstance, toolName, params);
-  });
-
-  const extensionTools = registerAgentExtensions(ipcMain, join(app.getPath('userData'), 'agent-extensions.json'));
-  const registerSubtitle = registerProjectSubtitleFiles(ipcMain, join(app.getPath('userData'), 'project-subtitles'),
-    projectId => projectStore.resolveDirectory(projectId),
-    async projectId => (await projectStore.open(projectId)) !== null,
-    path => shell.showItemInFolder(path),
-    projectId => {
-      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(IPC_CHANNELS.projectSubtitlesChanged, projectId);
-    },
-    async () => {
-      const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
-      return result.canceled ? undefined : result.filePaths[0];
-    });
-  const subtitleExport = createSubtitleExportTool(transcriptionService, registerSubtitle,
-    createAgentChatModel([], credentialStore, chatGptOAuthService));
-  const hyperframes = createHyperframesTool(comfyShots, projectStore);
-  const reelTools = createReelTools(reelService, localFootageModel, templateReels, templateFootageModel);
-  const cozyStudio = createCozyStudioTool(join(app.getPath('userData'), 'cozy-studio'));
-  const agentChatTools = [...await createAgentChatTools(mcpServerInstance), ...extensionTools, ...createSpeechGenerationTools(speechGeneration, projectStore), subtitleExport, hyperframes, cozyStudio, ...reelTools];
-  const agentChatGraphBundle = buildAgentChatGraph({
-    tools: agentChatTools,
-    // Derived from the tools that exist, so a tool added tomorrow asks for
-    // approval by default rather than because someone remembered a list.
-    mutatingToolNames: agentChatMutatingToolNames(agentChatTools),
-    spendToolNames: AGENT_CHAT_SPEND_TOOL_NAMES,
-    customTitleFonts: () => customTitleFonts.list(),
-    subjectTracking: () => subjectTracking.mode,
-    canEditRelatedProject: (activeId, targetId) => areSavedProjectVersionsRelated(projectStore, activeId, targetId),
-    resolveProjectFamily: activeId => getSavedProjectFamily(projectStore, activeId),
-    describeApproval: async (toolName, args) => toolName === REEL_CREATE_TOOL ? await templateReels.describe(args.projectId, args.planId) ?? reelService.describe(args.projectId, args.planId)
-      : toolName === 'createProjectEdit' ? mcpServerInstance.describeKeptRanges(args) : null,
-    nextStep: reelNextStep,
-    projectEditCheck: mcpServerInstance,
-    perCallApprovalToolNames: new Set([...EXTERNAL_MCP_TOOL_NAMES, subtitleExport.name, hyperframes.name, 'generateProjectSpeech', 'saveGeneratedProjectSpeech', 'saveProjectBrandStyle', GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL]),
-    createModel: createAgentChatModel(agentChatTools, credentialStore, chatGptOAuthService, name => name === FOLLOW_SUBJECT_TOOL && subjectTracking.mode === 'off')
-  });
-  const agentChatSessions = new AgentChatSessionManager(agentChatGraphBundle, mcpServerInstance);
-  activeAgentChatSessions = agentChatSessions;
-  registerLocalChatRuntimeSetup(ipcMain, event => workspaceWindow !== null && !workspaceWindow.isDestroyed()
-    && event.sender === workspaceWindow.webContents && event.senderFrame === workspaceWindow.webContents.mainFrame);
-  registerAgentChatIpcHandlers(ipcMain, agentChatSessions, new AgentChatHistoryStore(projectStore), {
-    cancelChannel: IPC_CHANNELS.agentChatCancel,
-    planner: new AgentTaskPlanner(projectStore, createAgentChatModel([], credentialStore, chatGptOAuthService)),
-    isTrustedSender: event => workspaceWindow !== null && !workspaceWindow.isDestroyed()
-      && event.sender === workspaceWindow.webContents && event.senderFrame === workspaceWindow.webContents.mainFrame
-  });
+  for (const feature of Object.values(features)) feature.registerIpc();
+  agentSessions = await startAgent(context, chatGptOAuthService, subjectTracking, features);
 }
 
 app.setName(APP_NAME);
@@ -860,10 +217,10 @@ app.setAboutPanelOptions({
 
 app.whenReady().then(async () => {
   await footageSharing.load();
-  void peopleRemoval.tidyOnce();
-  await musicFolder.load();
+  people.load();
+  await music.load();
   await subjectTracking.load();
-  await customTitleFonts.load(join(app.getPath('userData'), 'title-fonts'));
+  await customTitleFonts.load(join(userData, 'title-fonts'));
   installApplicationMenu(() => {
     // The user asked, so an up-to-date or failed answer is reported here where
     // the startup path stays quiet about both.
@@ -873,13 +230,13 @@ app.whenReady().then(async () => {
   });
   registerTimelineAssetProtocol({
     openAssetPlaybackSource: (projectId, assetId) => timelineIpcService.openAssetPlaybackSource(projectId, assetId),
-    openGeneratedSpeechSource: jobId => speechGeneration.openPreview(jobId),
+    openGeneratedSpeechSource: jobId => voice.openPreview(jobId),
     openFinishedSoundSource: id => finishedSound.open(id),
-    openReelPreviewSource: id => reelPreviews.open(id)
+    openReelPreviewSource: id => reels.openPreview(id)
   });
   await installIpcHandlers();
-  createWindow();
-  void clipNotes.load();
+  createWindow(__dirname);
+  clipNotes.load();
 
   // Checked after the window exists so the first result has somewhere to land,
   // and left unawaited so a slow or unreachable GitHub never delays startup.
@@ -896,7 +253,7 @@ app.whenReady().then(async () => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+      createWindow(__dirname);
     }
   });
 }).catch((error: unknown) => {
@@ -912,25 +269,16 @@ app.on('window-all-closed', () => {
 let shutdownStarted = false;
 let shutdownComplete = false;
 app.on('before-quit', event => {
-  productionAssets.shutdown();
-  publishingService.shutdown();
-  instagramSounds.shutdown();
   if (shutdownComplete) return;
   event.preventDefault();
   if (shutdownStarted) return;
   shutdownStarted = true;
   const cleanup = Promise.allSettled([
-    activeAgentChatSessions?.shutdown(),
-    speechGeneration.shutdown(),
+    agentSessions?.shutdown(),
+    ...Object.values(features).map(async feature => feature.shutdown()),
     finishedSound.dispose(),
-    reelPreviews.dispose(),
-    comfyShots.shutdown(),
-    Promise.resolve(templateReels.shutdown()),
-    peopleRemoval.shutdown(),
-    clipNotes.shutdown(),
-    shortsService.shutdown(),
     exportIpcService.shutdown(),
-    transcriptionService.shutdown(),
+    transcription.shutdown(),
     audioDetachService.shutdown(),
     localProcesses.shutdown()
   ]);

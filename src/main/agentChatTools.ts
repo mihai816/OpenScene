@@ -7,19 +7,11 @@ import {
 } from './openVideoMcpServer';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
-import { parseEditAgentProjectContext } from '../shared/editAgentContext';
-import type { ShortsStartInput } from '../features/shorts/shared/shortsTypes';
-import { CUE_CLIP_LIMITS } from '../shared/visualCue';
-import { runShortsJobTool } from '../features/shorts/main/shortsAgentTools';
+import { createShortsAgentTools } from '../features/shorts/main/shortsAgentTools';
 import { createPublishAgentTools, LIST_PUBLISH_ACCOUNTS_TOOL } from '../features/publishing/main/publishAgentTools';
 import { toolProgressReporter } from './agentToolProgress';
-import {
-  GOOGLE_FLOW_IMAGE_TOOL,
-  GOOGLE_FLOW_STATUS_TOOL,
-  GOOGLE_FLOW_VIDEO_TOOL,
-  googleFlowImageInput,
-  googleFlowVideoInput
-} from '../features/ai-video/main/googleFlowVideo';
+import { createGoogleFlowAgentTools } from '../features/ai-video/main/googleFlowAgentTools';
+import { GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL } from '../features/ai-video/main/googleFlowVideo';
 import { AGENT_AREAS, OPEN_EDITING_TOOLS, isAgentArea } from '../shared/agentAreas';
 import type { AgentEditFocus } from '../shared/agentEditFocus';
 import { METADATA_PRIVACY_MODES } from '../shared/metadataPrivacy';
@@ -102,45 +94,7 @@ function transcriptReader(config: { readonly configurable?: Record<string, unkno
 export async function createAgentChatTools(instance: OpenVideoMcpServer): Promise<readonly DynamicStructuredTool[]> {
   const resolver: InstanceResolver<OpenVideoMcpServer> = { resolve: () => instance };
   const tools = await createLangChainTools(OpenVideoMcpServer, { resolver });
-  // Provider selection comes from the authorized conversation, never invented tool arguments.
-  const selectionTool = (name: string, description: string, outputMode?: ShortsStartInput['outputMode']) => tool(async (args, config) => {
-    const selected = config?.configurable as Partial<Pick<ShortsStartInput, 'modelId' | 'openAiAuthMode' | 'ollamaBaseUrl' | 'reasoningEffort'>> | undefined;
-    if (!selected?.modelId) return JSON.stringify({ ok: false, error: { code: 'INVALID_INPUT', message: 'Select a model before requesting shorts.' } });
-    if (outputMode === 'edit-tabs') {
-      const context = config?.configurable?.editProjectContext;
-      let currentProjectId: string | undefined;
-      try {
-        if (typeof context === 'string') currentProjectId = parseEditAgentProjectContext(JSON.parse(context))?.projectId;
-      } catch { /* Invalid context cannot authorize an edit. */ }
-      if (currentProjectId !== args.projectId) {
-        return JSON.stringify({ ok: false, error: { code: 'INVALID_INPUT', message: 'Open the edit to use for AutoClip.' } });
-      }
-    }
-    const response = await runShortsJobTool(instance, () => instance.startShortsSelection({ projectId: args.projectId, assetId: args.assetId ?? 'timeline', modelId: selected.modelId!,
-      ...(outputMode === undefined ? {} : { outputMode }),
-      ...(outputMode === 'edit-tabs' ? { sourceMode: 'timeline' as const } : {}),
-      ...(args.visualCue === undefined ? {} : { visualCue: args.visualCue }),
-      ...(args.wholePicture ? { wholePicture: true as const } : {}),
-      ...(args.requestedCount === undefined ? {} : { requestedCount: args.requestedCount }),
-      ...(args.minDurationMs === undefined ? {} : { minDurationMs: args.minDurationMs }),
-      ...(args.maxDurationMs === undefined ? {} : { maxDurationMs: args.maxDurationMs }),
-      ...(selected.openAiAuthMode === undefined ? {} : { openAiAuthMode: selected.openAiAuthMode }),
-      ...(selected.ollamaBaseUrl === undefined ? {} : { ollamaBaseUrl: selected.ollamaBaseUrl }),
-      ...(selected.reasoningEffort === undefined ? {} : { reasoningEffort: selected.reasoningEffort }) }), config?.signal, toolProgressReporter(config));
-    return JSON.stringify(response);
-  }, { name, description,
-    schema: z.object({ projectId: z.string().min(1), assetId: outputMode === 'edit-tabs' ? z.string().min(1).optional() : z.string().min(1), 
-      visualCue: z.string().trim().min(1).max(CUE_CLIP_LIMITS.maxCueLength).optional().describe('What to look for on screen, in the user\'s own words, such as "every deadlift set, skip the rest periods". Clips are then chosen from the picture instead of speech.'),
-      wholePicture: z.boolean().optional().describe('true keeps the whole picture with bars. By default a clip chosen by visualCue fills the upright frame around the subject.'),
-      requestedCount: z.number().int().min(1).max(CUE_CLIP_LIMITS.maxCount).optional().describe('At most 5 without visualCue.'), minDurationMs: z.number().int().positive().optional(), maxDurationMs: z.number().int().positive().optional() }).strict() });
-  const selection = selectionTool('startShortsSelection', 'Select candidates for explicit review only. Requires approval for provider use. Read the durable job before deciding whether to create editable projects.');
-  const autoClip = selectionTool('createAutoClipShorts', 'Create shorts from the current edit timeline, including separate audio tracks. One approval covers transcription, selection, editable child tabs, and rendering MP4s to the project folder. Pass visualCue whenever the user says what the clips should show, and always for gym, sport or other footage without speech; it needs a local vision model, or Claude Code once the user has allowed it in Settings, Data & Privacy. Only the user can allow it. With visualCue, omit requestedCount to get every part that fits, up to 12. Report warnings from the result: they name parts that were left out.', 'edit-tabs');
-  const materialize = tool(async (args, config) => JSON.stringify(await runShortsJobTool(instance, () => instance.createShortsProjects(args), config?.signal)), {
-    name: 'createShortsProjects', description: 'After reviewing evidence and obtaining approval, create separate editable shorts projects with reviewed captions. Waits for completion and returns actual result project IDs. This is not MP4 rendering. Original media is preserved.',
-    schema: z.object({ jobId: z.string().min(1), candidateIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
-  const render = tool(async (args, config) => JSON.stringify(await runShortsJobTool(instance, () => instance.exportShortsVideos(args), config?.signal, toolProgressReporter(config))), {
-    name: 'exportShortsVideos', description: 'Separately approved FFmpeg rendering of created result projects to actual local MP4 videos. Waits for completion; report completed/failed/cancelled items accurately. Results are in the video list. Do not claim all outputs completed on a partial run.',
-    schema: z.object({ jobId: z.string().min(1), resultProjectIds: z.array(z.string().min(1)).min(1).max(CUE_CLIP_LIMITS.maxCount) }).strict() });
+  const shortsTools = createShortsAgentTools(instance), flowTools = createGoogleFlowAgentTools(instance);
   const exportVideo = tool(async (args, config) => {
     const report = toolProgressReporter(config);
     const { projectId, metadataPrivacyMode, excludedAudioTrackIds } = args;
@@ -197,21 +151,6 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     description: 'Save complete brand style guidelines as the active project default. Call only if the user explicitly requests saving or updating the default. Requires approval.',
     schema: z.object({ projectId: z.string().min(1), guidelines: z.string().trim().min(1).max(PROJECT_BRAND_STYLE_MAX_LENGTH) }).strict()
   });
-  const flowStatus = tool(async (_args, config) => JSON.stringify(await instance.getGoogleFlowStatus({}, config?.signal)), {
-    name: GOOGLE_FLOW_STATUS_TOOL,
-    description: 'Check Google Flow CLI installation, Chrome login status, remaining Flow credits, and active video/image models. Read-only and spends 0 credits.',
-    schema: z.object({}).strict()
-  });
-  const flowVideo = tool(async (args, config) => JSON.stringify(await instance.generateGoogleFlowVideo(args, config?.signal)), {
-    name: GOOGLE_FLOW_VIDEO_TOOL,
-    description: 'Generate a video using Google Flow credits via gflow-cli (veo-lite, veo-lite-lp 0-credit Ultra tier, or omni-1.2) and import it into the active project. Supports text-to-video, start/end frames, reference images, or continueTimeline. Requires approval.',
-    schema: googleFlowVideoInput
-  });
-  const flowImage = tool(async (args, config) => JSON.stringify(await instance.generateGoogleFlowImage(args, config?.signal)), {
-    name: GOOGLE_FLOW_IMAGE_TOOL,
-    description: 'Generate a reference image in Google Flow using 0 Flow credits (Nano Banana 2.1 / 2 Lite / Pro / 3 daily quota) and import it into the active project. Requires approval.',
-    schema: googleFlowImageInput
-  });
   // The agent loop reads the areas from the call and shows their tools on the next step.
   const openTools = tool(async ({ areas }) => {
     const opened = areas.filter(isAgentArea), unknown = areas.filter(area => !isAgentArea(area));
@@ -224,12 +163,11 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     schema: z.object({ areas: z.array(z.string().max(60)).min(1).max(8).describe(`Any of: ${AGENT_AREAS.join(', ')}`) })
   });
   const replacedTools = new Set([
-    GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
-    'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
+    ...shortsTools.map(item => item.name), ...flowTools.map(item => item.name), 'exportProjectVideo',
     'watchProjectVideo', 'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'followProjectSubject', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, watchVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
+  return [...tools.filter(item => !replacedTools.has(item.name)), ...shortsTools, exportVideo, watchVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, ...flowTools,
     ...createPublishAgentTools(() => instance.publishing, () => instance.instagramSounds), openTools];
 }
 

@@ -398,5 +398,5 @@ it('gives the agent the notes with the project, and still answers without them',
 
 it('starts after imports, stops with the app, and follows the footage switch', () => {
   const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
-  for (const part of ['onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets)', 'void clipNotes.load();', 'clipNotes.shutdown(),', 'clipNotes.retry();', 'claudeFootageModel(modelId, () => footageSharing.claudeAllowed, invokeLocalChat)']) expect(source).toContain(part);
+  for (const part of ['onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets)', 'clipNotes.load();', 'Object.values(features).map(async feature => feature.shutdown())', 'clipNotes.retry();']) expect(source).toContain(part);
 });

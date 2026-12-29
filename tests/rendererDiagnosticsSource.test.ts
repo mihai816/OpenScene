@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
-const MAIN_SOURCE_URL = new URL('../src/main/index.ts', import.meta.url);
+const MAIN_SOURCE_URL = new URL('../src/main/mainWindow.ts', import.meta.url);
 
 describe('renderer terminal diagnostics', () => {
   it('reports renderer failures without logging project or prompt payloads', async () => {
