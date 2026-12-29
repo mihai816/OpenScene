@@ -138,7 +138,7 @@ describe('chat wiring', () => {
 });
 
 describe.skipIf(!available)('on real media', () => {
-  let directory = '', projectId = '', voiceId = '', musicId = '';
+  let directory = '', projectId = '', voiceId = '', musicId = '', beatId = '';
   let store: ProjectStore, server: OpenVideoMcpServer;
   const transcribe = vi.fn(async (input: { range?: { startMs: number; endMs: number } }): Promise<readonly SubtitleCue[]> => {
     expect(input.range).toBeDefined();
@@ -152,6 +152,7 @@ describe.skipIf(!available)('on real media', () => {
     await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=160x120:r=30:d=3', '-f', 'lavfi', '-i', 'color=blue:s=160x120:r=30:d=3', '-f', 'lavfi', '-i', voice,
       '-filter_complex', '[0:v][1:v]concat=n=2[v]', '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file('voice.mp4')]);
     await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=220:d=6:r=48000', file('music.wav')]);
+    await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*90*t)*lt(mod(t,0.5),0.06)':d=8:s=48000", file('beat.wav')]);
     const root = file('projects');
     store = new ProjectStore(root);
     const assets = new AssetLibraryStore(root, store);
@@ -161,8 +162,11 @@ describe.skipIf(!available)('on real media', () => {
     musicId = (await assets.import({ projectId, sourcePath: file('music.wav'), displayName: 'music', kind: 'audio', mimeType: 'audio/wav' })).id;
     await assets.updateMetadata({ projectId, assetId: voiceId, durationMs: 6000, width: 160, height: 120 });
     await assets.updateMetadata({ projectId, assetId: musicId, durationMs: 6000 });
+    beatId = (await assets.import({ projectId, sourcePath: file('beat.wav'), displayName: 'beat', kind: 'audio', mimeType: 'audio/wav' })).id;
+    await assets.updateMetadata({ projectId, assetId: beatId, durationMs: 8000 });
     server = new OpenVideoMcpServer();
     server.setServices(store);
+    server.setEditAssetOpener(async (id, assetId) => (await assets.openPlaybackSource(id, assetId))?.file ?? null);
     server.setTranscriptionService(new TranscriptionService({
       getAsset: async (id, assetId) => (await store.open(id))?.assets.find((asset) => asset.id === assetId) ?? null,
       openAsset: (id, assetId) => assets.openPlaybackSource(id, assetId),
@@ -201,13 +205,60 @@ describe.skipIf(!available)('on real media', () => {
     expect(await server.measureProjectEdit({ projectId, sound: false })).not.toHaveProperty('sound');
   }, 120_000);
 
+  const savedEdit = async (params: Parameters<OpenVideoMcpServer['createProjectEdit']>[0]) => {
+    const saved = await server.createProjectEdit(params) as { success: boolean; projectId: string; cutsSettled?: { moves: { byMs: number; to: string }[] } };
+    if (!saved.success) throw new Error(JSON.stringify(saved));
+    return { ...saved, clips: (await store.open(saved.projectId))!.timeline.tracks[0]!.clips };
+  };
+  it('puts the cuts of an edit in the pauses it hears, unless exact times were asked for', async () => {
+    await store.saveTimeline(projectId, edit([six('v1', voiceId)]));
+    const ranges = [{ startMs: 1500, endMs: 4600 }], { clips: [kept], cutsSettled } = await savedEdit({ projectId, ranges });
+    // The voice sounds from 1 to 2 and from 4 to 5 seconds.
+    expect(kept!.sourceStartMs).toBeGreaterThan(850); expect(kept!.sourceStartMs).toBeLessThan(1000);
+    expect(kept!.sourceEndMs).toBeGreaterThan(5000); expect(kept!.sourceEndMs).toBeLessThan(5200);
+    expect(cutsSettled!.moves.map((move) => move.to)).toEqual(['pause', 'pause']);
+    const exact = await savedEdit({ projectId, ranges, exact: true });
+    expect(exact.clips[0]).toMatchObject({ sourceStartMs: 1500, sourceEndMs: 4600 });
+    expect(exact).not.toHaveProperty('cutsSettled');
+  }, 60_000);
+
+  it('leaves out the last frames of the shot before', async () => {
+    await store.saveTimeline(projectId, edit([six('v1', voiceId)]));
+    const { clips: [kept] } = await savedEdit({ projectId, ranges: [{ startMs: 2850, endMs: 6000 }] });
+    expect(Math.abs(kept!.sourceStartMs - 3000)).toBeLessThan(40);
+  }, 60_000);
+
+  it('cuts silent footage to the beat of the music on the timeline', async () => {
+    const silent = { effects: { ...DEFAULT_CLIP_EFFECTS, volume: 0 } };
+    await store.saveTimeline(projectId, edit([], [], [clip('song', beatId, 0, 0, 4000, { sourceDurationMs: 8000 })]));
+    const add = (id: string, startMs: number, sourceStartMs: number, sourceEndMs: number) => ({ action: 'clip.add', id, assetId: voiceId, trackId: 'v', startMs, sourceStartMs, sourceEndMs });
+    const { clips, cutsSettled } = await savedEdit({ projectId, operations: [add('one', 0, 100, 2000), add('two', 1900, 3200, 5300), { action: 'clip.effects', clipId: 'one', effects: silent.effects }, { action: 'clip.effects', clipId: 'two', effects: silent.effects }] });
+    expect(cutsSettled!.moves).toMatchObject([{ to: 'beat' }]);
+    expect(Math.abs(clips[1]!.timelineStartMs % 500 - 250)).toBeGreaterThan(200);
+    expect(clips[1]!.timelineStartMs).toBeGreaterThan(1950);
+    expect(clips[1]!.sourceEndMs - clips[1]!.sourceStartMs).toBeCloseTo(4000 - clips[1]!.timelineStartMs, 0);
+  }, 60_000);
+
+  it('watches every shot, and adds what is said only once the transcript was read', async () => {
+    const before = await server.watchProjectVideo({ projectId, assetId: voiceId, maxFrames: 4 }) as { summary: string; frames: { timeMs: number }[] };
+    expect(before.summary).toMatch(/The picture cuts at (29|30)\d\d ms/);
+    expect(before.summary).not.toContain('Said around');
+    // The server alone, without a chat that was allowed to, never passes words on.
+    expect(before.frames.filter((frame) => frame.timeMs < 3000)).toHaveLength(2);
+  }, 60_000);
+
   it('reads a whole source once, and the finished mix on the timeline clock', async () => {
     await store.saveTimeline(projectId, edit([six('v1', voiceId, { sourceStartMs: 1000, sourceEndMs: 5000 })]));
     const read = await server.readProjectTranscript({ projectId, assetId: voiceId });
     expect(read).toMatchObject({ success: true, clock: 'source', phrases: [{ startMs: 1000, endMs: 2000, text: 'um hello there', placements: [{ clipId: 'v1', startMs: 0, endMs: 1000 }] }],
       slips: [{ kind: 'filler', startMs: 1000, endMs: 1200, placements: [{ startMs: 0, endMs: 200 }] }] });
-    await server.readProjectTranscript({ projectId, assetId: voiceId });
+    const tools = await createAgentChatTools(server), call = async (name: string, chat: string, modelId: string, args: object = {}) => String(await tools.find((tool) => tool.name === name)!.invoke({ projectId, assetId: voiceId, ...args }, { configurable: { thread_id: chat, modelId } }));
+    await call('readProjectTranscript', 'chat-1', 'local');
     expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(await call('watchProjectVideo', 'chat-1', 'local', { maxFrames: 4 })).toMatch(/Said around the frames.*hello/);
+    // Another chat, or the same one with another model, was never allowed to read it.
+    expect(await call('watchProjectVideo', 'chat-2', 'local', { maxFrames: 4 })).not.toContain('Said around');
+    expect(await call('watchProjectVideo', 'chat-1', 'cloud', { maxFrames: 4 })).not.toContain('Said around');
     const heard = await server.readProjectTranscript({ projectId });
     expect(heard).toMatchObject({ success: true, clock: 'timeline', phrases: [{ startMs: 1000, endMs: 2000 }] });
     expect(heard).not.toHaveProperty('assetId');

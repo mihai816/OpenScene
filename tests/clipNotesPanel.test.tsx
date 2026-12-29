@@ -8,7 +8,7 @@ import type { ClipNotesStatus } from '../src/shared/clipNotes';
 const llm = { providerConfig: { ollamaBaseUrl: '' }, connectOllama: vi.fn(), ollama: { status: 'connected', models: [{ name: 'qwen3.5:9b', tools: true, vision: true }, { name: 'coder:7b', tools: true, vision: false }] } };
 vi.mock('../src/renderer/src/LlmProviderContext', () => ({ useLlmModel: () => llm }));
 const { ClipNotesSettings } = await import('../src/renderer/src/ClipNotesSettings');
-const { ClipNotesBar, useClipNotes } = await import('../src/renderer/src/clipNotes');
+const { ClipNoteLabel, ClipNotesBar, useClipNotes } = await import('../src/renderer/src/clipNotes');
 const { OPEN_SETTINGS_EVENT } = await import('../src/renderer/src/openSettings');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -31,6 +31,14 @@ it('offers Claude models and the local ones that can see, and saves the choice',
   expect(save).toHaveBeenLastCalledWith({ enabled: true, modelId: 'local_ollama/qwen3.5:9b', ollamaBaseUrl: 'http://localhost:11434' });
   expect(host.textContent).toContain('The pictures stay on this computer.');
   expect(host.textContent).not.toContain('Let Claude look at my footage');
+  const speech = [...host.querySelectorAll('label')].find(label => label.textContent === 'Also use what is said in the video')!.querySelector('input')!;
+  expect(speech.checked).toBe(false);
+  await act(async () => speech.click());
+  expect(save).toHaveBeenLastCalledWith({ enabled: true, modelId: 'local_ollama/qwen3.5:9b', ollamaBaseUrl: 'http://localhost:11434', speech: true });
+  // Allowed for a model on this computer, not for Anthropic.
+  await act(async () => { select.value = 'local-cli:claude-code/sonnet'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(save).toHaveBeenLastCalledWith({ enabled: true, modelId: 'local-cli:claude-code/sonnet' });
+  await act(async () => { select.value = 'local_ollama/qwen3.5:9b'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, modelId: 'local_ollama/qwen3.5:9b' }));
   expect(select.disabled).toBe(true);
@@ -73,6 +81,33 @@ it('is quiet when there is nothing to do, and leads to its settings', async () =
   expect(opened).toHaveBeenCalledWith('clip-notes');
 });
 
+it('offers another look where the videos are, even when every one has a note', async () => {
+  const again = vi.fn();
+  await show(createElement(ClipNotesBar, { status: status({}), act: again, always: true }));
+  expect(host.textContent).toContain('Videos with notes: 5');
+  await click('Describe again');
+  expect(again).toHaveBeenCalledExactlyOnceWith('again');
+});
+
+it('lets the user correct a label, and says when that failed', async () => {
+  const correct = vi.fn(async () => false), again = vi.fn();
+  const note = { assetId: 'a', what: 'Barbell row', kind: 'action', summary: 'Someone rows.', people: '', moments: [], bestAtMs: 0, model: 'm' } as const;
+  await show(createElement(ClipNoteLabel, { note, onCorrect: correct, onAgain: again }));
+  const open = () => act(async () => host.querySelector<HTMLButtonElement>('.clip-note-label')!.click());
+  await open();
+  const input = host.querySelector('input')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' Dips '); input.dispatchEvent(new Event('input', { bubbles: true })); });
+  await click('Save');
+  expect(correct).toHaveBeenCalledExactlyOnceWith('Dips');
+  expect(host.textContent).toContain('The label could not be saved.');
+  correct.mockResolvedValue(true);
+  await click('Save');
+  expect(host.querySelector('input')).toBeNull();
+  await open();
+  await click('Look again');
+  expect(again).toHaveBeenCalledOnce();
+});
+
 it('reads the notes of the open project and shows the answer to a click', async () => {
   const read = vi.fn(async () => ({ ok: true, value: status({ missing: 3 }) })), send = vi.fn(async () => ({ ok: true, value: status({ state: 'working', queued: 3 }) }));
   Object.assign(window, { videoTool: { clipNotesStatus: read, clipNotesAct: send } });
@@ -82,6 +117,6 @@ it('reads the notes of the open project and shows the answer to a click', async 
   await show(createElement(Page, { id: 'p' }));
   read.mockResolvedValue({ ok: true, value: status({ state: 'working', queued: 3 }) });
   await click('Describe them');
-  expect(send).toHaveBeenCalledWith('p', 'describe');
+  expect(send).toHaveBeenCalledWith('p', 'describe', undefined);
   expect(host.textContent).toContain('5 of 8 done');
 });

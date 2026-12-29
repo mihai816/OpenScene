@@ -24,6 +24,8 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [Word-timed captions](word-captions.md): spoken captions with a highlighted word.
 - [Publishing from the agent](agent-publishing.md): uploads with approval, and reading a video's numbers.
 - [Reading footage and measuring an edit](edit-perception.md): whole transcripts, source maps, pacing, text and sound measurements.
+- [Where the agent's cuts land](cut-placement.md): cuts on pauses, scene changes and beats, and what the agent sees and hears.
+- [Clip notes](clip-notes.md): background descriptions of new videos, their model, and correcting them.
 - [Trending songs and sound left out of an export](instagram-songs.md): Instagram's song list, daily tracking, and exporting without a track.
 - [Sound](audio-polish.md): ducking, noise reduction, loudness, pause cutting and beats.
 - [Hiding tracks and text](hide-tracks.md): see the video without a track or its text, in the preview and in exports.

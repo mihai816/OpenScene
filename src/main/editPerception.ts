@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEVEL_HOP_MS, pauseThresholdDb } from '../shared/audioRhythm';
+import { findBeats, LEVEL_HOP_MS, pauseThresholdDb, type TimeRange } from '../shared/audioRhythm';
 import { audioProbeArgs } from '../shared/audibleAssets';
 import { resolvedTitleStyle } from '../shared/captionStyle';
 import { propertyIsEverPositive } from '../shared/clipKeyframes';
+import { CUT_REACH, type CutEdge, type CutEvidence, type SourceEvidence } from '../shared/cutPlacement';
 import { cutsThroughSound, musicBalance, reviewPacing, reviewText, type MusicBalance } from '../shared/editReview';
 import { EXPORT_DEFAULTS } from '../shared/exportTypes';
 import { createFontTextMeasurer } from '../shared/fontGlyphCoverage';
@@ -13,7 +14,7 @@ import type { SubtitleCue } from '../shared/narrationPlan';
 import { outputFrameFor } from '../shared/outputFrame';
 import { socialSafeArea } from '../shared/socialSafeArea';
 import { mapSound, type SoundMap } from '../shared/sourceEvidence';
-import { clipSpeed, clipTimelineEndMs } from '../shared/timelineClipGeometry';
+import { clipSpeed, clipTimelineEndMs, timelineTimeMsAt } from '../shared/timelineClipGeometry';
 import { timelineDurationMs } from '../shared/timelineLogic';
 import type { LocalProjectSnapshot, PersistedTimelineClip, TimelineDocument } from '../shared/timelineTypes';
 import type { TitleFontKey } from '../shared/titleTypography';
@@ -33,6 +34,14 @@ const RENDER_TIMEOUT_MS = 10 * 60_000;
 const MAX_OUTPUT_BYTES = 1_048_576;
 /** Enough for a day's work on one project without holding every recording ever opened. */
 const REMEMBERED_SOURCES = 24;
+/** Enough sound around a cut to tell a voice from the room it is in. */
+const HEARD_AROUND_MS = 6_000, SCENE_AROUND_MS = CUT_REACH.clipMs + CUT_REACH.sceneMs + 50, SHORTEST_REST_MS = 120, WORD_NEAR_MS = 500;
+/** Beats of one song, and how sure they must be before a cut follows them. */
+const BEAT_WINDOW_MS = 240_000, STEADY_BEAT = 0.25;
+/** An edit is saved with what is known by then, rather than kept waiting. */
+const CUT_EVIDENCE_LIMIT_MS = 25_000, SHOT_LIMIT_MS = 15_000;
+/** Reading the picture of a longer stretch takes longer than looking at it is worth. */
+const LONGEST_SHOT_SEARCH_MS = 180_000;
 
 /** A failure worth showing as it is; anything else may carry a path. */
 export class PerceptionError extends Error {}
@@ -61,12 +70,51 @@ export function run(executablePath: string, args: readonly string[], signal?: Ab
 }
 
 /** Where the picture changes on its own, with FFmpeg's 0–1 score for how much. */
-async function detectCuts(ffmpegPath: string, filePath: string, signal?: AbortSignal): Promise<readonly { readonly atMs: number; readonly score: number }[]> {
-  const result = await run(ffmpegPath, ['-nostdin', '-hide_banner', '-v', 'error', '-protocol_whitelist', 'file', '-i', filePath, '-map', '0:v:0', '-an', '-sn', '-dn',
+async function detectCuts(ffmpegPath: string, filePath: string, signal?: AbortSignal, range?: TimeRange): Promise<readonly { readonly atMs: number; readonly score: number }[]> {
+  // The times FFmpeg prints are those of the frames, so a variable frame rate does no harm. After a seek they count from it.
+  const seek = range === undefined ? [] : ['-ss', (range.startMs / 1_000).toFixed(3), '-t', ((range.endMs - range.startMs) / 1_000).toFixed(3)];
+  const result = await run(ffmpegPath, ['-nostdin', '-hide_banner', '-v', 'error', '-protocol_whitelist', 'file', ...seek, '-i', filePath, '-map', '0:v:0', '-an', '-sn', '-dn',
     '-vf', "scale=320:-2,select='gt(scene,0.3)',metadata=mode=print:key=lavfi.scene_score:file=-", '-f', 'null', '-'], signal);
   if (!result.ok) throw new PerceptionError(signal?.aborted ? 'Cancelled.' : 'FFmpeg could not read the picture of this file.');
   return [...result.stdout.matchAll(/pts_time:([\d.]+)\s+lavfi\.scene_score=([\d.]+)/g)]
-    .map((match) => ({ atMs: Math.round(Number(match[1]) * 1_000), score: Number(Number(match[2]).toFixed(2)) }));
+    .map((match) => ({ atMs: Math.round(Number(match[1]) * 1_000 + (range?.startMs ?? 0)), score: Number(Number(match[2]).toFixed(2)) }));
+}
+
+const merged = (ranges: readonly TimeRange[]): readonly TimeRange[] => [...ranges].sort((left, right) => left.startMs - right.startMs).reduce<TimeRange[]>((all, range) => {
+  const last = all.at(-1);
+  if (last !== undefined && range.startMs <= last.endMs) all[all.length - 1] = { startMs: last.startMs, endMs: Math.max(last.endMs, range.endMs) }; else all.push(range);
+  return all;
+}, []);
+
+/**
+ * Where a voice rests between `fromMs` and the end of `levels`, and where one is heard at all.
+ *
+ * `words` are measured, so they decide whether somebody speaks. Without them the
+ * sound has to rise and fall clearly, which music and a loud room do not.
+ */
+export function voiceRests(levels: readonly number[], fromMs: number, words: readonly TimeRange[] | null): Pick<SourceEvidence, 'pauses' | 'heard'> {
+  const endMs = fromMs + levels.length * LEVEL_HOP_MS, threshold = pauseThresholdDb(levels), here = words?.filter((word) => word.endMs > fromMs && word.startMs < endMs) ?? null;
+  const heard = here === null ? threshold === null ? [] : [{ startMs: fromMs, endMs }]
+    : merged(here.map((word) => ({ startMs: Math.max(fromMs, word.startMs - WORD_NEAR_MS), endMs: Math.min(endMs, word.endMs + WORD_NEAR_MS) })));
+  if (heard.length === 0) return { pauses: [], heard };
+  const pauses: TimeRange[] = [];
+  if (threshold === null) {
+    // The room is as loud as the voice, so only the words say where one ends.
+    for (const [index, word] of here!.entries()) {
+      const startMs = index === 0 ? fromMs : here![index - 1]!.endMs;
+      if (word.startMs - startMs >= SHORTEST_REST_MS) pauses.push({ startMs, endMs: word.startMs });
+    }
+    if (endMs - here!.at(-1)!.endMs >= SHORTEST_REST_MS) pauses.push({ startMs: here!.at(-1)!.endMs, endMs });
+    return { pauses, heard };
+  }
+  for (let at = 0; at < levels.length; at += 1) {
+    if (levels[at]! >= threshold) continue;
+    let end = at;
+    while (end < levels.length && levels[end]! < threshold) end += 1;
+    if ((end - at) * LEVEL_HOP_MS >= SHORTEST_REST_MS) pauses.push({ startMs: fromMs + at * LEVEL_HOP_MS, endMs: fromMs + end * LEVEL_HOP_MS });
+    at = end;
+  }
+  return { pauses, heard };
 }
 
 export type SourceMap = { readonly cuts: readonly { readonly atMs: number; readonly score: number }[]; readonly sound: SoundMap | null };
@@ -89,6 +137,10 @@ export type SoundReview = {
  */
 export class EditPerception {
   private readonly remembered = new Map<string, Promise<unknown>>();
+  /** What was already transcribed for the agent, by file. */
+  private readonly spoken = new Map<string, readonly SubtitleCue[]>();
+  /** Which chats, each with its model, the user let read the words of a file. */
+  private readonly readers = new Map<string, Set<string>>();
 
   constructor(private readonly resolveDirectory: (projectId: string) => Promise<string>) {}
 
@@ -140,8 +192,88 @@ export class EditPerception {
     return this.remember(`words|${language}|${key}`, async () => {
       const result = await service.transcribeWords({ projectId: project.id, assetId, startMs: 0, endMs: Math.round(durationMs), language, signal, onProgress });
       if (!result.success) throw new PerceptionError(result.error);
+      this.spoken.delete(key);
+      this.spoken.set(key, result.cues);
+      while (this.spoken.size > REMEMBERED_SOURCES) this.spoken.delete(this.spoken.keys().next().value!);
       return result.cues;
     });
+  }
+
+  /** The user approved sending the words of this file to this chat and its model. */
+  async allowReader(project: LocalProjectSnapshot, assetId: string, reader: string): Promise<void> {
+    const { key } = await this.sourcePath(project, assetId);
+    this.readers.set(key, (this.readers.get(key) ?? new Set()).add(reader));
+  }
+
+  /** The words of a file for a chat that was allowed to read them; null for any other. */
+  async speechFor(project: LocalProjectSnapshot, assetId: string, reader: string): Promise<readonly SubtitleCue[] | null> {
+    const { key } = await this.sourcePath(project, assetId);
+    return this.readers.get(key)?.has(reader) ? this.spoken.get(key) ?? null : null;
+  }
+
+  /** The words of a file when they were transcribed before. For work on this computer: a model gets them through `speechFor`. Never transcribes. */
+  async knownSpeech(project: LocalProjectSnapshot, assetId: string): Promise<readonly SubtitleCue[] | null> {
+    return this.spoken.get((await this.sourcePath(project, assetId)).key) ?? null;
+  }
+
+  /** Where new shots begin inside a stretch of a video. Null when finding out would take too long. */
+  async shotStarts(project: LocalProjectSnapshot, assetId: string, range: TimeRange, signal?: AbortSignal): Promise<readonly number[] | null> {
+    const { path, key } = await this.sourcePath(project, assetId), whole = this.remembered.get(`map|${key}`) as Promise<SourceMap> | undefined;
+    const inside = (cuts: SourceMap['cuts']): readonly number[] => cuts.map((cut) => cut.atMs).filter((atMs) => atMs > range.startMs && atMs < range.endMs);
+    if (whole !== undefined) return inside((await whole).cuts);
+    if (range.endMs - range.startMs > LONGEST_SHOT_SEARCH_MS) return null;
+    return this.remember(`shots|${range.startMs}|${range.endMs}|${key}`, async () => inside(await detectCuts(await requireFfmpeg(), path, AbortSignal.any([AbortSignal.timeout(SHOT_LIMIT_MS), ...(signal ? [signal] : [])]), range)));
+  }
+
+  /**
+   * What the sound, the picture and the music say around the places an edit cuts.
+   *
+   * Only those places are read, so an hour of footage costs no more than a
+   * minute. What could not be read in time is left out: the cut stays as asked.
+   */
+  async cutEvidence(project: LocalProjectSnapshot, timeline: TimelineDocument, edges: readonly CutEdge[],
+    options: { readonly beats: boolean; /** Videos known to show somebody talking, or known not to. */ readonly talking?: ReadonlyMap<string, boolean> | undefined }, signal?: AbortSignal): Promise<CutEvidence> {
+    const limit = AbortSignal.any([AbortSignal.timeout(CUT_EVIDENCE_LIMIT_MS), ...(signal ? [signal] : [])]), ffmpegPath = await requireFfmpeg();
+    const assetOf = (id: string) => project.assets.find((asset) => asset.id === id), durationMs = timelineDurationMs(timeline);
+    const audible = heardTimeline(timeline).tracks.filter((track) => track.kind === 'video' || !track.mix.muted)
+      .flatMap((track) => track.clips.filter((clip) => propertyIsEverPositive(clip, 'volume')).map((clip) => ({ track, clip })));
+    const songs = audible.filter(({ track, clip }) => track.kind === 'audio' && ((track.mix.duckDb ?? 0) > 0
+      || (assetOf(clip.assetId)?.kind === 'audio' && clipTimelineEndMs(clip) - clip.timelineStartMs >= durationMs / 2))).map(({ clip }) => clip);
+    const wanted = new Set([...edges.map((edge) => edge.assetId), ...(options.beats ? songs.map((clip) => clip.assetId) : [])].filter((id) => ['video', 'audio'].includes(assetOf(id)?.kind ?? '')));
+    const paths = await confinedAssetPaths(project, await this.resolveDirectory(project.id), wanted);
+    const beatsMs = !options.beats ? [] : (await Promise.all(songs.slice(0, 4).map(async (clip) => {
+      const path = paths.get(clip.assetId), endMs = Math.min(clip.sourceEndMs, clip.sourceStartMs + BEAT_WINDOW_MS);
+      const energy = path === undefined ? null : await readSoundEnergy({ ffmpegPath, filePath: path, startMs: clip.sourceStartMs, endMs, signal: limit });
+      const found = energy === null ? null : findBeats(energy.bass, energy.full);
+      return found === null || found.confidence < STEADY_BEAT ? [] : found.beatsMs.map((beat) => timelineTimeMsAt(clip, clip.sourceStartMs + beat));
+    }))).flat();
+    const music = new Set(beatsMs.length > 0 ? songs.map((clip) => clip.id) : songs.filter((clip) => audible.some(({ track, clip: other }) => other.id === clip.id && track.kind === 'audio' && (track.mix.duckDb ?? 0) > 0)).map((clip) => clip.id));
+    const voices = new Set(audible.filter(({ clip }) => !music.has(clip.id)).map(({ clip }) => clip.id));
+
+    const sources = new Map<string, { pauses: TimeRange[]; heard: TimeRange[]; scenes: number[] }>(), work: (() => Promise<void>)[] = [];
+    for (const [assetId, path] of paths) {
+      const mine = edges.filter((edge) => edge.assetId === assetId), asset = assetOf(assetId)!, length = asset.metadata?.durationMs ?? Infinity;
+      if (mine.length === 0) continue;
+      const found = { pauses: [] as TimeRange[], heard: [] as TimeRange[], scenes: [] as number[] };
+      sources.set(assetId, found);
+      const around = (places: readonly CutEdge[], reachMs: number): readonly TimeRange[] => merged(places.map((edge) => ({ startMs: Math.max(0, Math.floor(edge.sourceMs - reachMs)), endMs: Math.min(length, Math.ceil(edge.sourceMs + reachMs)) })));
+      const words = (await this.knownSpeech(project, assetId).catch(() => null))?.flatMap((cue) => cue.words ?? [cue]) ?? null;
+      // Over music, footage that nobody talks in is cut to the beat, however much the room rattles.
+      const mayTalk = words !== null || beatsMs.length === 0 || options.talking?.get(assetId) !== false;
+      const spoken = mine.filter((edge) => voices.has(edge.clipId) || timeline.tracks.some((track) => track.kind === 'audio' && track.clips.some((clip) => clip.assetId === assetId && voices.has(clip.id))));
+      if (mayTalk) for (const range of around(spoken, HEARD_AROUND_MS)) work.push(async () => {
+        const energy = await readSoundEnergy({ ffmpegPath, filePath: path, ...range, signal: limit });
+        if (energy === null) return;
+        const rests = voiceRests(levelsDb(energy.full), range.startMs, words);
+        found.pauses.push(...rests.pauses); found.heard.push(...rests.heard);
+      });
+      if (asset.kind === 'video') for (const range of around(mine, SCENE_AROUND_MS)) work.push(async () => {
+        found.scenes.push(...(await detectCuts(ffmpegPath, path, limit, range).catch(() => [])).map((cut) => cut.atMs));
+      });
+    }
+    await Promise.all(Array.from({ length: 4 }, async () => { for (let next = work.shift(); next !== undefined && !limit.aborted; next = work.shift()) await next(); }));
+    signal?.throwIfAborted();
+    return { sources, voices, beatsMs };
   }
 
   /** What a listener hears in the finished edit, on the timeline clock. */

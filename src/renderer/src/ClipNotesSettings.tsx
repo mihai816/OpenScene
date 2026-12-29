@@ -41,7 +41,9 @@ export function ClipNotesSettings(): ReactElement {
   if (chosen && ![...claude, ...local].some(model => model.id === chosen)) (usesClaude ? claude : local).unshift({ id: chosen, label: usesClaude ? `Claude ${chosen.split('/')[1] ?? ''}`.trim() : chosen.slice(chosen.indexOf('/') + 1) });
   const choose = (modelId: string): void => {
     if (!settings) return;
-    void save(modelId.split('/')[0] === CLAUDE ? { enabled: settings.enabled, modelId } : { enabled: settings.enabled, modelId, ollamaBaseUrl: providerConfig.ollamaBaseUrl?.trim() || DEFAULT_ENDPOINT });
+    // Words that stay on this computer were allowed, which does not allow sending them to Anthropic.
+    const speech = settings.speech && (usesClaude || modelId.split('/')[0] !== CLAUDE) ? { speech: settings.speech } : {};
+    void save(modelId.split('/')[0] === CLAUDE ? { enabled: settings.enabled, modelId, ...speech } : { enabled: settings.enabled, modelId, ...speech, ollamaBaseUrl: providerConfig.ollamaBaseUrl?.trim() || DEFAULT_ENDPOINT });
   };
   return <div className="clip-notes-settings">
     <p>{t('When you add videos, OpenScene looks at a few pictures of each one in the background and writes down what happens, who is there and the best moments. The agent reads these notes, so it can find the right clips without watching everything again.')}</p>
@@ -63,7 +65,10 @@ export function ClipNotesSettings(): ReactElement {
       <Button type="button" size="sm" disabled={ollama.status === 'connecting'} onClick={() => { void connectOllama(); }}>{t(ollama.status === 'connecting' ? 'Looking for local models…' : 'Look for local models')}</Button>
       <span>{t(ollama.status === 'error' ? 'Ollama did not answer. Start it, then look again.' : ollama.status === 'connected' && ollama.models.every(model => !model.vision) ? 'None of your Ollama models can see pictures. Install one that can, such as qwen3.5.' : 'Only models that can see pictures are listed.')}</span>
     </div>
-    <p>{t(usesClaude ? 'One small sheet of pictures per video goes to Anthropic and counts towards your Claude plan. A smaller Claude model uses less of it.' : 'The pictures stay on this computer. The notes are shown to the model you chat with.')}</p>
+    <p>{t(usesClaude ? 'One sheet of pictures per video goes to Anthropic and counts towards your Claude plan. In a test on real footage Sonnet named most activities correctly and Haiku far fewer.' : 'The pictures stay on this computer. The notes are shown to the model you chat with. Local models name activities wrong more often than Claude Sonnet.')}</p>
+    <label className="clip-notes-settings__switch"><input type="checkbox" checked={settings?.speech === true} disabled={settings === null || saving || !settings.enabled}
+      onChange={event => { if (settings) { const { speech: _speech, ...rest } = settings; void save(event.target.checked ? { ...rest, speech: true } : rest); } }} />{t('Also use what is said in the video')}</label>
+    <p>{t(usesClaude ? 'Helps when people name what they do. Whisper writes down the first minutes on this computer, and those words go to Anthropic with the pictures. The notes can then contain things that were said, and the model you chat with reads the notes.' : 'Helps when people name what they do. Whisper writes down the first minutes on this computer. The notes can then contain things that were said, and the model you chat with reads the notes.')}</p>
     <p>{t('It works on one video at a time and waits while a game or another program keeps your computer busy.')}</p>
     {usesClaude && <ClaudeFootageConsent />}
     {error && <p role="alert">{t(error)}</p>}

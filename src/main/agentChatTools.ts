@@ -93,6 +93,12 @@ export function agentChatMutatingToolNames(tools: readonly { readonly name: stri
   return new Set(tools.map((tool) => tool.name).filter((name) => !AGENT_CHAT_READ_ONLY_TOOL_NAMES.has(name)));
 }
 
+/** Approval to send words to a model holds for one chat with that model and that endpoint, not for the next one. */
+function transcriptReader(config: { readonly configurable?: Record<string, unknown> } | undefined): string | undefined {
+  const { thread_id, modelId, openAiAuthMode, ollamaBaseUrl } = config?.configurable ?? {};
+  return typeof thread_id === 'string' && typeof modelId === 'string' ? JSON.stringify([thread_id, modelId, openAiAuthMode ?? null, ollamaBaseUrl ?? null]) : undefined;
+}
+
 export async function createAgentChatTools(instance: OpenVideoMcpServer): Promise<readonly DynamicStructuredTool[]> {
   const resolver: InstanceResolver<OpenVideoMcpServer> = { resolve: () => instance };
   const tools = await createLangChainTools(OpenVideoMcpServer, { resolver });
@@ -155,7 +161,7 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     if (!result.success && 'validation' in result && result.validation.phase === 'pre-write' && typeof rejected === 'function') rejected();
     return JSON.stringify(result);
   }, { name: 'createProjectEdit',
-    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. For a fixed length around something seen, use ranges=[{aroundMs,lengthMs}] and do not calculate times. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
+    description: 'Create an editable child from the active project or an explicitly requested saved related version verified by main. Supply an atomic operations batch or ordered retained timeline ranges. For a fixed length around something seen, use ranges=[{aroundMs,lengthMs}] and do not calculate times. New cuts then move by themselves, up to a second, to the nearest pause in speech, scene change or beat; cutsSettled lists them. Video, separate audio and captions are cut together. Optional imports=[{sourceProjectId,assetId,as}] copies media from related saved versions; clip.add assetId uses the alias. timeline.insertGap inserts synchronized pauses before placing rendered intros/chapter cards. Returns saved child, duration and imported alias IDs. Requires approval.',
     schema: projectEditInput });
   const captionEdit = tool(async (args, config) => {
     const report = toolProgressReporter(config);
@@ -173,10 +179,14 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
     const report = toolProgressReporter(config);
     return JSON.stringify(await instance.followProjectSubject(args, config?.signal, percent => report?.({ stage: 'copying-media', percent })));
   }, { name: 'followProjectSubject', description: FOLLOW_SUBJECT_DESCRIPTION, schema: followSubjectInput });
+  const plainWatch = tools.find(item => item.name === 'watchProjectVideo')!;
+  // Says what is heard only to the chat and model the transcript was approved for.
+  const watchVideo = tool(async (args, config) => JSON.stringify(await instance.watchProjectVideo(args as Parameters<OpenVideoMcpServer['watchProjectVideo']>[0], transcriptReader(config))),
+    { name: plainWatch.name, description: plainWatch.description, schema: plainWatch.schema }) as DynamicStructuredTool;
   // Wrapped so that stopping the chat also stops the decoding behind these.
   const readTranscript = tool(async (args, config) => {
     const report = toolProgressReporter(config);
-    return JSON.stringify(await instance.readProjectTranscript(args, config?.signal, percent => report?.({ stage: 'transcribing', percent })));
+    return JSON.stringify(await instance.readProjectTranscript(args, config?.signal, percent => report?.({ stage: 'transcribing', percent }), transcriptReader(config)));
   }, { name: 'readProjectTranscript', description: READ_TRANSCRIPT_DESCRIPTION, schema: readTranscriptInput });
   const mapSource = tool(async (args, config) => JSON.stringify(await instance.mapProjectSource(args, config?.signal)),
     { name: 'mapProjectSource', description: MAP_SOURCE_DESCRIPTION, schema: mapSourceInput });
@@ -216,10 +226,10 @@ export async function createAgentChatTools(instance: OpenVideoMcpServer): Promis
   const replacedTools = new Set([
     GOOGLE_FLOW_STATUS_TOOL, GOOGLE_FLOW_VIDEO_TOOL, GOOGLE_FLOW_IMAGE_TOOL,
     'startShortsSelection', 'createShortsProjects', 'exportShortsVideos', 'exportProjectVideo',
-    'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'followProjectSubject', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
+    'watchProjectVideo', 'createProjectEdit', 'captionProjectEdit', 'removeProjectPauses', 'freezeProjectFrame', 'followProjectSubject', 'readProjectTranscript', 'mapProjectSource', 'measureProjectEdit', 'editProject', 'addClipToTimeline', 'connectTimelineClips', 'trimTimelineClip', 'removeTimelineClip',
     'splitTimelineClip', 'updateClipEffects', 'addTimelineTitle', 'removeTimelineTitle', 'setTimelineTransition'
   ]);
-  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
+  return [...tools.filter(item => !replacedTools.has(item.name)), autoClip, selection, materialize, render, exportVideo, watchVideo, createEdit, captionEdit, removePauses, freezeFrame, followSubject, readTranscript, mapSource, measureEdit, saveBrandStyle, flowStatus, flowVideo, flowImage,
     ...createPublishAgentTools(() => instance.publishing, () => instance.instagramSounds), openTools];
 }
 
