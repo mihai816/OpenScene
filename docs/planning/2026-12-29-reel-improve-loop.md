@@ -28,14 +28,15 @@ Those gains came from changing the templates, not from changing one reel. Whethe
 | Part | Where | What it does |
 |---|---|---|
 | Several versions | `TemplateReelService.start` in `src/main/templateReelService.ts` | Plans and saves up to four reels in a row. The clips are looked at once. Each next version gets the list `made`, so it differs in what the user left open: other opening words, another beat, another clip first, or the second format in **Your own words** |
-| The settings | `TemplateReelInput` in `src/shared/reelTemplateTypes.ts` | `templateId`, `wish`, `assetIds`, `hook`, `ending`, `weight`, `sound`, `musicAssetId`, `look`, `seconds` |
+| The settings | `TemplateReelInput` in `src/shared/reelTemplateTypes.ts` | `templateId`, `wish`, `assetIds`, `hook`, `ending`, `weight`, `sound`, `musicAssetId`, `look`, `framing`, `seconds` |
 | Other openings | `ReelWords.hooks` in the result | Three opening lines the model wrote for these clips. Only one is used |
 | The review | `ReelReviewService.review` in `src/main/reelReviewService.ts` | Draws 16 pictures of the finished edit as the export would, and asks one model for a score out of 100, what works, and up to three problems, each with a time and one thing to try. One review at a time. Nothing changes in the edit |
 | The reviewer's instructions | `INSTRUCTIONS` in the same file | Fixed in the code: a sceptical editor who looks for a first second that stops someone and "one simple idea to argue about or to send to a friend" |
 | The review on screen | `src/renderer/src/ReelReviewCard.tsx` | A button on a finished reel. The answer is shown and then lost: it is not saved anywhere |
 | The page | `src/renderer/src/ReelTemplateStudio.tsx` | **Make a reel**: formats, clips, words, sound, **How long**, **How many versions**, and the results side by side |
 | Edits to a saved reel | `title.update` and the other operations in `src/shared/editorOperations.ts` | A saved reel is an ordinary edit. Words, clips and framing can be changed without planning it again |
-| The recipe | `.agents/skills/reel-recipe/SKILL.md` | The voice for uplifting reels: true, warm, no bait, no orders to comment. The chat agent follows it. The page and the reviewer do not know it |
+| The recipe | `.agents/skills/reel-recipe/SKILL.md` | The voice for uplifting reels: true, warm, no bait, no orders to comment. The chat agent follows it |
+| The feel-good format | `src/shared/reelVoice.ts`, the **Feel-good reel** card | The same voice on the page: it picks the format, drops bait openings, replaces "Comment your number" and keeps the beat light. It does not look at the finished reel. The reviewer does not know the voice |
 
 ## What the evidence says about the design
 
@@ -175,6 +176,8 @@ These are the user's to decide, roughly in the order they block the build.
 ## Measure before building
 
 Two small tests answer the largest unknowns. Both can run from a script, without the app window, on projects that already hold finished reels.
+
+Such projects exist since 29 December 2026: `tests/reelRecipeTrial.test.ts` made twenty reels with Claude Sonnet and Opus from one folder of gym clips, each with a record of every step and a page to review them on. See [trying it on real footage](../reel-templates.md#trying-it-on-real-footage). That run already shows one round of the loop as the chat agent does it: look at fifteen pictures, change words once. In it, the round changed words in every reel, could not change a head cut off by the frame, and once made a reel worse by moving a label over a face. The owner's own review of those twenty is the missing half.
 
 1. **How steady is the reviewer?** Review the same finished reel five times, and compare ten pairs twice with the order swapped. If scores spread by more than five points or pairs flip often, the loop needs the comparison design, or a better reviewer, before anything else.
 2. **Does one round help?** Take ten finished reels. Apply one fix by hand from each review. Let a fresh reviewer that has seen neither compare before and after, without being told which is which. If fewer than seven of ten get better, the fixes are the weak part, not the loop.

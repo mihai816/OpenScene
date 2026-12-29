@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { beatWav, renderBeat, BEAT_RATE } from '../src/shared/beatSynth';
 import { compileStoryboard, fitReelText, roughTextWidth } from '../src/shared/reelStoryboard';
-import { evenLines, bestReps, crowdTiles, lineUpLifters, numberSpot, repInARow, planReelTemplate, settle, REEL_SOUNDS, REEL_TEMPLATES, type ClipFacts, type Storyboard, type TemplateChoices } from '../src/shared/reelTemplates';
+import { evenLines, bestReps, crowdTiles, lineUpLifters, numberSpot, repInARow, planReelTemplate, reelTemplate, settle, REEL_SOUNDS, REEL_TEMPLATES, type ClipFacts, type Storyboard, type TemplateChoices } from '../src/shared/reelTemplates';
 import { parseReelTemplateStart } from '../src/shared/reelTemplateTypes';
 import { atRest, findRepMotion, fromOtherEnd, REP_PROFILE, type Rep, type RepMotion } from '../src/shared/repMotion';
 import { createInitialTimeline, timelineDurationMs } from '../src/shared/timelineLogic';
@@ -109,7 +109,9 @@ describe.each(REEL_TEMPLATES.map(template => template.id))('%s', id => {
   it('cuts on the beat and says something in the first frame', () => {
     const plan = story(id, footage(id)), beat = 60_000 / plan.bpm;
     expect(Math.abs(plan.dropMs / beat - Math.round(plan.dropMs / beat))).toBeLessThan(0.01);
-    expect(plan.texts.some(text => text.role === 'hook' && text.startMs === 0)).toBe(true);
+    // A format without words has none anywhere.
+    if (reelTemplate(id)!.wordless) expect(plan.texts).toEqual([]);
+    else expect(plan.texts.some(text => text.role === 'hook' && text.startMs === 0)).toBe(true);
   });
   it('becomes ordinary clips and titles, the same every time', () => {
     const clips = footage(id), assets = [...clips.map(asset), { ...asset(clips[0]!), id: 'beat', kind: 'audio' as const, mimeType: 'audio/wav', metadata: { durationMs: 60_000 } }];
@@ -121,6 +123,7 @@ describe.each(REEL_TEMPLATES.map(template => template.id))('%s', id => {
   });
   it('uses the words it is given', () => {
     const plan = story(id, footage(id), { hook: 'MY WORDS', ending: 'BYE' });
+    if (reelTemplate(id)!.wordless) { expect(plan.texts).toEqual([]); return; }
     expect(plan.texts.find(text => text.role === 'hook')!.text).toBe('MY WORDS');
     expect(plan.texts.some(text => text.text === 'BYE')).toBe(true);
   });
@@ -791,7 +794,7 @@ describe('a chosen length', () => {
       expect(plan.durationMs).toBeLessThanOrEqual(Math.max(usual.durationMs, seconds * 1000) + 4_500);
       // It still opens and ends the way it was designed.
       expect(plan.shots[0]).toMatchObject({ startMs: 0, assetId: usual.shots[0]!.assetId });
-      expect(plan.texts.some(text => text.role === 'hook' && text.startMs === 0)).toBe(true);
+      expect(plan.texts.some(text => text.role === 'hook' && text.startMs === 0)).toBe(!reelTemplate(id)!.wordless);
       // Building the timeline is slow for a long reel. The shortest and the longest show whether it can be built.
       if (seconds === 15 || seconds === 90) { const made = compileStoryboard(plan, 'plan-1234', createInitialTimeline(), clips.map(asset), null); expect(made.success ? '' : made.error).toBe(''); }
     });

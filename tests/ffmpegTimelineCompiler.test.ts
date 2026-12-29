@@ -126,4 +126,14 @@ describe('FFmpeg timeline compiler', () => {
     expect(cleaned.args.join(' ')).not.toMatch(/c2pa=|synthid=/i);
     expect(cleaned.args.at(-1)).toBe(input.outputPath);
   });
+
+  it('holds each decoder to two threads when many videos are open at once, and leaves one or two alone', () => {
+    const base = TIMELINE.tracks[0]!.clips[0]!, video = (count: number): TimelineDocument => ({ ...TIMELINE, tracks: [{ ...TIMELINE.tracks[0]!, clips: Array.from({ length: count }, (_, index) => ({ ...base, id: `clip-${index}`, timelineStartMs: index * 2_000 })) }, TIMELINE.tracks[1]!] });
+    const compile = (count: number): readonly string[] => compileFfmpegTimeline({ timeline: video(count), assetPaths: new Map([['video-asset', 'video.mp4'], ['audio-asset', 'audio.wav']]), outputPath: 'output.mp4', width: 1280, height: 720, frameRate: 30 }).args;
+    // Every video input, right before its file. The song has no pictures to hold.
+    const many = compile(5), limited = many.flatMap((value, index) => value === '-threads' ? [[many[index + 1], many[index + 2], many[index + 3]]] : []);
+    expect(limited).toEqual(Array.from({ length: 5 }, () => ['2', '-i', 'video.mp4']));
+    expect(compile(2)).not.toContain('-threads');
+    expect(compile(1)).not.toContain('-threads');
+  });
 });

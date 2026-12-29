@@ -154,9 +154,16 @@ export function findBeats(bass: readonly number[], full: readonly number[]): Bea
  *
  * The big moment is the beat after which it gets much louder, bass above all,
  * and stays loud. A song without one starts so that its loudest part is heard.
+ *
+ * A reel never waits long in a quiet opening for that: the biggest lift often follows half a minute of it, and a
+ * third of the reel would have next to no music. Then another lift is taken, one that has the song playing before
+ * it, or else the big one comes in early, a few seconds into the reel, and `landsMs` says when.
  * `null` when the song is too short.
  */
-export function songStart(energy: { readonly bass: readonly number[]; readonly full: readonly number[] }, beatsMs: readonly number[], picture: { readonly dropMs: number; readonly durationMs: number; readonly songMs: number }): { readonly startMs: number; readonly dropMs: number; readonly lifts: boolean } | null {
+export const QUIET_LEAD_MS = 4_000;
+/** Below this share of the song's usual power it is not really playing yet: about 8 dB down. */
+const QUIET_SHARE = 0.15;
+export function songStart(energy: { readonly bass: readonly number[]; readonly full: readonly number[] }, beatsMs: readonly number[], picture: { readonly dropMs: number; readonly durationMs: number; readonly songMs: number }): { readonly startMs: number; readonly dropMs: number; readonly lifts: boolean; /** When in the reel the lift comes, where that is not its big moment. */ readonly landsMs?: number } | null {
   const sums = [energy.bass, energy.full].map(levels => { const sum = [0]; for (const value of levels) sum.push(sum.at(-1)! + value); return sum; });
   const mean = (sum: readonly number[], fromMs: number, toMs: number): number => {
     const from = Math.max(0, Math.round(fromMs / LEVEL_HOP_MS)), to = Math.min(sum.length - 1, Math.round(toMs / LEVEL_HOP_MS));
@@ -172,6 +179,15 @@ export function songStart(energy: { readonly bass: readonly number[]; readonly f
     }) as [{ lift: number; loud: number }, { lift: number; loud: number }];
     return { at, lift: low.lift * 0.6 + all.lift * 0.4, score: (low.lift + low.loud) * 0.6 + (all.lift + all.loud) * 0.4 };
   });
-  const best = rated.reduce<(typeof rated)[number] | undefined>((top, item) => !top || item.score > top.score ? item : top, undefined);
-  return best ? { startMs: Math.round(best.at - picture.dropMs), dropMs: best.at, lifts: best.lift >= 1 } : null;
+  // How long the song is quiet between two of its times, in half seconds.
+  const quiet = (fromMs: number, toMs: number): number => { let sum = 0; for (let at = fromMs; at + 500 <= toMs; at += 500) if (mean(sums[1]!, at, at + 500) < usual[1]! * QUIET_SHARE) sum += 500; return sum; };
+  const top = (items: typeof rated): (typeof rated)[number] | undefined => items.reduce<(typeof rated)[number] | undefined>((first, item) => !first || item.score > first.score ? item : first, undefined);
+  const best = top(rated), playing = top(rated.filter(item => quiet(item.at - picture.dropMs, item.at) <= QUIET_LEAD_MS));
+  if (!best) return null;
+  if (best === playing || (playing && playing.lift >= 1)) return { startMs: Math.round(playing!.at - picture.dropMs), dropMs: playing!.at, lifts: playing!.lift >= 1 };
+  // The big lift, a few seconds in: the reel starts on the first beat that leaves no more of the quiet than that.
+  const from = best.lift >= 1 ? beatsMs.find(at => at <= best.at && quiet(at, best.at) <= QUIET_LEAD_MS && best.at - at <= picture.dropMs && at + picture.durationMs <= picture.songMs) : undefined;
+  if (from !== undefined) return { startMs: Math.round(from), dropMs: best.at, lifts: true, landsMs: Math.round(best.at - from) };
+  const kept = playing ?? best;
+  return { startMs: Math.round(kept.at - picture.dropMs), dropMs: kept.at, lifts: kept.lift >= 1 };
 }

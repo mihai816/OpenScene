@@ -5,7 +5,8 @@ import { getOpenVideoMcpDefinition, OpenVideoMcpServer } from '../src/main/openV
 import { createAgentChatTools } from '../src/main/agentChatTools';
 import { createReelTools } from '../src/main/reelAgentTools';
 import { REEL_SOUNDS, REEL_TEMPLATES } from '../src/shared/reelTemplates';
-import { REEL_DRAFT, REEL_SECONDS, REEL_WISH_LIMIT } from '../src/shared/reelTemplateTypes';
+import { REEL_SECONDS, REEL_WISH_LIMIT } from '../src/shared/reelTemplateTypes';
+import { REEL_FEEL_GOOD } from '../src/shared/reelVoice';
 
 const SKILLS_DIR = resolve(process.cwd(), '.agents/skills');
 const mcpSource = readFileSync(resolve(process.cwd(), 'src/main/openVideoMcpServer.ts'), 'utf8');
@@ -70,7 +71,7 @@ describe('agent skill catalog', () => {
     const table = recipe.split('\n').filter(line => line.startsWith('| ') && line.includes('`'));
     const formats = table.flatMap(line => [...line.split('|').at(-2)!.matchAll(/`([a-z-]+)`/g)].map(match => match[1]!));
     expect([...formats].sort()).toEqual(REEL_TEMPLATES.map(template => template.id).sort());
-    expect(recipe).toContain(`templateId \`${REEL_DRAFT}\``);
+    expect(recipe).toContain(`templateId \`${REEL_FEEL_GOOD}\``);
     const sounds = [...recipe.split('\n').find(line => line.startsWith('- `sound`:'))!.matchAll(/`([a-z]+)`/g)].map(match => match[1]!).filter(name => name !== 'sound');
     expect(sounds.filter(name => name !== 'none' && name !== 'musicAssetId').sort()).toEqual(REEL_SOUNDS.map(sound => sound.id).sort());
     const example = /`wish`:.*For example: "([^"]+)"/.exec(recipe)?.[1] ?? '';

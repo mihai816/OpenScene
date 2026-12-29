@@ -195,6 +195,55 @@ describe('a reel from a template', () => {
     await make();
     expect(wrote).toBe(2);
   });
+  it('keeps wide videos whole when the picture is asked for that way, and says so on the plan', async () => {
+    await importVideos(5);
+    const reels = service(), whole = ok(await reels.plan({ projectId: project.id, templateId: 'day-in-seconds', framing: 'soft' }, seeing(5), live()));
+    const storyOf = async (planId: string) => (JSON.parse(await readFile(join(root, 'plans', `template-${planId}.json`), 'utf8')) as { readonly story: Storyboard }).story;
+    const kept = await storyOf(whole.planId), pictures = kept.shots.filter(shot => shot.place.kind === 'tile');
+    // Without the choice every shot of this format fills the screen.
+    expect(pictures.length).toBeGreaterThan(2);
+    expect(kept.shots.filter(shot => shot.place.kind === 'backdrop')).toHaveLength(pictures.length);
+    expect(kept.shots).toHaveLength(pictures.length * 2);
+    expect(whole.summary).toContain('Note: Wide videos stay whole across the middle, over a soft copy of themselves.');
+    // The saved reel has a picture track and a track for the soft copy.
+    const saved = ok(await reels.create({ projectId: project.id, planId: whole.planId }, live()));
+    expect((await projects.open(saved.projectId))!.timeline.tracks.filter(track => track.kind === 'video')).toHaveLength(2);
+  });
+  it('makes a clean cut without words, whole, and without a built-in beat when no song was chosen', async () => {
+    await importVideos(5);
+    // The clips are named back to front. The day is still told in the order of the project.
+    const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', hook: 'NOT SHOWN', ending: 'NOR THIS', assetIds: project.assets.map(asset => asset.id).reverse() }, seeing(5), live()));
+    const { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
+    expect(story.texts).toEqual([]);
+    const shown = [...new Set(story.shots.filter(shot => shot.place.kind === 'tile').sort((left, right) => left.startMs - right.startMs).slice(1).map(shot => shot.assetId))], places = shown.map(id => project.assets.findIndex(asset => asset.id === id));
+    expect(places).toEqual([...places].sort((left, right) => left - right));
+    expect(places.at(-1)).toBe(4);
+    // The format keeps wide videos whole by itself, and nobody is offered opening words.
+    expect(story.shots.some(shot => shot.place.kind === 'tile')).toBe(true);
+    expect(story.shots.every(shot => shot.place.kind !== 'full')).toBe(true);
+    expect(plan.otherHooks ?? []).toEqual([]);
+    expect(plan.summary).toContain('"Clean cut" has no beat of its own.');
+    const saved = ok(await reels.create({ projectId: project.id, planId: plan.planId }, live())), made = (await projects.open(saved.projectId))!;
+    expect(made.timeline.titles ?? []).toEqual([]);
+    expect(made.timeline.tracks.filter(track => track.kind === 'audio').flatMap(track => track.clips)).toEqual([]);
+  });
+  it('asks for the light moments of a clean cut, and brings up a voice that stands out of a clip', async () => {
+    await importVideos(4);
+    let asked = '', voices = 0;
+    // A wall of noise with one shout, three seconds in.
+    const voice = Array.from({ length: 4_000 }, (_, index) => index >= 300 && index < 320 ? 1e-2 : 1e-4 * (1 + index % 2));
+    const reels = service({ readVoice: async () => { voices += 1; return voice; }, readSound: async () => voice.map(() => 1e-4) });
+    const model = seeing(4), invoke = model.handle.invoke.bind(model.handle);
+    model.handle.invoke = (async (messages, options) => { const first = String(messages[0]!.content); if (first.includes('moments worth watching')) asked = first; return invoke(messages, options); }) satisfies typeof invoke;
+    const plan = ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut' }, model, live()));
+    expect(asked).toContain('light is the picture in which someone laughs');
+    expect(voices).toBe(4);
+    const { story } = JSON.parse(await readFile(join(root, 'plans', `template-${plan.planId}.json`), 'utf8')) as { readonly story: Storyboard };
+    expect(story.fadeMs).toBeGreaterThan(0);
+    // Measured once: the second plan reads it from what was kept.
+    ok(await reels.plan({ projectId: project.id, templateId: 'clean-cut', seconds: 15 }, model, live()));
+    expect(voices).toBe(4);
+  });
   it('leaves out a video that cannot be read or is too short, and names it', async () => {
     await importVideos(5);
     await library.updateMetadata({ projectId: project.id, assetId: project.assets[3]!.id, durationMs: 400, width: 1920, height: 1080 });
@@ -285,6 +334,50 @@ describe('a reel from a template', () => {
       expect((await shotsOf(plan.planId)).template).toBe('day-in-seconds');
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, null, live())).toMatchObject({ success: false, error: expect.stringContaining('needs a model that can see your videos') });
       expect(await service().plan({ projectId: project.id, templateId: 'auto' }, 'Allow Claude first.', live())).toMatchObject({ success: false, error: 'Allow Claude first.' });
+    });
+    it('makes a feel-good reel in a warm voice: no bait to open, no order to comment, no hard beat', async () => {
+      await importVideos(6);
+      const asked: { system: string; said: string }[] = [], base = drafting(6, { template: 'pick-one', second: 'day-in-seconds', clips: [1, 2, 3, 4, 5, 6], why: 'Six things to choose from.', sound: 'phonk', unmet: '' });
+      // The model writes a bait line first, as models like to do.
+      const model = { identity: 'warm', handle: { invoke: async (messages: readonly { readonly content: unknown }[], options: { localOllamaJsonSchema: { required: string[] } }) => {
+        asked.push({ system: String(messages[0]!.content), said: String(messages[1]!.content) });
+        const answer = await (base.handle.invoke as unknown as (...request: unknown[]) => Promise<AIMessage>)(messages, options);
+        return options.localOllamaJsonSchema.required.includes('hooks') ? new AIMessage(JSON.stringify({ ...JSON.parse(String(answer.content)), hooks: ['Nobody was ready for this', 'Six ways to spend a Sunday', 'Pick your Sunday'], caption: 'Tell us' })) : answer;
+      } } } as unknown as FootageModel;
+      const textsOf = (story: Storyboard): readonly string[] => story.texts.map(text => text.text.replace(/\n/gu, ' ').toUpperCase());
+
+      const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: 'feel-good', wish: 'End with the swim' }, model, live())), story = await shotsOf(plan.planId);
+      expect(story.template).toBe('pick-one');
+      // The format is chosen and the words are written for what the user asked, in that voice.
+      expect(asked.find(item => item.said.includes('The wish: '))!.said).toContain('The wish: End with the swim. Make it an uplifting, feel-good video');
+      const writing = asked.find(item => item.system.includes('hooks: three openings'))!;
+      expect(writing.said).toContain('End with the swim. Make it an uplifting');
+      expect(writing.system).toContain('never tells anyone to comment, like or follow');
+      expect(writing.system).not.toContain('invites comments');
+      expect(textsOf(story)).toContain('SIX WAYS TO SPEND A SUNDAY');
+      expect(textsOf(story).some(text => text.includes('NOBODY'))).toBe(false);
+      expect(plan.otherHooks).toEqual(['Six ways to spend a Sunday', 'Pick your Sunday']);
+      expect(textsOf(story)).toContain('SEND TO A FRIEND');
+      expect(textsOf(story).some(text => text.includes('COMMENT'))).toBe(false);
+      expect(story.sound).toBe('sunny');
+
+      // What the user fills in is used as it is.
+      const own = await shotsOf(ok(await reels.plan({ projectId: project.id, templateId: 'feel-good', wish: 'End with the swim', hook: 'Nobody was ready', ending: 'Comment below', sound: 'phonk' }, model, live())).planId);
+      expect(textsOf(own)).toEqual(expect.arrayContaining(['NOBODY WAS READY', 'COMMENT BELOW']));
+      expect(own.sound).toBe('phonk');
+
+      // A first draft from the same footage is as it was.
+      const draft = await shotsOf(ok(await service().plan({ projectId: project.id, templateId: 'auto', wish: 'End with the swim' }, model, live())).planId);
+      expect(textsOf(draft)).toContain('COMMENT YOUR NUMBER');
+      expect(draft.sound).toBe('phonk');
+      expect(asked.filter(item => item.system.includes('hooks: three openings')).at(-1)!.system).toContain('invites comments');
+    });
+    it('makes a second feel-good version with the other light beat, never the hard one', async () => {
+      await importVideos(6);
+      const model = drafting(6, { template: 'day-in-seconds', second: 'day-in-seconds', clips: [1, 2, 3, 4, 5, 6], why: 'A day.', sound: 'phonk', unmet: '' });
+      const job = await finished(service(), { projectId: project.id, templateId: 'feel-good', versions: 2 }, model);
+      expect(job.state).toBe('done');
+      expect((await storiesOf(job.results)).map(story => story.sound)).toEqual(['sunny', 'tension']);
     });
   });
   const finished = async (reels: TemplateReelService, input: Parameters<TemplateReelService['start']>[0], model: FootageModel | null) => {

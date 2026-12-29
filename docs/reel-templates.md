@@ -12,6 +12,21 @@ Everything else on the page works with it as with any template: which clips it m
 
 What you write also works with a template. The template then sets the format, and the words on screen follow your text. That needs a model too.
 
+## Feel-good reel
+
+**Feel-good reel** is the second card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
+
+- The opening words, labels, names and the post text are written warm and true to what is seen. An opening that baits, such as "Nobody was ready for this", is neither used nor offered under **Ideas**.
+- *Rep relay*, *Which one are you?* and *Pick one* end on "Send to a friend" in place of "Comment your number".
+- The beat is **Sunny day out** or **Build and drop**, never **Gym phonk**. A second version takes the other one.
+- The post text does not ask for comments.
+
+What you fill in yourself is used as it is: your opening and closing words, your sound and your clips. What you write under "What should the video be about?" counts too, and comes before the voice. It needs a model that can see. In the chat the agent can use it as the format `feel-good`.
+
+The card makes the reel and stops there. Looking at the finished reel and fixing it once is what the [Reel Recipe skill](#the-reel-recipe) does in the chat. A loop that reviews and improves a reel on this page is [planned](planning/2026-12-29-reel-improve-loop.md), not built.
+
+Checked on 29 December 2026 with automated tests and a stand-in model: the voice reaches the model that picks the format and the one that writes the words, a bait opening is dropped, the closing words and the beat change, and what the user fills in stays. Through the chat, the format `feel-good` then made reels with Claude Sonnet and Opus from real footage: see [how the recipe was checked](#how-this-was-checked). The card has not been looked at in the app window.
+
 ## Choosing a template
 
 | Template | What it does | Footage it needs |
@@ -24,8 +39,22 @@ What you write also works with a template. The template then sets the format, an
 | Wait for it | About six seconds. Opens on a glimpse of the reaction, counts up what may have caused it, and gives the answer on the drop. | 1–4 clips with a reveal, reaction or surprise |
 | Pick one | Every clip gets a number, then all of them side by side. It ends with a cheeky verdict, after a real laugh when a clip has one. | 3–6 things to choose from: outfits, gifts, meals, places |
 | A day in seconds | Starts with a question about one thing in your clips, answers it for each of the others as a running joke, and ends on it. Dull clips are short or left out. | 3–14 clips from one day or trip |
+| Clean cut | No words on screen. Opens on the best moment, then goes through your clips in the order you filmed them, at their real speed: about two seconds for each, up to twice that but never more than four seconds for the opening and the liveliest moments, and twice a plain shot for the last clip. The opening never comes from the last clip, which is the ending. A short reel leaves out the dullest clips but keeps one from every place you filmed in. Another version opens on the next best moment and leaves the rest as it was. Wide videos stay whole. It is cut to a song of yours; without one you hear the clips. | 3–20 clips from one day, session or trip. They are shown in the order they stand in the project, so import them in the order they were filmed; OpenScene does not read the recording time. Needs a model that can see |
 
 Film with the camera on a stand for the exercise templates. A moving camera hides the repetitions.
+
+### What Clean cut does with your clips
+
+*Clean cut* has no words to carry it, so the cut itself does more:
+
+- **Two at once.** When two clips that follow each other were filmed from the same place and both show repetitions, they are two sets of one exercise: two people, or one person twice. After each was seen alone, both are shown together for a moment, with the last clean repetition of each reaching its far end on the same beat. One above the other in an upright reel, side by side in a wide video, and as two of the three pictures when three are below each other. One such moment for every 15 seconds of reel.
+- **The song's shape.** The song is started so that its biggest lift falls on the first two at once, or else on the liveliest moment of the middle. Before the lift the opening and the liveliest moments stay longer; after it every cut is short.
+- **Light moments.** The model is also asked where someone laughs, jokes or looks at the camera. One for each part of the day is kept as a short breather, even when the clip has better pictures, and a clip with one is dropped later than its best picture alone would say.
+- **Your own sound.** OpenScene measures the part of each clip's sound where voices and the knock of plates are. Where that stands 7 dB or more above what the clip usually sounds like, the cut goes there: the nearest moment moves to include it, or it becomes a moment of its own. The clip is heard for about a second and the song steps back for it, once for every 15 seconds of reel at most and never twice within eight seconds. Everywhere else a clip with only steady noise stays silent, as in the other templates. The result names the times, because the model that checks the reel cannot hear it.
+- **Even light.** How light the person is, where the movement is or where the moment was found, is compared between the clips. A clip that is dark there, such as someone against a window, is lifted by up to 0.12, and a very bright one is taken down by up to 0.05.
+- **The ending.** The picture and the sound fade out over the last two beats, 0.9 seconds at most.
+- **Nothing dead.** A moment in which the picture hardly moves compared with the rest of its video, because somebody gets ready, waits or has just left, is passed over for one in which something happens, or the shot moves to the liveliest part that still shows it. That goes for a smile too: from far away, a smile on somebody who stands still looks like waiting.
+- **Longer than 40 seconds.** Every shot gets more time, about three seconds, or two when three are below each other, because a longer video is watched more like a film. Each clip may show more than three moments when there are few clips for the length.
 
 ## What to film
 
@@ -45,7 +74,7 @@ Start it in the chat in one of three ways:
 - Type `/` and choose `/reel-recipe`.
 - Ask in your own words for an inspiring, uplifting, feel-good, positive, lifestyle or wholesome reel.
 
-It needs a model that can see, like the templates it uses.
+It needs a model that can see, like the templates it uses. On the **Make a reel** page the same voice is the [Feel-good reel](#feel-good-reel) card, without the look at the finished reel.
 
 | Step | What the agent does |
 |---|---|
@@ -60,11 +89,14 @@ The feeling decides the format:
 
 | Feeling | Footage | Template |
 |---|---|---|
+| Real and close: "I was there with them" | Clips from one day, session or trip, in the order they were filmed | Clean cut |
 | Proud of the effort | One person fresh and near the end, or a whole set that gets hard and is finished | First rep, last rep; Count the reps |
 | Together | Several people sharing one thing, faces in view | Which one are you?; Rep relay |
 | Delight | A real reaction, reveal or surprise | Wait for it |
 | A good day | Clips from one day, trip or event | A day in seconds |
 | A friendly game | People or things to compare side by side | Who did it best?; Pick one |
+
+*Clean cut* comes first. The agent takes it when you leave the style open, or ask for something clean, refined, cinematic, calm, natural or without text. The other rows are for when you ask for what they have: words on screen, a question, a count, a game or names.
 
 The voice:
 
@@ -82,7 +114,7 @@ Every reel from the recipe ends with one line, for example:
 Recipe: day-in-seconds · a good day · opening "Sunday by the canal" · ending "" · 30 s · sunny
 ```
 
-Paste that line into the chat of another project. The agent uses the same format, feeling, length, sound and closing words. The opening is written new for the new footage, in the same form. That is how a series keeps its shape.
+Paste that line into the chat of another project. The agent uses the same format, feeling, length, sound and closing words, and the same [framing](#how-a-wide-video-sits-in-the-frame) when the line ends with one, such as `· stack`. The opening is written new for the new footage, in the same form. That is how a series keeps its shape.
 
 ### Changing the recipe
 
@@ -96,13 +128,29 @@ The recipe is one file, `.agents/skills/reel-recipe/SKILL.md`. Built-in skills c
 
 None of this predicts views.
 
+### Trying it on real footage
+
+`tests/reelRecipeTrial.test.ts` makes reels from a folder of clips with a real model, on the agent, the tools, the saved projects and the export the app uses, without its window:
+
+```text
+OPENSCENE_TRIAL_FOOTAGE=E:/clips OPENSCENE_TRIAL_OUT=E:/trial OPENSCENE_TRIAL_MODELS=claude-code/sonnet,claude-code/opus npx vitest run tests/reelRecipeTrial.test.ts --disable-console-intercept
+```
+
+- It imports the clips and songs once into a project store under the output folder, never into OpenScene's own data, and writes the clip notes with the first model.
+- Every request is put to every model in a chat of its own. It approves saving the reel and edits to it, and nothing else.
+- The newest version each chat saved is exported to `reels/`, with a text file of every step beside it. `review.html` shows the reels of one request side by side, with a choice, a box for notes and a button that copies the review as text.
+- `OPENSCENE_TRIAL_SET` chooses the requests: `recipe` asks for five different feelings, `framing` asks for the whole wide picture in [three ways](#how-a-wide-video-sits-in-the-frame), `clean` and `clean2` ask for reels without text, in each of the three ways and to a named song, and `long` asks for the same at 45 to 90 seconds. A second run makes only the reels that are missing.
+- It sends pictures of the footage to the model that is named, as the app does once **Let Claude look at my footage** is on.
+
 ### How this was checked
 
 On 29 December 2026, on Windows 11, at the revision that added the recipe:
 
 - **Automated:** a test holds the recipe to the templates, beats, lengths and tool names that exist, and another checks the button in the chat.
 - **Read by a model, on paper:** four projects were written out as notes and tool results: friends lifting, a day out, a Recipe line with new clips, and views without people. A small Claude model (Haiku) got only the recipe and the tool descriptions and wrote down the calls it would make. It chose the expected format, length and sound in all four, refused the opening "Nobody was ready for this", and replaced a name about a body. Its mistakes changed the recipe: it had refused to make a reel without people, refused a quote the user asked for, and put a placeholder on screen. The two projects that went wrong were read again after the changes.
-- **Not checked:** no reel was made with the recipe in the app, with any model or real footage. Nothing here shows how such a reel does after it is posted.
+- **Made with real models, without the app window:** on the trial branch that also holds the Feel-good format and the Picture choice, twenty reels were made from fifteen wide 4K gym clips of two friends, ten with Claude Sonnet and ten with Claude Opus through Claude Code, by the script above. All twenty were saved and exported at 1080 by 1920, between 11 and 30 seconds long, in about 4 to 12 minutes each. In every chat the agent read the recipe, planned, saved, looked at the reel, saved at least one changed version and ended with a Recipe line. Seventeen changed words or their place on the saved reel, and three planned again. The first ten asked for five feelings and came out as *A day in seconds*, *Count the reps*, *First rep, last rep* and *Rep relay*. The second ten asked for a framing in the user's own words, and every agent passed the matching `framing`: four soft, four stacked, two plain. One picture strip of each reel was looked at afterwards.
+- **What that showed:** agents named a head or face cut off by the frame in ten of the twenty reels, which is mostly how the clips were filmed. One fix moved a label over a face. One chat edited the saved reel four times, although the recipe allows one round. One *Count the reps* reel started its count partway through the set. An agent asked to stack three clips said the Recipe line could not carry that, so the line now ends with the framing.
+- **Not checked:** nobody has watched the twenty reels with sound yet, the **Feel-good reel** card and the **Picture** choice have not been looked at in the app window, and the Recipe line with a framing has not been pasted back. Nothing here shows how such a reel does after it is posted.
 
 ## Making a reel
 
@@ -110,14 +158,39 @@ On 29 December 2026, on Windows 11, at the revision that added the recipe:
 2. Say what you want, and keep **Your own words** or choose a template. Untick clips that do not belong.
 3. Write your own opening words, or leave them empty.
 4. Choose a sound: a built-in beat, a song from the project, or none. A song sets the tempo of the cuts, and its drop lands on the big moment of the reel.
-5. Choose [how many versions](#several-versions-to-choose-from) to make.
-6. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
+5. Choose a look, and [how a wide video sits in the frame](#how-a-wide-video-sits-in-the-frame).
+6. Choose [how many versions](#several-versions-to-choose-from) to make.
+7. Press **Make reel**. The page shows what it is doing. When it is ready you can export the video, copy the post text, try other opening words, or open the reel in the editor.
 
 You can go to another page while the reel is made. It keeps being made, and its progress and your settings are there when you come back. Each project keeps its own settings until you close OpenScene. Closing OpenScene stops a reel that is not finished.
 
 Clips filmed under lamps that flicker are [evened out](remove-flicker.md) on their own. You see that in the exported video.
 
 Making the same reel again with other words or another sound takes seconds, because the clips are looked at only once.
+
+## How a wide video sits in the frame
+
+A reel is upright, and most cameras film wide. Choose **Picture** beside **Look**:
+
+| Picture | What you get |
+|---|---|
+| **Fill the screen** | The picture is cut so it fills the upright screen. A wide video keeps about a third of its width. This is what a template does when nothing is chosen. |
+| **Whole picture, soft behind** | The whole wide picture across the middle, over a blurred copy of itself. The opening words stand in the soft part above it and the closing words below. |
+| **Whole picture, nothing behind** | The whole wide picture in its own shape, with nothing behind it. A reel with words is still upright, with black above and below the picture. A reel without words made only of wide videos, which is what *Clean cut* gives, comes out wide itself at 1920 by 1080: the picture fills the video, and the app you post to decides how it is shown. |
+| **Three below each other** | Three wide videos play at once, one below the other. Every cut of the template changes one of them: the one that shows the same video, or else the one that has been there longest. So the cuts stay on the beat and each picture stays about three times as long. A label stands at the top of its own picture. |
+
+The choice changes only shots that fill the screen and come from a video that is wide. Upright videos stay as they are. So do the rows, tiles and windows that a format places itself: *Who did it best?*, *Pick one* and *Rep relay* already show wide videos whole. A run of fewer than three shots, or a video too short to stay for three cuts, is shown whole over a soft copy instead of in a row.
+
+*Clean cut* keeps the whole picture over a soft copy of itself when nothing is chosen, so **Whole picture, soft behind** is its empty choice and **Fill the screen** has to be chosen. Below each other its shots turn sooner and all stay equally long, because three are in view at once.
+
+In the chat, say how you want it ("keep the whole picture with a blurred background", "stack three clips"). The agent passes it to the reel tool as `framing`: `soft`, `plain` or `stack`. The reel is 1080 by 1920, except for the wide video just described. The other upright shapes Instagram shows, 4:5 and 3:4, are not offered: the editor has wide, upright and square.
+
+On the same day, at the revision that added *Clean cut*:
+
+- **Automated:** tests cover the order of the clips, the opening and the ending, two clips at once in each picture layout, the song's lift, light moments, a clip's own sound coming up and the music stepping back, even light, the fade, the wide output, moments in which nobody moves, where a song starts, and the decoder limit of the export. The whole suite passed except one test of a licence file's line endings, which this work does not touch. Both type checks and the build passed.
+- **Made with a real model, without the app window:** twelve reels from the same fifteen clips with Claude Sonnet through Claude Code: five `clean`, five `clean2` and the first two of five `long`, cut to five songs of the user's. The `clean` and `clean2` reels are 29 to 33 seconds long. One wide reel was measured at 1920 by 1080. Picture strips of six reels were looked at.
+- **What that showed, and what was changed:** the person whose clips they are rated the first twenty reels 2 to 5 out of 10, the `clean` reels 5 to 6 and the `clean2` reels 5.5 to 6. Their notes led to the wide output, to two clips at once, to the clips' own sound and to the calmer pace. Three faults were found in the `clean2` reels and fixed afterwards: with three pictures below each other the wrong second of a clip was heard, two reels to a song with a long quiet opening had next to no music for eleven seconds, and two shots showed somebody standing still. The export of a reel with twenty-two 4K clips took 13.7 GB of memory and was stopped by Windows once. With two decoder threads for each clip it takes 5.9 GB, as long as before, and writes the same file byte for byte.
+- **Not checked:** the three fixes were checked by tests and by planning the same reels again from saved measurements, not yet by new reels. The first two `long` reels came out at 38 and 40 seconds instead of 45. Nobody on the development side has heard a reel: levels were measured, not listened to. The **Clean cut** card, the wide preview and the **Picture** choice have not been looked at in the app window. The mobile type check was not run.
 
 ## How long the reel is
 
@@ -152,7 +225,7 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 ## Which model it uses
 
 - *Who did it best?*, *Rep relay* and *Count the reps* find repetitions by measuring movement on this computer. They work without any model. With one that can see, OpenScene also knows who is who and which end of the movement is the top.
-- *Which one are you?*, *First rep, last rep*, *Wait for it*, *Pick one* and *A day in seconds* need a model that can see.
+- *Which one are you?*, *First rep, last rep*, *Wait for it*, *Pick one*, *A day in seconds* and *Clean cut* need a model that can see.
 - A local Ollama model such as `qwen3.8:27b` keeps the footage on this computer. One look at the clips takes one to three minutes on a 16 GB graphics card. *Which one are you?* asks more and needs about five minutes the first time.
 - Claude Code is quicker, and sees still frames of the chosen clips. OpenScene asks first; allow it with **Let Claude look at my footage**.
 
@@ -161,6 +234,10 @@ It is an opinion from still pictures. It can be wrong, it cannot hear the sound,
 ## Sound
 
 The built-in beats are generated by OpenScene, so they carry no copyright. Posting apps favour their own trending sounds: choose **No music**, or with the beat low, and add the trending sound when you post.
+
+A song of yours is started so that its biggest lift, the beat after which it gets much louder and stays loud, falls on the big moment of the reel. A reel does not wait in a quiet opening for that for more than about four seconds. When the biggest lift follows a long quiet opening, another lift with the song already playing is used, or else the big one comes in a few seconds into the reel. The result says where the song starts.
+
+*Clean cut* has no built-in beat. Choose one of your imported songs under **Sound** and the cuts follow its tempo. With nothing chosen the clips are heard as they are, the cuts come every two seconds or so, and the result tells you to add a song.
 
 A clip's own sound plays under the beat only when it says something, such as a laugh, a voice or a dropped weight. Clips recorded in a room with constant noise or music are silent, because pieces of another song would change with every cut. The result says so, and a clip's volume in the editor brings it back. With **No music** the clips keep their own sound, so turn that down in the posting app when you add a trending sound there.
 
