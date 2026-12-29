@@ -99,7 +99,7 @@ Keep the reply short:
 - The other openings that keep the voice, so the user can choose.
 - A post text that you write in the same voice: one true line and at most one invitation. The caption from the tool usually asks for comments, so do not use it as it is. Add the hashtags the tool returned, without any that names a place or a person the notes do not confirm.
 - A reminder to read every name and number on screen before posting, and to ask the people in the video.
-- When the footage held the reel back, one thing to film next time: faces first, the phone upright and still, and five more seconds after it is over, because reactions come late.
+- When the footage held the reel back, one thing to film next time: faces first, the camera still, room above heads, and five more seconds after it is over, because reactions come late. For `clean-cut` the camera may be held wide: the whole picture is kept.
 - Last, on its own line, so the same video can be made again from new footage:
   `Recipe: <templateId> · <feeling> · opening "<words>" · ending "<words>" · <seconds> s · <sound>`
   When you passed a `framing`, add it at the end: ` · <framing>`. For a song of the user's, write its name as the sound. For `clean-cut` the opening and the ending are empty: `opening "" · ending ""`.

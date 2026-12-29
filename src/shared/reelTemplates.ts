@@ -1226,10 +1226,12 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
   if (seen.length < template.minClips) return refuse(`Choose at least ${template.minClips} clips.`);
   const ranked = (clip: ClipFacts): readonly ReelLook[] => [...clip.looks!].sort((left, right) => right.interest - left.interest), most = (clip: ClipFacts): number => ranked(clip)[0]!.interest;
   // A shot stays long enough to be taken in. Below each other three are in view at once, so each turn can be shorter.
-  const calm = choices.stacked ? 1_400 : 2_200, beats = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
+  const calm = choices.stacked ? 1_400 : 2_200, usual = [2, 4, 8].reduce((best, value) => Math.abs(value * board.beat - calm) < Math.abs(best * board.beat - calm) ? value : best);
+  // A long reel with few moments to show turns half as often, instead of ending early.
+  const wanted = goalOf(choices, bpm), beats = wanted !== undefined && seen.reduce((sum, clip) => sum + clip.looks!.length, 0) * usual < wanted * 0.9 ? usual * 2 : usual;
   // The liveliest moments stay longer, so the reel breathes instead of ticking. Not when three are in view. To a slow song twice as long is too long, and half as long again is enough.
   const long = choices.stacked ? beats : [beats * 2, beats * 1.5].find(value => value * board.beat <= 4_000) ?? beats;
-  const goal = goalOf(choices, bpm), parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
+  const goal = wanted, parts = partsOf(seen), part = (clip: ClipFacts): number => parts[seen.indexOf(clip)]!;
   // The best moment opens the reel and the last clip of the day ends it, however short the reel is.
   const ending = seen.at(-1)!, opener = seen.slice(0, -1).reduce((best, clip) => most(clip) > most(best) ? clip : best, seen[0]!);
 
@@ -1275,8 +1277,18 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
     if (chosen.some(other => other.look === moment.look)) continue;
     if (apart(moment) && !chosen.some(other => other.look.reaction && part(other.clip) === part(moment.clip)) && chosen.length < count + 1) chosen.push(moment);
   }
-  // With room left, the liveliest clips show a second and a third moment, never more.
-  const further = kept.flatMap(clip => ranked(clip).slice(1, 3).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
+  // What stands out of a clip's sound is worth going to: a shout on the last repetition, the bar going back. The moment nearest to it moves there, or it becomes a moment of its own.
+  const said = new Map<ReelLook, number>();
+  for (const { clip, atMs } of kept.flatMap(clip => { const found = telling(clip, 0, clip.durationMs); return found ? [{ clip, ...found }] : []; }).sort((left, right) => right.by - left.by).slice(0, Math.max(1, Math.round(count * beats * board.beat / 15_000)))) {
+    const near = chosen.find(moment => moment.clip === clip && Math.abs(moment.look.timeMs - atMs) < beats * board.beat * 1.5);
+    if (near) { said.set(near.look, atMs); continue; }
+    const look: ReelLook = { timeMs: atMs, seen: 'Something is heard over the room here', interest: Math.max(0, most(clip) - 2), ...(ranked(clip)[0]!.point ? { point: ranked(clip)[0]!.point! } : {}) };
+    chosen.push({ clip, look });
+    said.set(look, atMs);
+  }
+  // With room left, the liveliest clips show a second and a third moment. More than that only when a long reel has few clips to fill it.
+  const each = Math.max(3, Math.ceil(count / kept.length) + 1);
+  const further = kept.flatMap(clip => ranked(clip).slice(1, each).map(look => ({ clip, look }))).sort((left, right) => right.look.interest - left.look.interest);
   for (const moment of further) {
     if (chosen.length >= count) break;
     if (apart(moment)) chosen.push(moment);
@@ -1326,7 +1338,8 @@ function cleanCut(template: ReelTemplate, clips: readonly ClipFacts[], choices: 
       }
       board.accent(at + Math.floor(together / 2));
     } else {
-      const piece = settle(clip, look, Math.min(length, clip.durationMs)), loud = telling(clip, piece.fromMs, piece.toMs);
+      // What is to be heard comes a third into the shot, so it is neither cut off nor over before anyone listens.
+      const piece = said.has(look) ? around(clip, said.get(look)! - Math.max(TELLING_MS.before, length * 0.35), Math.min(length, clip.durationMs)) : settle(clip, look, Math.min(length, clip.durationMs)), loud = telling(clip, piece.fromMs, piece.toMs);
       if (loud) heard.push({ ...loud, atMs: loud.atMs - piece.fromMs, shot: board.shots.length });
       board.put(clip, [{ ...piece, forMs: length }], at, { point: look.point ?? MIDDLE, heard: 0.35, ...even(clip), reason: index === 0 && inOrder[0] !== strongest ? `Opens on the best moment: ${look.seen}` : look.reaction ? `A light moment: ${look.seen}` : look.seen });
     }

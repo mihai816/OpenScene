@@ -278,6 +278,12 @@ describe('what makes a clean cut more than a row of shots', () => {
     const stacked = frameStory(withoutSteadySound(clean(loud, { stacked: true }), loud), 'stack', loud);
     for (const shot of stacked.shots.filter(item => item.speaks)) expect(shot.sourceStartMs + shot.speaks!.fromMs).toBeLessThanOrEqual(6_400);
     built(stacked, loud, true);
+    // A shout far from every moment that was picked from the pictures becomes a moment of its own.
+    const far = withoutSteadySound(clean(gym.map((item, index) => ({ ...item, soundRange: 4, voice: index === 3 ? shout(180) : shout(-10) }))), gym), own = far.shots.filter(shot => shot.speaks);
+    expect(own).toHaveLength(1);
+    expect(own[0]).toMatchObject({ assetId: 'clip-3', reason: 'Something is heard over the room here' });
+    expect(own[0]!.sourceStartMs).toBeLessThan(18_000);
+    expect(own[0]!.sourceStartMs + own[0]!.speaks!.toMs).toBeGreaterThan(18_100);
     // Without a level that stands out nothing is brought up.
     expect(clean(gym.map(item => ({ ...item, voice: shout(-10) }))).shots.some(shot => shot.speaks)).toBe(false);
   });
