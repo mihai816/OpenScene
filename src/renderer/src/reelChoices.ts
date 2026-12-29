@@ -16,6 +16,10 @@ export interface ReelChoices {
   readonly look: string;
   /** How a wide video sits in the upright screen. Empty fills the screen. */
   readonly framing: string;
+  /** How the clips' own sound goes with the music. Empty is what the format does. */
+  readonly clipSound: string;
+  /** The way the clips are cut. Empty is calm. */
+  readonly style: string;
   readonly versions: number;
   /** The finished version that was chosen, by its project. */
   readonly picked: string;

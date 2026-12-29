@@ -73,7 +73,10 @@ function exactFit(shot: ReelShot): { readonly speed: number; readonly sourceEndM
 
 function placeOperations(shot: ReelShot, clipId: string, asset: MediaAsset, wide: boolean): readonly Record<string, unknown>[] {
   // A wide video shows every clip whole, whatever its exact shape.
-  if (wide && shot.place.kind !== 'tile') return [{ action: 'clip.fit', clipId, mode: 'contain' }];
+  // A closer look cuts into it on purpose, and a slow move closer does so by a little.
+  if (wide && shot.place.kind !== 'tile') return [{ action: 'clip.fit', clipId, mode: 'contain' },
+    ...(shot.zoom >= 1.02 && shot.place.kind === 'full' ? [{ action: 'clip.punch', clipId, atMs: shot.startMs, endMs: shot.endMs, zoom: Math.min(shot.zoom, 2.4), pointX: shot.point.x, pointY: shot.point.y, rampMs: 0 }] : []),
+    ...(shot.hit === 'push' && shot.zoom < 1.02 && shot.place.kind === 'full' && shot.endMs - shot.startMs >= 400 ? [{ action: 'clip.punch', clipId, atMs: shot.startMs, endMs: shot.endMs, zoom: 1.12, pointX: shot.point.x, pointY: shot.point.y, rampMs: shot.endMs - shot.startMs }] : [])];
   const { place, point } = shot, { width = 0, height = 0 } = asset.metadata ?? {};
   if (place.kind === 'row') return [{ action: 'clip.panel', clipId, row: place.row, rows: place.rows, ...(place.half ? { half: place.half } : {}), zoom: shot.zoom, ...panelFocusForPoint({ ...place, zoom: shot.zoom }, { width: width || FRAME.width, height: height || FRAME.height }, point) }];
   if (place.kind === 'tile') {
@@ -133,7 +136,7 @@ export function compileStoryboard(story: Storyboard, id: string, timeline: Timel
     operations.push(...placeOperations(shot, clipId, asset, story.wide === true));
     // Its own sound comes up where it says something, and goes back to what it was.
     if (shot.speaks && shot.place.kind !== 'backdrop') {
-      const from = shot.startMs + shot.speaks.fromMs, to = Math.min(shot.endMs - 1, shot.startMs + shot.speaks.toMs), turns = [[shot.startMs, shot.heard], [from - RISE_MS, shot.heard], [from, 1], [to - RISE_MS, 1], [to, shot.heard]] as const;
+      const from = shot.startMs + shot.speaks.fromMs, to = Math.min(shot.endMs - 1, shot.startMs + shot.speaks.toMs), level = Math.max(shot.heard, shot.speaks.level ?? 1), turns = [[shot.startMs, shot.heard], [from - RISE_MS, shot.heard], [from, level], [to - RISE_MS, level], [to, shot.heard]] as const;
       for (const [index, [atMs, value]] of turns.entries()) if (atMs >= shot.startMs && (index === 0 || atMs > turns[index - 1]![0])) operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } });
     }
     if (story.fadeMs && shot.endMs === story.durationMs) operations.push({ action: 'clip.effects', clipId, effects: { fadeOutMs: Math.min(story.fadeMs, shot.endMs - shot.startMs) } });
@@ -143,7 +146,7 @@ export function compileStoryboard(story: Storyboard, id: string, timeline: Timel
   if (sound) operations.push({ action: 'clip.add', id: `${prefix}-sound`, assetId: sound.assetId, trackId: `${prefix}-music`, startMs: 0, sourceStartMs: sound.startMs ?? 0, sourceEndMs: (sound.startMs ?? 0) + story.durationMs });
   if (sound) {
     // The music steps back wherever a clip is to be heard, and comes back after it.
-    const quiet = [...(story.hush ? [{ ...story.hush, level: 0.2 }] : []), ...story.shots.filter(shot => shot.speaks && shot.place.kind !== 'backdrop').map(shot => ({ fromMs: shot.startMs + shot.speaks!.fromMs, toMs: Math.min(shot.endMs, shot.startMs + shot.speaks!.toMs), level: 0.3 }))].sort((left, right) => left.fromMs - right.fromMs);
+    const quiet = [...(story.hush ? [{ ...story.hush, level: 0.2 }] : []), ...story.shots.filter(shot => shot.speaks && shot.place.kind !== 'backdrop').map(shot => ({ fromMs: shot.startMs + shot.speaks!.fromMs, toMs: Math.min(shot.endMs, shot.startMs + shot.speaks!.toMs), level: Math.round((1 - 0.7 * (shot.speaks!.level ?? 1)) * 100) / 100 }))].sort((left, right) => left.fromMs - right.fromMs);
     let last = -1;
     for (const [atMs, value] of quiet.flatMap(({ fromMs, toMs, level }) => [[fromMs - RISE_MS, 1], [fromMs, level], [toMs - RISE_MS, level], [toMs, 1]] as const).reduce<(readonly [number, number])[]>((all, turn) => all.length ? [...all, turn] : [[0, 1], turn], [])) {
       // Two that touch share a turn. The later one wins nothing by moving the earlier.

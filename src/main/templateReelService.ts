@@ -7,7 +7,7 @@ import { findBeats, LEVEL_HOP_MS, songStart, soundRangeDb } from '../shared/audi
 import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
-import { needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
+import { mixClipSound, needsModel, onBeatsOf, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
 import { isReelDraft, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
@@ -279,13 +279,15 @@ export class TemplateReelService {
       if (words && input.voice) words = { ...words, hooks: kindHooks(words.hooks) };
       onProgress?.('planning');
       const turn = input.made?.filter(id => id === template.id).length ?? 0, beat = input.sound ?? (music.kind !== 'beat' ? undefined : input.voice ? gentleSound(template.sound, turn) : turn ? turnedSound(template.sound, turn) : undefined);
-      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
+      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', ...(template.styles && input.style ? { style: input.style } : {}), picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
       if (!planned.success) throw new TemplateReelError(planned.error);
       if (words) words = { ...words, caption: numbered(words.caption, planned.story) };
       const song = music.kind === 'asset' ? music.start(planned.story) : null;
       // Without music the clips are all there is to hear.
       const timed = music.kind === 'instagram' && music.tempo ? onBeatsOf(planned.story, music.tempo.firstBeatMs) : planned.story;
-      const mixed = frameStory(music.kind === 'none' ? timed : withoutSteadySound(timed, clips), framing, clips);
+      // The clips' own sound as it was chosen. Followed all the way, a steady room is wanted under the music, not silenced.
+      const sounded = music.kind === 'none' ? (input.clipSound === 'off' ? mixClipSound(timed, clips, 'off') : timed) : mixClipSound(input.clipSound === 'follow' || input.clipSound === 'off' ? timed : withoutSteadySound(timed, clips), clips, input.clipSound);
+      const mixed = frameStory(sounded, framing, clips);
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...lengthNote(input.seconds, mixed.durationMs), ...mixed.warnings, ...(song ? [song.landsMs !== undefined ? `The song starts at ${clock(song.startMs)}, so it is not quiet for long. Its biggest lift at ${clock(song.dropMs)} comes ${Math.round(song.landsMs / 1000)} seconds into the reel.` : `The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer song or a shorter length.');

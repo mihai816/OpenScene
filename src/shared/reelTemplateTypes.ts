@@ -1,4 +1,4 @@
-import { REEL_SOUNDS, reelTemplate, type ReelSoundId, type ReelTemplateId } from './reelTemplates';
+import { isClipSound, isReelStyle, REEL_SOUNDS, reelTemplate, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplateId } from './reelTemplates';
 import { isReelFraming, type ReelFraming } from './reelFraming';
 import { REEL_FEEL_GOOD, type ReelVoice } from './reelVoice';
 import { hasAllowedKeys, isPlainRecord } from './timelineValidationPrimitives';
@@ -23,6 +23,10 @@ export type TemplateReelInput = {
   readonly look?: string | undefined;
   /** How a wide video sits in the upright frame. Left out, the picture is cut to fill the screen. */
   readonly framing?: ReelFraming | undefined;
+  /** A way of cutting, for a format that has several. Left out, calm. */
+  readonly style?: ReelStyle | undefined;
+  /** How the clips' own sound goes with the music. Left out, as the format does it. */
+  readonly clipSound?: ClipSound | undefined;
   /** About how long it should be. Left out, it is as short as its format allows. */
   readonly seconds?: number | undefined;
   /** A song from Instagram. It sets the tempo and is added when the reel is published, so the reel itself stays without music. */
@@ -58,7 +62,7 @@ export const REEL_TEXT_LIMIT = 80, REEL_WEIGHT_LIMIT = 14, REEL_WISH_LIMIT = 500
 
 const short = (value: unknown, limit: number): boolean => value === undefined || typeof value === 'string' && value.length <= limit;
 export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'framing', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'framing', 'clipSound', 'style', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
   const { projectId, templateId, assetIds, sound, look } = value;
   if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || !isReelDraft(templateId) && !reelTemplate(templateId)) return null;
   if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (isReelDraft(templateId) ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
@@ -68,5 +72,7 @@ export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput |
   if (value.instagramSongId !== undefined && (typeof value.instagramSongId !== 'string' || !/^\d{1,40}$/u.test(value.instagramSongId))) return null;
   if (look !== undefined && !VISUAL_EFFECT_PRESETS.some(item => item.id === look)) return null;
   if (value.framing !== undefined && !isReelFraming(value.framing)) return null;
+  if (value.clipSound !== undefined && !isClipSound(value.clipSound)) return null;
+  if (value.style !== undefined && !isReelStyle(value.style)) return null;
   return short(value.hook, REEL_TEXT_LIMIT) && short(value.ending, REEL_TEXT_LIMIT) && short(value.weight, REEL_WEIGHT_LIMIT) && short(value.wish, REEL_WISH_LIMIT) && short(value.musicAssetId, 128) && short(value.modelId, 300) && short(value.ollamaBaseUrl, 500) ? value as ReelTemplateStartInput : null;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement } from 'react';
 import { LOCAL_CHAT_MODEL_IDS } from '../../shared/agentChat';
 import { beatWav } from '../../shared/beatSynth';
-import { needsModel, REEL_SOUNDS, REEL_TEMPLATES, type ReelSoundId, type ReelTemplate, type ReelTemplateId } from '../../shared/reelTemplates';
+import { CLIP_SOUNDS, needsModel, REEL_SOUNDS, REEL_STYLES, REEL_TEMPLATES, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplate, type ReelTemplateId } from '../../shared/reelTemplates';
 import { isReelDraft, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../../shared/reelTemplateTypes';
 import { FEEL_GOOD, REEL_FEEL_GOOD } from '../../shared/reelVoice';
 import type { MediaAsset } from '../../shared/timelineTypes';
@@ -153,6 +153,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const [copied, setCopied] = useState<string | null>(null);
   const [hook, setHook] = useReelChoice(projectId, 'hook', ''), [ending, setEnding] = useReelChoice(projectId, 'ending', ''), [weight, setWeight] = useReelChoice(projectId, 'weight', '');
   const [keptSound, setSound] = useReelChoice(projectId, 'sound', ''), [look, setLook] = useReelChoice(projectId, 'look', ''), [framing, setFraming] = useReelChoice(projectId, 'framing', '');
+  const [clipSound, setClipSound] = useReelChoice(projectId, 'clipSound', ''), [style, setStyle] = useReelChoice(projectId, 'style', '');
   // The song may have been taken out of the project while somebody was on another page.
   const sound = keptSound.startsWith('song:') && !songs.some(item => keptSound === `song:${item.id}`) ? '' : keptSound;
   const [job, setJob] = useState<ReelTemplateJob | null>(null), [starting, setStarting] = useState(false), [error, setError] = useState('');
@@ -234,7 +235,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
     ...(hook.trim() && !wordless ? { hook: hook.trim() } : {}), ...(ending.trim() && !wordless ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
     ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
-    ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
+    ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}), ...(clipSound ? { clipSound: clipSound as ClipSound } : {}), ...(style && template?.styles ? { style: style as ReelStyle } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
   });
   const make = async (input: ReelTemplateStartInput): Promise<void> => {
     if (busy || !project) return;
@@ -404,6 +405,16 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <select className="os-ui-input" value={framing === usualFraming ? '' : framing} disabled={busy} title={t(REEL_FRAMINGS.find(item => item.id === (framing || usualFraming))!.hint)} onChange={event => setFraming(event.target.value)}>
             {/* What the format does by itself is the empty choice, so nothing is sent for it. */}
             {REEL_FRAMINGS.map(item => <option key={item.id} value={item.id === usualFraming ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
+          </select></label>
+        <label title={t('How the sound of your clips goes with the music.')}>{t('Your clips\' sound')}
+          <select className="os-ui-input" value={clipSound} disabled={busy} title={t(CLIP_SOUNDS.find(item => item.id === clipSound)?.hint ?? 'How the sound of your clips goes with the music.')} onChange={event => setClipSound(event.target.value)}>
+            <option value="">{t('Usual for this format')}</option>
+            {CLIP_SOUNDS.map(item => <option key={item.id} value={item.id} title={t(item.hint)}>{t(item.label)}</option>)}
+          </select></label>
+        <label title={t(template?.styles ? 'The way the clips are cut together.' : 'This format has one way of cutting. Clean cut has several.')}>{t('Style')}
+          <select className="os-ui-input" value={template?.styles ? style : ''} disabled={busy || !template?.styles} title={t(template?.styles ? REEL_STYLES.find(item => item.id === (style || 'calm'))!.hint : 'This format has one way of cutting. Clean cut has several.')} onChange={event => setStyle(event.target.value)}>
+            {/* Calm is what the format does by itself, so nothing is sent for it. */}
+            {REEL_STYLES.map(item => <option key={item.id} value={item.id === 'calm' ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
           </select></label>
       </div>
       <div className="reel-studio__row">
