@@ -383,7 +383,7 @@ function localFootageModel({ modelId, ollamaBaseUrl, openAiAuthMode }: { modelId
 const clipNotes = new ClipNotesService({
   directory: join(app.getPath('userData'), 'footage-index'), settingsPath: join(app.getPath('userData'), 'clip-notes.json'),
   openProject: projectId => projectStore.open(projectId), openAsset: (projectId, assetId) => assetLibraryStore.openPlaybackSource(projectId, assetId),
-  measure: measureVideoSource, sheet: extractContactSheet, isBusy: computerIsBusy,
+  measure: measureVideoSource, sheet: extractContactSheet, activity: measureActivity, isBusy: computerIsBusy,
   listen: async (projectId, assetId, endMs, signal) => {
     const heard = await transcriptionService.transcribeWords({ projectId, assetId, startMs: 0, endMs, language: 'auto', signal });
     return heard.success ? heard.cues : [];
