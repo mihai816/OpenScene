@@ -53,6 +53,22 @@ No app work is needed for this part.
 
 Say them to the lens or to each other. Do one of them with the camera in the hand, because everything so far was filmed from a stand. Keep recording for ten seconds after each set: the help, the laugh and the high five come late.
 
+### The second camera: a GoPro
+
+Two cameras, two jobs. The Fujifilm films faces from close by. The GoPro is wide and small, so it goes where the other one does not fit. Give it one job for each session, or nobody will want to edit the result.
+
+| Job | Where | What it adds |
+|---|---|---|
+| **1. The bench.** Try this first | On a small stand or clamp near the head end, low, looking up at the lifter with the spotter behind | Both faces during the set, which the 35 mm lens cannot get. Everything else on the bench was filmed from the side |
+| **2. The talking camera** | In the hand or on a small stand, within a metre of whoever talks | The wide view for the three moments, and perhaps the voice: it stands much closer than the Fujifilm. Test it against the phone |
+| **3. The spotter's eyes** | On the chest of whoever helps | The hands reaching in and the face of the one who struggles. Best for a last hard set |
+| **4. The front view** | Facing the dips or the machine, with the window behind the GoPro | Lit faces where the first camera sees only shadows |
+| **5. The fly on the wall** | High in a corner, running through the rest periods | The jokes between sets, which nobody repeats for a camera |
+
+- **Settings:** 4K, 25 fps, and **50 Hz** or **PAL** under *Anti-Flicker* or *Regional Format*, depending on the model. Shutter 1/50 where it can be set. The **Linear** lens, because the widest one bends faces near the edge.
+- **Lining up:** start both cameras, then clap once where both can see it.
+- **Safety:** outside the path of the bar and the plates, never where the spotter stands or steps, and fixed so that it cannot fall on anybody. Ask the gym first, and keep other people out of the wide picture.
+
 ### Ready when
 
 - Every word of the three moments can be understood with the gym music on.
@@ -82,21 +98,51 @@ What is new:
 - **Several clips, in the order of the day.** Before, middle, after, with the hardest set between them.
 - **A face first.** The first one to three seconds are the best look or line of the session, then the video starts from its beginning.
 - **Long shots.** A shot lasts as long as the sentence. Cuts fall on pauses, which cut placement already does.
-- **Two shapes from one edit.** The main video at 16:9, and vertical reels of 15 to 60 seconds from the same moments, filled and centred on whoever talks.
-- **Subtitles in Romanian,** which the user corrects before export. English as a second choice.
+- **Three lengths from one session.** The three cuts of [part 3](#part-3-find-the-format): short and vertical, one story, and long at 16:9. Vertical ones are filled and centred on whoever talks.
+- **Subtitles in Romanian,** which the user corrects before export. Other languages later.
 - **Music low or off.** Never cut to the beat.
 
 Without words that can be understood it says so and offers Feel-good reel. It does not guess what was said.
 
-Not in the first version: joining sound from a phone automatically. Lining it up by the clap in the editor comes first.
+Not in the first version: lining up a phone or a second camera automatically. The clap in the editor comes first. If two cameras prove worth it, the app can line them up by their sound, because both hear the same gym music.
 
-## Part 3: try it and learn
+## Part 3: find the format
 
-1. Film one session as in part 1, after steps 1 and 2 are built.
-2. Make one main video and two or three reels from it.
-3. Before posting, show it to one friend. Ask what it was about and where they got bored.
-4. Write down one thing to keep and one to change. Then film the next part of the mission.
-5. After five posts, compare how long people watched and how often they sent it on. Fewer say little.
+The length is open on purpose. The aim until the end of April 2027 is a style that carries the energy of the two friends, so that it is ready when they start to document a longer journey.
+
+**Film the same way every time, and change only the edit.** Nobody should train differently because a certain video is planned. That is how the energy survives.
+
+### Three cuts from one session
+
+| Cut | Length | What it is | Where |
+|---|---|---|---|
+| **A. The moment** | 15 to 30 s | One reaction, laugh or rescue. Hardly any explanation | Instagram |
+| **B. The set** | 60 to 90 s | One line before, one hard set, one line after | Instagram, YouTube Shorts |
+| **C. The session** | 6 to 10 min | Training with the two of them, with the talk between sets | YouTube |
+
+B is the best guess: long enough for a reason and a feeling, short enough to finish. It is only a guess.
+
+### The rounds
+
+1. **January:** all three cuts from each of three or four sessions.
+2. **February:** keep the two that work best. Change one thing each time: who talks, which camera opens, music or none.
+3. **March:** choose one main format, and one short cut taken from it.
+4. **April:** make it every week without changing it. A format that is only possible in a good week is not the one.
+
+### Choosing
+
+Write down four answers for every video, on the day it is made:
+
+1. Was it fun to film, and did the camera change how we trained?
+2. Does it feel like us? Each answers alone, before talking about it.
+3. Did a friend watch it to the end without being asked to?
+4. After a week: how much of it did people watch, and how often was it sent on?
+
+The first two count most at the start. Numbers from a handful of posts swing too much to decide anything, and a style that is no fun will not last long enough to grow.
+
+### What to keep the same from the first week
+
+One lift, filmed once a week with the same weight, from the same spot, by the same camera. It costs a minute. After months it shows change better than any edit, and nobody can film it afterwards.
 
 ## Part 4: the wider lens
 
@@ -112,7 +158,7 @@ For two people in a crowded gym, 16 to 18 mm is the better first choice. Try the
 
 ## From the footage of 28 December
 
-It can still make a reel driven by faces, with music. It is no test of Real talk, because most of what is said cannot be understood.
+It can still make a reel driven by faces, with music, which is a first try at cut A. It is no test of Real talk, because most of what is said cannot be understood.
 
 | Clip | Use |
 |---|---|
@@ -127,9 +173,10 @@ Leave out `002…seg06`, `002…seg09` and both dips clips.
 
 ## Open questions
 
-1. **What is the mission?** A lift, a date, a habit. The videos need it more than the app does.
-2. **Romanian with English subtitles, or only Romanian?** It decides who the videos are for.
-3. **How long is the main video?** Suggested: 8 to 12 minutes at first. Sulek's run about 35, which is a lot to carry in the beginning.
+1. **What is the mission?** The two friends have to agree on it, and on what each of them is happy to show. Until then the weekly lift stands in for it.
+2. **Which GoPro is it?** The names of the settings and the small-stand options depend on the model.
+
+Decided on 29 December 2026: Romanian only at first. Length stays open until part 3 has answered it.
 
 ## How this was checked
 
