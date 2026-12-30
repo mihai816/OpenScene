@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import { isClaudeCodeModel } from '../../../main/claudeFootageModel';
 import type { FootageModel } from '../../../main/footageIndex';
+import { VisualCueError } from '../../../main/visualCueFinder';
 import type { ContactSheet, ExtractedFrame, extractContactSheet } from '../../../main/videoFrameAnalysis';
 import type { LocalProjectSnapshot } from '../../../shared/timelineTypes';
 import { VISIBLE_FLICKER } from '../../../shared/clipFlicker';
@@ -74,7 +75,7 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
     try { return await deps.extractSheet({ ffmpegPath, filePath: opened.filePath, timestampsMs: timesMs.map(at => at + opened.fromMs), columns, widthPx }); } finally { await opened.file.close(); }
   };
   const log = await logFootage({ clips: measured, model, signal, directory, sheet, onProgress: fraction => onProgress('watching', 0.1 + fraction * 0.9) });
-  if (log.moments.length < 3) throw new Error('Too little could be made out in these clips for a reel. Choose more clips, or longer ones.');
+  if (log.moments.length < 3) throw new VisualCueError('Too little could be made out in these clips for a reel. Choose more clips, or longer ones.');
   onProgress('directing', 0);
   const chosen = request.songs.length > 1 ? await chooseSong(request, log) : { song: request.songs[0]!, why: '' };
   const wide = (request.shape ?? shapeOf(measured)) === 'wide';

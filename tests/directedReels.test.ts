@@ -94,6 +94,11 @@ describe('a reel directed by Claude', () => {
     expect(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED }, { ...director([]), identity: 'local_ollama/qwen' }, live())).toMatchObject({ success: false, error: expect.stringContaining('needs a Claude model') });
   });
 
+  it('says when there is too little to work with', async () => {
+    const blind = { identity: CLAUDE, handle: { invoke: async (_messages: unknown, { localOllamaJsonSchema: { required } }: { localOllamaJsonSchema: { required: string[] } }) => new AIMessage(JSON.stringify(required.includes('about') ? { people: [], about: '' } : { moments: [] })) } } as unknown as FootageModel;
+    expect(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED }, blind, live())).toMatchObject({ success: false, error: expect.stringContaining('Too little could be made out') });
+  });
+
   it('watches a short clip about once a second and never past its end', () => {
     const [times] = watchTimes({ assetId: 'a', name: 'a', durationMs: 14_000, width: 1920, height: 1080 });
     expect(times!.length).toBe(14);
