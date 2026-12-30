@@ -4,9 +4,30 @@ A template turns imported clips into a finished upright reel: it picks the momen
 
 Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep relay from my pull-up clips"). The original project is never changed; every reel is saved as its own edit, named after its template.
 
+## Directed by Claude
+
+**Directed by Claude** is the first card, and is chosen for you when Claude Code is the chat model. It uses no template. Claude watches every clip, decides on one idea, chooses and orders the shots for your song, looks at drawn pictures of its own draft and improves it. One plain sentence is enough, such as "I want an engaging reel with the best moments". An empty box works too.
+
+| Setting | What it does | Left alone |
+|---|---|---|
+| How to tell it | One of nine ways, such as *Builds to a moment*, *Quiet moments* or *Many things at once*. Point at one to read what it does | Claude chooses the way that fits your clips |
+| How long | About this many seconds | As long as the clips are good for, 30 to 50 seconds |
+| Shape | Upright or wide | The shape most of your clips have |
+| Sound | Your song | With several songs in the project, the one that fits. With one, that one. With none, a built-in beat |
+| Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs |
+| How many versions | Each has another idea, and another way to tell it if you left that open | One |
+
+There are no words on screen, no filters and no transition sounds. The great instant of the reel falls where the song gets louder. A reel can have one signature: pictures that glide in together, a picture that stops on somebody for a second, or the song stopping for a real voice.
+
+The result is an ordinary edit. A frozen instant is a still picture on the timeline, with room to add a name.
+
+It needs Claude Code, because the clips have to be looked at closely. It takes several minutes the first time, longer with many or large clips. What was seen in the clips is kept, so another version or another sentence is quicker. Small pictures of your clips are sent to Claude, as the page says. Parts you left out with Remove people are never sent or shown.
+
+The reasons behind it, and what is not built, are in [Directed reels](planning/2026-12-31-directed-reels.md).
+
 ## Your own words
 
-**Your own words** is the first card in the list of formats. Say what the video should be about and OpenScene picks the format, the clips and their order to match. Leave the text empty and it decides on its own. It needs a model that can see.
+**Your own words** picks one of the templates for you. Say what the video should be about and OpenScene picks the format, the clips and their order to match. Leave the text empty and it decides on its own. It needs a model that can see.
 
 Everything else on the page works with it as with any template: which clips it may use, the opening and closing words, the weight, the sound and the look. What you fill in is used as it is, and the rest is decided for you. A weight shows only when the video counts repetitions.
 
@@ -14,7 +35,7 @@ What you write also works with a template. The template then sets the format, an
 
 ## Feel-good reel
 
-**Feel-good reel** is the second card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
+**Feel-good reel** has its own card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
 
 - The opening words, labels, names and the post text are written warm and true to what is seen. An opening that baits, such as "Nobody was ready for this", is neither used nor offered under **Ideas**.
 - *Rep relay*, *Which one are you?* and *Pick one* end on "Send to a friend" in place of "Comment your number".

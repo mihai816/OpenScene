@@ -12,7 +12,7 @@ import { isReelDraft, REEL_DIRECTED, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type
 import { isReelApproach, reelApproach } from '../shared/reelApproaches';
 import { compileDirection, type DirectedReel } from '../shared/reelDirection';
 import { pulse, songMap } from '../shared/songMap';
-import { captureSourceFrame, type FrozenFrame } from '../../../main/freezeFrame';
+import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
 import { quoted } from './askModel';
 import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
@@ -66,7 +66,7 @@ type Dependencies = {
    */
   readonly arrange?: (input: ArrangeInput) => Promise<Arranged>;
   /** What a directed reel needs to see its own draft. */
-  readonly direct?: Pick<DirectedDependencies, 'drawEdit' | 'tile'>;
+  readonly direct?: Pick<DirectedDependencies, 'drawEdit' | 'tile'> & { readonly still: typeof captureSourceFrame };
   /** The tempo of a song on Instagram, or null when it cannot be measured. */
   readonly songTempo?: (songId: string, signal: AbortSignal) => Promise<SongTempo | null>;
 };
@@ -831,10 +831,10 @@ export class TemplateReelService {
   private async stills(plan: DirectedPlan, signal: AbortSignal): Promise<ReadonlyMap<string, FrozenFrame>> {
     const frames = new Map<string, FrozenFrame>(), project = await this.deps.projects.open(plan.projectId);
     try {
-      for (const { id, hold, pictures } of plan.reel.shots) if (hold && project) {
+      for (const { id, hold, pictures } of plan.reel.shots) if (hold && project && this.deps.direct) {
         const opened = await this.openClip(project, pictures[0]!.assetId);
         if (!opened) throw new TemplateReelError('A video of this reel could not be opened. Plan the reel again.');
-        try { frames.set(id, await captureSourceFrame({ ffmpegPath: await this.deps.ffmpegPath(), filePath: opened.filePath, sourceMs: hold.sourceMs, name: `Still ${frames.size + 1}`, signal })); } finally { await opened.file.close(); }
+        try { frames.set(id, await this.deps.direct.still({ ffmpegPath: await this.deps.ffmpegPath(), filePath: opened.filePath, sourceMs: hold.sourceMs, name: `Still ${frames.size + 1}`, signal })); } finally { await opened.file.close(); }
       }
       return frames;
     } catch (error) { await Promise.all([...frames.values()].map(frame => frame.discard())); throw error; }
