@@ -74,7 +74,7 @@ export type DirectionFacts = {
   readonly uneven?: boolean | undefined;
 };
 /** `must` cannot be built or would look broken. `should` is told to the director, and is let go when it cannot be had. */
-export type DirectionProblem = { readonly must: boolean; readonly text: string };
+export type DirectionProblem = { readonly must: boolean; readonly text: string; /** The shot without which it would be right, counted from 0. */ readonly shot?: number | undefined };
 
 export const FREE_SECONDS = { least: 28, most: 55 } as const;
 const HANDLE_MS = 450, ENDING_MS = 1_500;
@@ -124,7 +124,7 @@ function onTheRise(beats: readonly number[], peak: number, lead: number, entry: 
 
 /** Exact times for what was asked for, and everything that is wrong with it. The reel is null when it cannot be built at all. */
 export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonly reel: DirectedReel | null; readonly problems: readonly DirectionProblem[] } {
-  const { song, wide, clips } = facts, problems: DirectionProblem[] = [], must = (text: string): void => { problems.push({ must: true, text }); }, should = (text: string): void => { problems.push({ must: false, text }); };
+  const { song, wide, clips } = facts, problems: DirectionProblem[] = [], must = (text: string, shot?: number): void => { problems.push({ must: true, text, shot }); }, should = (text: string): void => { problems.push({ must: false, text }); };
   const approach = reelApproach(wanted.approach)! as ReelApproach, moments = new Map(facts.moments.map(moment => [moment.id, moment])), clipOf = new Map(clips.map(clip => [clip.assetId, clip]));
   const entry = song.entries.find(item => item.id === wanted.songFrom);
   if (!entry) return { reel: null, problems: [{ must: true, text: `songFrom has to be one of ${song.entries.map(item => item.id).join(', ')}.` }] };
@@ -134,8 +134,8 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   // What each shot is made of, before anything has a time.
   const parts = wanted.shots.map((shot, index) => {
     const name = `Shot ${index + 1}`, cells = LAYOUTS[shot.layout][wide ? 'wide' : 'tall'], found = shot.pictures.flatMap(picture => { const moment = moments.get(picture.moment), clip = moment && clipOf.get(moment.assetId); return moment && clip ? [{ picture, moment, clip }] : []; });
-    if (found.length !== shot.pictures.length) must(`${name} names a moment that is not in the list.`);
-    if (found.length !== cells.length) must(`${name} has the layout ${shot.layout}, which shows ${cells.length === 1 ? 'exactly one picture' : `exactly ${cells.length} pictures`}, but names ${shot.pictures.length}.`);
+    if (found.length !== shot.pictures.length) must(`${name} names a moment that is not in the list.`, index);
+    if (found.length !== cells.length) must(`${name} has the layout ${shot.layout}, which shows ${cells.length === 1 ? 'exactly one picture' : `exactly ${cells.length} pictures`}, but names ${shot.pictures.length}.`, index);
     const slow = shot.slow && found.every(({ clip }) => (clip.frameRate ?? 0) >= 48);
     if (shot.slow && !slow) should(`${name} cannot be slow: a clip in it has too few pictures a second, and it would stutter.`);
     const holdMs = shot.hold === 'stop' && !slow && cells.length === 1 ? beatMs * (beatMs * 2 >= 1_000 ? 2 : beatMs * 3 >= 1_000 ? 3 : 4) : 0;
@@ -193,7 +193,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       const bad = moment.badMs?.filter(at => at > from + 120 && at < to - 120) ?? [];
       if (bad.length) should(`${name} shows ${moment.id} at ${bad.map(said).join(', ')}, where it cannot be used${moment.flaw ? ` (${moment.flaw})` : ''}. Start or end it so that this is outside, or choose another moment.`);
       const again = used.find(part => part.assetId === moment.assetId && Math.min(part.to, to) - Math.max(part.from, from) > 250);
-      if (again) must(`${name} shows seconds of clip ${moment.clip} that shot ${again.shot + 1} shows already.`);
+      if (again) must(`${name} shows seconds of clip ${moment.clip} that shot ${again.shot + 1} shows already.`, index);
       used.push({ shot: index, assetId: moment.assetId, from, to });
       const zoom = picture.closer ? closerZoom(clip, area, wide, moment.box) : 1, seen = seenPart(clip, area, wide, zoom), box = moment.box, wideBox = box.right - box.left;
       if (wideBox > seen.width * 1.25 && moment.people.length > 0) should(`${name}: ${moment.id} loses its sides in this place (${Math.round(seen.width * 100)}% of its width is seen, and what it is about takes ${Math.round(wideBox * 100)}%). Use another layout or another moment.`);
@@ -221,6 +221,29 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
 }
 
+const FEWEST_SHOTS = 5;
+/**
+ * The best that can be made of a plan that still has mistakes after it was sent back.
+ *
+ * A shot that cannot be shown is left out, and what then is a little short stays short. A person who waited for minutes
+ * is better served by a good reel with one shot less than by an error.
+ */
+export function mendReel(asked: WantedReel, facts: DirectionFacts): WantedReel | null {
+  const worth = new Map(facts.moments.map(moment => [moment.id, moment.energy + moment.beauty + moment.feeling]));
+  let wanted = asked;
+  for (let round = 0; round < asked.shots.length * 2; round += 1) {
+    const { reel, problems } = directReel(wanted, facts), wrong = problems.filter(problem => problem.must), last = wanted.shots.length - 1, peak = clamp(wanted.peakShot - 1, 0, last);
+    if (reel && (wrong.length === 0 || wrong.every(problem => problem.shot === undefined) && reel.durationMs < (facts.seconds ?? FREE_SECONDS.least) * 1_000)) return reel.durationMs >= Math.min(15, facts.seconds ?? 15) * 700 ? wanted : null;
+    if (!facts.song.entries.some(entry => entry.id === wanted.songFrom)) { const [first] = facts.song.entries; if (!first) return null; wanted = { ...wanted, songFrom: first.id }; continue; }
+    // Too long, or longer than the song: the weakest shot in the middle goes.
+    const weakest = wanted.shots.map((shot, index) => ({ index, worth: Math.max(...shot.pictures.map(picture => worth.get(picture.moment) ?? 0)) })).filter(({ index }) => index !== 0 && index !== last && index !== peak).sort((left, right) => left.worth - right.worth)[0]?.index;
+    const out = wrong.find(problem => problem.shot !== undefined)?.shot ?? weakest;
+    if (out === undefined || wanted.shots.length <= FEWEST_SHOTS) return null;
+    wanted = { ...wanted, shots: wanted.shots.filter((_, index) => index !== out), peakShot: Math.max(1, out < peak ? peak : Math.min(peak + 1, last)) };
+  }
+  return null;
+}
+
 /** What makes an edit look made by a machine, whatever it is about. */
 function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, lead: number, entry: SongEntry, beats: readonly number[]): readonly DirectionProblem[] {
   const problems: DirectionProblem[] = [], should = (text: string): void => { problems.push({ must: false, text }); }, moments = new Map(facts.moments.map(moment => [moment.id, moment]));
@@ -230,7 +253,7 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
     const next = shots[index + 1];
     if (!next || shot.layout !== 'whole' || next.layout !== 'whole' || shot.pictures[0]!.assetId !== next.pictures[0]!.assetId) continue;
     const [one, other] = [momentsOf(shot)[0]!, momentsOf(next)[0]!], ratio = shot.pictures[0]!.zoom / next.pictures[0]!.zoom;
-    if (one.size === other.size && ratio > 0.82 && ratio < 1.22 && !next.join) problems.push({ must: true, text: `Shots ${index + 1} and ${index + 2} are the same view of clip ${one.clip} one after the other, which looks like a mistake. Put something else between them, or make one of them closer.` });
+    if (one.size === other.size && ratio > 0.82 && ratio < 1.22 && !next.join) problems.push({ must: true, shot: index + 1 === peak || index + 2 === shots.length && index > 0 ? index : index + 1, text: `Shots ${index + 1} and ${index + 2} are the same view of clip ${one.clip} one after the other, which looks like a mistake. Put something else between them, or make one of them closer.` });
   }
   const run = beats.findIndex((_, index) => index + 4 <= beats.length && beats.slice(index, index + 4).every(value => value === beats[index]));
   if (!approach.even && run >= 0) should(`Shots ${run + 1} to ${run + 4} all last ${beats[run]} beats. A person would let some stay and others go quickly.`);

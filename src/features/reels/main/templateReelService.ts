@@ -202,7 +202,7 @@ export class TemplateReelService {
         onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
       }).catch((error: unknown) => { signal.throwIfAborted(); throw error instanceof VisualCueError ? new TemplateReelError(error.message) : error; });
       if (planned.songWhy) notes.push(`The song was chosen for your clips: ${quoted(planned.songWhy)}`);
-      const reel: DirectedReel = { ...planned.reel, notes }, songId = planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
+      const reel: DirectedReel = { ...planned.reel, notes: [...notes, ...planned.reel.notes] }, songId = planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
       const plan: DirectedPlan = { version: 1, kind: 'directed', id: randomUUID(), projectId: project.id, revision: footageOf(project, directedAssets(reel), songId ?? undefined), createdAt: new Date().toISOString(), reel, words,
         music: songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };
       const checked = this.compile(plan, project.timeline, [...project.assets, beatAsset(plan, 'check', 0)], 'check');
@@ -213,6 +213,7 @@ export class TemplateReelService {
         next: 'Nothing is saved yet. Call createReel now with this projectId and planId. The user reviews this plan on the approval card.' };
     } catch (error) {
       signal.throwIfAborted();
+      if (!(error instanceof TemplateReelError)) console.warn('[OpenScene][Reels] A reel could not be directed:', error instanceof Error ? error.message : 'unknown error');
       return { success: false as const, error: say(error, 'Claude could not direct a reel from these clips this time. Try again, choose more clips, or choose another format.') };
     }
   }

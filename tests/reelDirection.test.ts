@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeLookAt, compileDirection, directReel, LAYOUTS, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
 import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
 import { freshSignatures, REEL_SIGNATURES, type ReelSignatureId } from '../src/features/reels/shared/reelSignatures';
 import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
@@ -105,6 +105,21 @@ describe('a directed reel', () => {
     expect(said(good)).not.toContain('That is early');
     // The same number of shots before it, but short ones.
     expect(said({ ...good, peakShot: 5, shots: [4, 4, 4, 4, 14, 10, 14, 10].map((beats, index) => shot(`M${index + 1}`, { beats })) })).toContain('That is early');
+  });
+
+  it('mends a plan with mistakes by leaving shots out', () => {
+    const right = (reel: WantedReel | null): boolean => reel !== null && directReel(reel, { ...facts, seconds: undefined }).problems.every(problem => !problem.must);
+    const free = { ...facts, seconds: undefined }, unknown = mendReel({ ...good, shots: good.shots.map((item, index) => index === 2 ? shot('M99', { beats: 8 }) : item) }, free);
+    expect(unknown!.shots.map(item => item.pictures[0]!.moment)).toEqual(['M1', 'M2', 'M4', 'M5', 'M6', 'M7', 'M8']);
+    // The high point is still the same shot.
+    expect(unknown!.peakShot).toBe(6);
+    expect(right(unknown)).toBe(true);
+    // The same view twice, and the same seconds twice.
+    const twice = mendReel({ ...good, shots: good.shots.map((item, index) => index === 4 ? { ...item, pictures: [{ moment: 'M4', fromSeconds: 3, closer: false }] } : item) }, free);
+    expect(twice!.shots).toHaveLength(7);
+    expect(right(twice)).toBe(true);
+    expect(mendReel({ ...good, songFrom: 'S99' }, facts)!.songFrom).toBe('S1');
+    expect(mendReel({ ...good, shots: good.shots.map(item => ({ ...item, pictures: [{ moment: 'M99', fromSeconds: 3, closer: false }] })) }, facts)).toBeNull();
   });
 
   it('finds the announced signature in the shots, or says what it needs', () => {

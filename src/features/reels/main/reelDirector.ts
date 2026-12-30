@@ -2,7 +2,7 @@ import { isPlainRecord } from '../../../shared/timelineValidationPrimitives';
 import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
-import { directReel, HEARD, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
+import { directReel, HEARD, mendReel, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
 import { freshSignatures, REEL_SIGNATURES, isReelSignature, type ReelSignatureId } from '../shared/reelSignatures';
 import { describeSong } from '../shared/songMap';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
@@ -126,17 +126,29 @@ ${describeMoments(input)}`;
     const { reel, problems } = directReel(wanted, input);
     return reel ? { answer: answer as Answer, wanted, reel, problems } : { problems };
   };
+  let refused: readonly string[] = [];
   const musts = (built: { readonly problems: readonly DirectionProblem[] }): number => built.problems.filter(problem => problem.must).length;
   /** Asks until it can be built. What is only a matter of taste is told with the next look at the draft, and asked about once more when there is none. */
   const settle = async (content: (wrong: string) => unknown, schema: Record<string, unknown>, tries: number, looksAgain: boolean): Promise<Built | null> => {
     let wrong = '', best: Built | null = null;
+    const answers: Answer[] = [];
     for (let attempt = 0; attempt < tries; attempt += 1) {
       const answer = await ask<unknown>(model, system, content(wrong), schema, signal, THINK_MS).catch((error: unknown) => { signal.throwIfAborted(); if (attempt === tries - 1 && !best) throw error; return null; }), built = build(answer);
+      if (isPlainRecord(answer)) answers.push(answer);
+      refused = built.problems.filter(problem => problem.must).map(problem => problem.text);
       if ('reel' in built && (!best || musts(built) < musts(best) || musts(built) === musts(best) && built.problems.length < best.problems.length)) best = built;
       if (built.problems.length === 0 || best && musts(best) === 0 && (looksAgain || attempt >= 1)) break;
       wrong = `\n\nYour last answer was:\n${JSON.stringify(answer)}\nIt was built and checked:\n${told(built.problems)}\nChange what is needed for that, keep what was good, and answer with the whole reel again.`;
     }
-    return best && musts(best) === 0 ? best : null;
+    if (best && musts(best) === 0) return best;
+    // There is no earlier draft to go back to, so the best of the plans is mended.
+    if (schema === plan) for (const answer of answers.reverse()) {
+      const wanted = wantedFrom(answer), mended = wanted && mendReel(wanted, input);
+      if (!mended) continue;
+      const built = build({ ...answer, songFrom: mended.songFrom, shots: mended.shots, peakShot: mended.peakShot });
+      if ('reel' in built) return built;
+    }
+    return null;
   };
 
   const drafted = await kept(directory, 'direction', [VERSION, model.identity, system, request], async () => {
@@ -158,7 +170,8 @@ ${describeMoments(input)}`;
     return current.answer;
   });
   const built = drafted && build(drafted);
-  if (!built || !('reel' in built)) throw new Error('No reel could be directed.');
+  if (!built || !('reel' in built)) throw new Error(`No reel could be directed. ${refused.join(' ')}`.trim());
   const tags = Array.isArray(drafted.hashtags) ? drafted.hashtags.flatMap(tag => typeof tag === 'string' && /^#?[\p{L}\p{N}_]{2,40}$/u.test(tag) ? [`#${tag.replace(/^#/u, '')}`] : []).slice(0, 6) : [];
-  return { reel: built.reel, caption: line(drafted.caption, 200), hashtags: tags, why: built.wanted.idea };
+  const short = input.seconds !== undefined && built.reel.durationMs < input.seconds * 880;
+  return { reel: short ? { ...built.reel, notes: [...built.reel.notes, `It is shorter than the ${input.seconds} seconds you asked for, because the clips did not have more to show.`] } : built.reel, caption: line(drafted.caption, 200), hashtags: tags, why: built.wanted.idea };
 }
