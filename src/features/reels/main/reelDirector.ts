@@ -18,7 +18,7 @@ export type DirectInput = DirectionFacts & {
 };
 export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const VERSION = 4, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+const VERSION = 5, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
 
 const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
 
@@ -40,7 +40,7 @@ What every good edit has in common, whatever it is about:
 15. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
 
 const LANGUAGE = (wide: boolean): string => `How you say what you want:
-- pictures: which moments, by their id, each with fromSeconds, the time in its clip at which the shot starts. Choose it so that the key instant of the moment falls well inside the shot, at a third or two thirds rather than at the edge. closer: true cuts into the picture so that the subject is larger. Use it for faces and feeling, or to make the same clip look different a second time.
+- pictures: which moments, by their id, each with fromSeconds, the time in its clip at which the shot starts. Choose it so that the key instant of the moment falls well inside the shot, at a third or two thirds rather than at the edge. closer: true cuts into the picture so that the subject is larger, up to twice as large when somebody is small in it. Use it for faces and feeling, for people who are far away, or to make the same clip look different a second time.
 - layout: ${Object.entries(LAYOUTS).map(([id, layout]) => `${id} (${layout[wide ? 'wide' : 'tall'].length}: ${layout.says})`).join(', ')}. The reel is ${wide ? 'wide, 16:9. Upright clips fill it badly on their own, so show two or three of them side by side, or choose one in which the subject is small enough to survive a wide cut' : 'upright, 9:16. A wide clip on its own loses two thirds of its width, so choose ones in which the subject is narrow, or stack two or three of them'}. Several pictures at once must show things that belong together and be readable in their small place.
 - beats: how long the shot lasts, in beats of the song. It starts and ends on a beat by itself. Think in 2, 4, 6, 8, 12 beats, and use the uneven ones where a moment needs it.
 - join: how the shot comes in. cut nearly always. dissolve for time that passes or two calm pictures that melt together, defocus for a dreamy change of place, a slide when the movement in both pictures goes that way. For a layout with several pictures, anything but cut lets the pictures glide in one after the other.
@@ -66,7 +66,7 @@ function describeMoments(facts: DirectionFacts): string {
     const clip = clips.get(moment.assetId)!;
     if (clip.assetId !== last) lines.push(`Clip ${moment.clip}, ${clip.height > clip.width ? 'upright' : 'wide'}, ${Math.round(clip.durationMs / 1000)} s${(clip.frameRate ?? 0) >= 48 ? ', allows slow' : ''}:`);
     last = clip.assetId;
-    lines.push(`  ${moment.id} | ${(moment.fromMs / 1000).toFixed(1)}-${(moment.toMs / 1000).toFixed(1)} s, key ${(moment.keyMs / 1000).toFixed(1)}${heardIn(clip.voice, moment.fromMs, moment.toMs)} | ${moment.size}, ${moment.role} | ${JSON.stringify(moment.does)} | ${moment.people.join(', ') || 'nobody'} | energy ${moment.energy}, beauty ${moment.beauty}, feeling ${moment.feeling} | camera ${moment.camera}${moment.moves === 'none' ? '' : `, moves ${moment.moves}`} | takes ${Math.round((moment.box.right - moment.box.left) * 100)}% of the width${moment.flaw ? ` | flaw: ${moment.flaw}` : ''}${moment.badMs?.length ? ` | not usable at ${moment.badMs.map(at => (at / 1000).toFixed(1)).join(', ')} s` : ''}`);
+    lines.push(`  ${moment.id} | ${(moment.fromMs / 1000).toFixed(1)}-${(moment.toMs / 1000).toFixed(1)} s, key ${(moment.keyMs / 1000).toFixed(1)}${heardIn(clip.voice, moment.fromMs, moment.toMs)} | ${moment.size}, ${moment.role} | ${JSON.stringify(moment.does)} | ${moment.people.join(', ') || 'nobody'} | energy ${moment.energy}, beauty ${moment.beauty}, feeling ${moment.feeling} | camera ${moment.camera}${moment.moves === 'none' ? '' : `, moves ${moment.moves}`} | takes ${Math.round((moment.box.right - moment.box.left) * 100)}% of the width and ${Math.round((moment.box.bottom - moment.box.top) * 100)}% of the height${moment.flaw ? ` | flaw: ${moment.flaw}` : ''}${moment.badMs?.length ? ` | not usable at ${moment.badMs.map(at => (at / 1000).toFixed(1)).join(', ')} s` : ''}`);
   }
   return lines.join('\n');
 }

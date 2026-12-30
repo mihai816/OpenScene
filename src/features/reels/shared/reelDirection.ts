@@ -87,10 +87,10 @@ function seenPart(clip: DirectedClip, area: PanelArea | null, wide: boolean, zoo
   const frame = FRAMES[wide ? 'wide' : 'tall'], width = frame.width * (area?.width ?? 1), height = frame.height * (area?.height ?? 1), cover = Math.max(width / clip.width, height / clip.height) * zoom;
   return { width: Math.min(1, width / (clip.width * cover)), height: Math.min(1, height / (clip.height * cover)) };
 }
-/** Closer, but never so close that the picture turns soft. */
-function closerZoom(clip: DirectedClip, area: PanelArea | null, wide: boolean): number {
+/** Closer, so that somebody small can be made out, but never so close that the picture turns soft. */
+function closerZoom(clip: DirectedClip, area: PanelArea | null, wide: boolean, box: Box): number {
   const frame = FRAMES[wide ? 'wide' : 'tall'], cover = Math.max(frame.width * (area?.width ?? 1) / clip.width, frame.height * (area?.height ?? 1) / clip.height);
-  return clamp(1.15 / cover, 1.22, 1.6);
+  return clamp(Math.max(1.3, 0.45 / Math.max(0.05, box.bottom - box.top)), 1.22, clamp(1.15 / cover, 1.22, 2.2));
 }
 /** The middle of the part to show. What does not fit is lost at the bottom, because faces are at the top. */
 function pointFor(box: Box, seen: { readonly width: number; readonly height: number }): { readonly x: number; readonly y: number } {
@@ -187,7 +187,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       const again = used.find(part => part.assetId === moment.assetId && Math.min(part.to, to) - Math.max(part.from, from) > 250);
       if (again) must(`${name} shows seconds of clip ${moment.clip} that shot ${again.shot + 1} shows already.`);
       used.push({ shot: index, assetId: moment.assetId, from, to });
-      const zoom = picture.closer ? closerZoom(clip, area, wide) : 1, seen = seenPart(clip, area, wide, zoom), box = moment.box, wideBox = box.right - box.left;
+      const zoom = picture.closer ? closerZoom(clip, area, wide, moment.box) : 1, seen = seenPart(clip, area, wide, zoom), box = moment.box, wideBox = box.right - box.left;
       if (wideBox > seen.width * 1.25 && moment.people.length > 0) should(`${name}: ${moment.id} loses its sides in this place (${Math.round(seen.width * 100)}% of its width is seen, and what it is about takes ${Math.round(wideBox * 100)}%). Use another layout or another moment.`);
       return { assetId: moment.assetId, moment: moment.id, sourceStartMs: from, sourceEndMs: to, spareMs: Math.max(0, clip.durationMs - to), area, point: pointFor(box, seen), zoom, flickers: clip.flickers };
     });
@@ -244,6 +244,8 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   // With a rise in reach, the high point belongs on it.
   const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
   if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The great instant of the high point comes after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${lead ? `It is ${lead} beats into its shot, so make the shots before it add up to ${lead} less than one of these.` : 'Make the shots before it add up to one of these.'}`);
+  const tiny = shots.flatMap((shot, index) => shot.layout === 'whole' && shot.pictures[0]!.zoom < 1.05 && momentsOf(shot)[0]!.people.length > 0 && momentsOf(shot)[0]!.box.bottom - momentsOf(shot)[0]!.box.top < 0.3 ? [index + 1] : []);
+  if (tiny.length > Math.max(2, shots.length * 0.25)) should(`People are small in shots ${tiny.join(', ')}. One or two wide views show where they are. In the others use closer: true, or a moment in which one can see their faces.`);
   // Views without anybody are a breath between people. Several of them, or one as the last word, let the energy go.
   const empty = shots.map(shot => momentsOf(shot).every(moment => moment.people.length === 0 && moment.energy <= 4)), peopled = facts.moments.filter(moment => moment.people.length > 0).length > facts.moments.length * 0.4;
   if (peopled) {

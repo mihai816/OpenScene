@@ -100,6 +100,15 @@ describe('a directed reel', () => {
     expect(said(good, { ...views, moments: views.moments.map(item => ({ ...item, energy: 8 })) })).not.toContain('nobody');
   });
 
+  it('comes close to people who are far away, as far as the picture stays sharp', () => {
+    const far = { ...facts, moments: moments.map(item => ({ ...item, people: ['one'], box: { left: 0.4, top: 0.4, right: 0.5, bottom: 0.55 } })) }, close = { ...good, shots: good.shots.map(item => ({ ...item, pictures: [{ ...item.pictures[0]!, closer: true }] })) };
+    expect(said(good, far)).toContain('People are small in shots 1, 2');
+    expect(said(close, far)).not.toContain('People are small');
+    const zoom = (width: number, height: number): number => directReel(close, { ...far, clips: clips.map(item => ({ ...item, width, height })) }).reel!.shots[0]!.pictures[0]!.zoom;
+    expect(zoom(3840, 2160)).toBe(2.2);
+    expect(zoom(1920, 1080)).toBe(1.22);
+  });
+
   it('asks of every approach only what it can give', () => {
     for (const approach of REEL_APPROACHES) {
       expect(approach.usual[0]).toBeGreaterThanOrEqual(approach.shortest);
