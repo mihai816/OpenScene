@@ -149,6 +149,22 @@ export function transitionAlphaForClip(timeline: TimelineDocument, clipId: strin
   return 1;
 }
 
+/**
+ * Transitions in which both pictures are on screen for the whole window.
+ *
+ * A `crossfade` mixes them. In a slide the next picture pushes the last one out, edge to edge, named for the way both
+ * travel. In a `defocus` the last one goes out of focus and the next one comes into it.
+ */
+const SLIDES = { slideLeft: { x: -1, y: 0 }, slideRight: { x: 1, y: 0 }, slideUp: { x: 0, y: -1 }, slideDown: { x: 0, y: 1 } } as const;
+type SlideType = keyof typeof SLIDES;
+const isSlide = (type: TransitionType): type is SlideType => Object.hasOwn(SLIDES, type);
+export const showsBothPictures = (type: TransitionType): boolean => type === 'crossfade' || type === 'defocus' || isSlide(type);
+/** Leaves and arrives without a jerk. */
+const smooth = (share: number): number => share ** 3 * (share * (share * 6 - 15) + 10);
+/** Strongest blur in the middle of a defocus, as a part of the frame's width, and the part of it in which the pictures change over. */
+const DEFOCUS_BLUR = 0.014;
+export const DEFOCUS_CHANGE = { from: 0.3, to: 0.7 } as const;
+
 export type CrossfadeMoment = {
   readonly fromClipId: string;
   readonly toClipId: string;
@@ -157,7 +173,13 @@ export type CrossfadeMoment = {
   /** Multipliers on each clip's own opacity, the incoming clip drawn on top. */
   readonly fromAlpha: number;
   readonly toAlpha: number;
+  /** How far each picture is from its place, as a part of the frame. */
+  readonly fromOffset: { readonly x: number; readonly y: number };
+  readonly toOffset: { readonly x: number; readonly y: number };
+  /** Blur over both, as a part of the frame's width. */
+  readonly blur: number;
 };
+const IN_PLACE = { x: 0, y: 0 } as const;
 
 /**
  * The crossfade a clip is in, or within `aroundMs` of.
@@ -170,12 +192,19 @@ export function crossfadeForClip(timeline: TimelineDocument, clipId: string, tim
   for (const cut of cuts(timeline)) {
     if (cut.fromClipId !== clipId && cut.toClipId !== clipId) continue;
     const transition = transitionForCut(timeline, cut);
-    if (transition === null || transition.type !== 'crossfade' || transition.durationMs <= 0) continue;
+    if (transition === null || !showsBothPictures(transition.type) || transition.durationMs <= 0) continue;
     const halfMs = transition.durationMs / 2;
     const startMs = cut.cutMs - halfMs, endMs = cut.cutMs + halfMs;
     if (timeMs < startMs - aroundMs || timeMs > endMs + aroundMs) continue;
+    const share = clamp((timeMs - startMs) / transition.durationMs, 0, 1), edges = { fromClipId: cut.fromClipId, toClipId: cut.toClipId, startMs, endMs };
+    if (isSlide(transition.type)) {
+      const way = SLIDES[transition.type], moved = smooth(share), at = (part: number): { x: number; y: number } => ({ x: way.x * part || 0, y: way.y * part || 0 });
+      return { ...edges, fromAlpha: 1, toAlpha: 1, fromOffset: at(moved), toOffset: at(moved - 1), blur: 0 };
+    }
+    if (transition.type === 'defocus') return { ...edges, fromAlpha: 1, toAlpha: clamp((share - DEFOCUS_CHANGE.from) / (DEFOCUS_CHANGE.to - DEFOCUS_CHANGE.from), 0, 1),
+      fromOffset: IN_PLACE, toOffset: IN_PLACE, blur: DEFOCUS_BLUR * smooth(1 - Math.abs(share * 2 - 1)) };
     return {
-      fromClipId: cut.fromClipId, toClipId: cut.toClipId, startMs, endMs,
+      ...edges, fromOffset: IN_PLACE, toOffset: IN_PLACE, blur: 0,
       fromAlpha: clamp((endMs - timeMs) / (halfMs / 2), 0, 1),
       toAlpha: clamp((timeMs - startMs) / transition.durationMs, 0, 1)
     };
@@ -196,11 +225,11 @@ const WHIP_TRAVEL = 0.3;
 /** A little more than twice the travel, because the blur softens the picture's edge. */
 const WHIP_GROWTH = 2 * WHIP_TRAVEL + 0.1;
 const WHIP_BLUR_PX = 12;
-export const PANEL_TRANSITION_REFUSAL = 'zoom and whip move the whole picture, which would cover the other rows of a stacked layout. Use crossfade, fade or a plain cut there.';
+export const PANEL_TRANSITION_REFUSAL = 'zoom, whip and the slides move the whole picture, which would cover the other rows of a stacked layout. Use crossfade, fade or a plain cut there.';
 
 /** Whether this transition would move a clip that fills a panel row. */
 export function movesAcrossPanel(timeline: TimelineDocument, cut: TimelineCut, type: unknown): boolean {
-  return (type === 'zoom' || type === 'whip') && timeline.tracks.some((track) => track.clips.some((clip) =>
+  return (type === 'zoom' || type === 'whip' || typeof type === 'string' && Object.hasOwn(SLIDES, type)) && timeline.tracks.some((track) => track.clips.some((clip) =>
     (clip.id === cut.fromClipId || clip.id === cut.toClipId) && clip.effects.panel !== undefined));
 }
 
@@ -223,17 +252,32 @@ export function transitionMoveForClip(timeline: TimelineDocument, clipId: string
 export type TransitionMoveExprs = {
   readonly scaleFactors: readonly string[];
   readonly offsetXTerms: readonly string[];
+  readonly offsetYTerms: readonly string[];
+  /** Blur that changes from frame to frame, as an expression of `T`. */
+  readonly defocus: readonly { readonly sigma: string; readonly startMs: number; readonly endMs: number }[];
   readonly blurs: readonly { readonly sigma: number; readonly startMs: number; readonly endMs: number }[];
 };
 
+/** `smooth`, for FFmpeg. */
+export const smoothExpr = (share: string): string => `(pow(${share},3)*(${share}*(${share}*6-15)+10))`;
 /** The same movement for the FFmpeg graph, in timeline seconds. */
-export function transitionMoveExprs(clip: PersistedTimelineClip, transitions: readonly TransitionDescriptor[], frameWidth: number): TransitionMoveExprs {
-  const scaleFactors: string[] = [], offsetXTerms: string[] = [];
+export function transitionMoveExprs(clip: PersistedTimelineClip, transitions: readonly TransitionDescriptor[], frameWidth: number, frameHeight: number): TransitionMoveExprs {
+  const scaleFactors: string[] = [], offsetXTerms: string[] = [], offsetYTerms: string[] = [], defocus: { sigma: string; startMs: number; endMs: number }[] = [];
   const blurs: { sigma: number; startMs: number; endMs: number }[] = [];
   const number = (value: number): string => Number(value.toFixed(6)).toString();
   for (const transition of transitions) {
     const leaving = transition.fromClipId === clip.id;
-    if (!isMoving(transition) || (!leaving && transition.toClipId !== clip.id)) continue;
+    if (!leaving && transition.toClipId !== clip.id) continue;
+    if (transition.durationMs > 0 && (isSlide(transition.type) || transition.type === 'defocus')) {
+      const startMs = (leaving ? clipTimelineEndMs(clip) : clip.timelineStartMs) - transition.durationMs / 2;
+      const share = (time: string): string => `clip((${time}-${number(startMs / 1_000)})/${number(transition.durationMs / 1_000)},0,1)`;
+      if (transition.type === 'defocus') { defocus.push({ sigma: `${number(DEFOCUS_BLUR * frameWidth)}*${smoothExpr(`(1-abs(${share('T')}*2-1))`)}`, startMs, endMs: startMs + transition.durationMs }); continue; }
+      const way = SLIDES[transition.type], moved = `(${smoothExpr(share('t'))}${leaving ? '' : '-1'})`;
+      if (way.x) offsetXTerms.push(`(${number(way.x * frameWidth)}*${moved})`);
+      if (way.y) offsetYTerms.push(`(${number(way.y * frameHeight)}*${moved})`);
+      continue;
+    }
+    if (!isMoving(transition)) continue;
     const halfMs = transition.durationMs / 2, cutMs = leaving ? clipTimelineEndMs(clip) : clip.timelineStartMs;
     const cut = number(cutMs / 1_000), away = leaving ? `${cut}-t` : `t-${cut}`;
     const swing = `pow(clip(1-(${away})/${number(halfMs / 1_000)},0,1),2)`;
@@ -242,7 +286,7 @@ export function transitionMoveExprs(clip: PersistedTimelineClip, transitions: re
     offsetXTerms.push(`(${number((leaving ? -1 : 1) * WHIP_TRAVEL * frameWidth)}*${swing})`);
     blurs.push({ sigma: WHIP_BLUR_PX, startMs: leaving ? cutMs - halfMs / 2 : cutMs, endMs: leaving ? cutMs : cutMs + halfMs / 2 });
   }
-  return { scaleFactors, offsetXTerms, blurs };
+  return { scaleFactors, offsetXTerms, offsetYTerms, defocus, blurs };
 }
 
 /** How black the frame is over everything, which is 0 unless a dip is running. */

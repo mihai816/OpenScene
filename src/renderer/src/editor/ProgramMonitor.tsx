@@ -425,13 +425,13 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
   const waitingPictures = projectId === null || titleReferenceFrame === null || project === null ? [] : [...upcoming?.otherVisualLayers ?? []].reverse()
     .filter(layer => !otherPictures.some(shown => playerKeyOf(shown) === playerKeyOf(layer)));
   if (preview !== null && activeClipEffects?.panel && titleReferenceFrame) {
-    preview = <div style={panelRowStyle(activeClipEffects.panel, titleReferenceFrame)}>{preview}</div>;
+    preview = <div style={panelRowStyle(activeClipEffects.panel, titleReferenceFrame, activeClipEffects)}>{preview}</div>;
   }
 
   // The clip on screen and, just before a cut, the next one. The next keeps its element when its turn comes.
   const players = [
-    ...(playerUrl === null || asset === null ? [] : [{ key: playerKey, url: playerUrl, name: asset.displayName, panel: activeClipEffects?.panel, style: activeVideoStyle, shown: true }]),
-    ...(nextPlayer === null ? [] : [{ key: nextPlayer.key, url: nextPlayer.url, name: nextPlayer.layer.asset?.displayName ?? '', panel: nextPlayer.layer.effects.panel, style: pictureStyle(nextPlayer.layer.effects, nextPlayer.layer.asset), shown: false }])
+    ...(playerUrl === null || asset === null ? [] : [{ key: playerKey, url: playerUrl, name: asset.displayName, panel: activeClipEffects?.panel, slide: activeClipEffects ?? undefined, style: activeVideoStyle, shown: true }]),
+    ...(nextPlayer === null ? [] : [{ key: nextPlayer.key, url: nextPlayer.url, name: nextPlayer.layer.asset?.displayName ?? '', panel: nextPlayer.layer.effects.panel, slide: nextPlayer.layer.effects, style: pictureStyle(nextPlayer.layer.effects, nextPlayer.layer.asset), shown: false }])
   ];
   const nextStartSeconds = nextPlayer === null ? 0 : nextPlayer.layer.sourceTimeMs / 1_000;
   const onPlayerFailure = (event: SyntheticEvent<ProgramMonitorMediaElement>): void => {
@@ -474,7 +474,7 @@ export function ProgramMonitor({ editor, exportControl, reviewMode = false }: Pr
             {preview}
             {players.map(player => (
               <div key={player.key} className="program-monitor__player" data-standby={!player.shown || undefined} aria-hidden={!player.shown || undefined}
-                style={{ ...(player.panel && titleReferenceFrame ? panelRowStyle(player.panel, titleReferenceFrame) : { display: 'contents' }), ...(player.shown ? {} : { visibility: 'hidden' }) }}>
+                style={{ ...(player.panel && titleReferenceFrame ? panelRowStyle(player.panel, titleReferenceFrame, player.slide) : { display: 'contents' }), ...(player.shown ? {} : { visibility: 'hidden' }) }}>
                 {player.shown
                   ? <video muted={clipsMuted} ref={setMediaElement} key="player" src={player.url} aria-label={`Video preview: ${player.name}`} controls={false} playsInline preload="auto" style={player.style}
                       onLoadedData={() => markPainted(player.key)} onAbort={onPlayerFailure} onEnded={handleMediaEnded} onError={onPlayerFailure} />

@@ -76,7 +76,7 @@ const FOCUS_RULES: Record<ScopedFocus, FocusRules> = {
   transitions: {
     operations: ['transition.set', 'transition.remove', 'clip.effects', ...KEYFRAMES],
     effects: ['fadeInMs', 'fadeOutMs', 'motionIn', 'motionInMs', 'motionOut', 'motionOutMs', 'easing', 'opacity'],
-    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; fade and dipToBlack pass through black; zoom and whip move fast across the cut and suit durationMs 200 to 400. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
+    guidance: `transition.set needs a cut where two video clips touch; atMs is the time of that cut. type is ${TRANSITION_TYPES.join(', ')}. crossfade dissolves; fade and dipToBlack pass through black; zoom and whip move fast across the cut and suit durationMs 200 to 400. The slides (slideLeft, slideRight, slideUp, slideDown: the next picture pushes the last one out that way) and defocus (out of focus and back) are slow and calm: 700 to 1200 ms, on a change of scene. fadeInMs/fadeOutMs also fade a video clip's own sound. motionIn/motionOut are none, slideLeft, slideRight, slideUp, slideDown, zoomIn, zoomOut or pop.`,
     example: [{ action: 'transition.set', atMs: 4000, type: 'crossfade', durationMs: 400 }]
   },
   sound: {

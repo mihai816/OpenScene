@@ -5,7 +5,7 @@ import { chromaKeyFfmpegFilters } from './chromaKey';
 import { clipDeflickerFfmpegFilters } from './clipFlicker';
 import { clipDetailFfmpegFilters, pictureShortSide } from './clipDetail';
 import type { SourceSize } from './clipFraming';
-import { transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
+import { DEFOCUS_CHANGE, showsBothPictures, transitionMoveExprs, type TransitionMoveExprs } from './timelineTransitionLogic';
 import { buildFfmpegClipMotionExprs, buildFfmpegEasingExpr, ffmpegAudioFadeCurve, type FfmpegClipMotionExprs } from './clipMotion';
 /**
  * Builds the FFmpeg argument list for a timeline. Pure — it returns args and
@@ -18,7 +18,7 @@ import { layoutCaptionText, type CaptionTextLayout } from './captionTextLayout';
 import { createFontTextMeasurer } from './fontGlyphCoverage';
 import { timelineDurationMs } from './timelineLogic';
 import { clipColour, isGraded } from './clipColour';
-import { clipPanelFilters, clipPanelRect } from './clipPanel';
+import { clipPanelFilters, clipPanelRect, panelSlideExprs } from './clipPanel';
 import { clipDurationMs, clipSourceSpanMs, clipSpeed, clipTimelineEndMs } from './timelineClipGeometry';
 import { CLIP_FADE_MAX_MS } from './timelineTypes';
 import type {
@@ -218,7 +218,7 @@ const NO_REACH: CrossfadeReach = { leadMs: 0, tailMs: 0, leadFootageMs: 0, tailF
 
 function crossfadeReach(clip: PersistedTimelineClip, transitions: readonly TransitionDescriptor[], still: boolean): CrossfadeReach {
   const half = (edge: 'fromClipId' | 'toClipId'): number =>
-    (transitions.find((transition) => transition.type === 'crossfade' && transition[edge] === clip.id)?.durationMs ?? 0) / 2;
+    (transitions.find((transition) => showsBothPictures(transition.type) && transition[edge] === clip.id)?.durationMs ?? 0) / 2;
   const leadMs = half('toClipId'), tailMs = half('fromClipId');
   if (leadMs <= 0 && tailMs <= 0) return NO_REACH;
   const speed = clipSpeed(clip);
@@ -253,7 +253,8 @@ function videoFilter(
   motion: FfmpegClipMotionExprs = { scaleExpr: null, offsetXExpr: null, offsetYExpr: null, popFadeInMs: 0, popFadeOutMs: 0 },
   frameAtMs?: number,
   blurs: TransitionMoveExprs['blurs'] = [],
-  source?: SourceSize | null
+  source?: SourceSize | null,
+  defocus: TransitionMoveExprs['defocus'] = []
 ): string {
   const speed = clipSpeed(clip);
   const opened = openedAtMs(clip, reach);
@@ -302,6 +303,10 @@ function videoFilter(
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
+    // `gblur` takes no expression either, so it is sent a new value each frame.
+    ...defocus.flatMap((blur, index) => { const name = `gblur@defocus${inputIndex}x${index}`; return [
+      `sendcmd=c='${seconds(Math.max(0, blur.startMs))}-${seconds(blur.endMs)} [expr] ${name} sigma '\\''${blur.sigma.replaceAll(',', '\\,')}'\\'''`,
+      `${name}=sigma=0:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']; }),
     // An animated clip is still at its own size here; it is scaled at the very end.
     ...clipDetailFfmpegFilters(clip.effects, pictureShortSide(clip.effects, source, frame, motion.scaleExpr ? 1 : clip.effects.scale), `video-detail-${inputIndex}`,
       // A masked, tracked or row clip has another size by now; those keep the plain blur.
@@ -411,9 +416,13 @@ function transitionFades(clip: PersistedTimelineClip, transitions: readonly Tran
     // A dip to black is drawn as its own layer over the finished picture, the
     // way the preview draws it — the clips keep their own opacity.
     // A zoom or a whip moves the pictures and keeps the cut; see `transitionMoveExprs`.
-    if (transition.type !== 'fade' && transition.type !== 'crossfade') continue;
+    if (transition.type !== 'fade' && transition.type !== 'crossfade' && transition.type !== 'defocus') continue;
     const halfMs = transition.durationMs / 2;
     if (halfMs <= 0) continue;
+    if (transition.type === 'defocus') {
+      if (transition.toClipId === clip.id) fades.push(`fade=t=in:st=${seconds(clip.timelineStartMs - halfMs + transition.durationMs * DEFOCUS_CHANGE.from)}:d=${seconds(transition.durationMs * (DEFOCUS_CHANGE.to - DEFOCUS_CHANGE.from))}:alpha=1`);
+      continue;
+    }
     if (transition.type === 'crossfade') {
       // The incoming clip is drawn over the outgoing one, so fading it in is
       // already the dissolve. The outgoing clip leaves over the last quarter:
@@ -742,24 +751,26 @@ export function compileFfmpegTimeline(request: CompileFfmpegTimelineInput): Comp
     const clipLabel = `video-clip-${index}`;
     const nextLabel = `video-layer-${index}`;
     const row = clip.effects.panel ? clipPanelRect(clip.effects.panel, input) : null;
+    const slide = clip.effects.panel ? panelSlideExprs(clip.effects.panel, input, clip.timelineStartMs, clipDurationMs(clip)) : null;
     // A row owns its placement; camera moves would slide the picture over its neighbours.
     const ownMotion = row ? undefined : buildFfmpegClipMotionExprs(clip, input.width, input.height);
-    const move = ownMotion && transitionMoveExprs(clip, input.timeline.transitions, input.width);
-    const motion: FfmpegClipMotionExprs | undefined = !ownMotion || !move || move.scaleFactors.length === 0 ? ownMotion : {
+    const move = ownMotion && transitionMoveExprs(clip, input.timeline.transitions, input.width, input.height);
+    const motion: FfmpegClipMotionExprs | undefined = !ownMotion || !move ? ownMotion : {
       ...ownMotion,
-      scaleExpr: [ownMotion.scaleExpr ?? String(clip.effects.scale), ...move.scaleFactors].join('*'),
-      offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null
+      ...(move.scaleFactors.length === 0 ? {} : { scaleExpr: [ownMotion.scaleExpr ?? String(clip.effects.scale), ...move.scaleFactors].join('*') }),
+      offsetXExpr: [...(ownMotion.offsetXExpr === null ? [] : [ownMotion.offsetXExpr]), ...move.offsetXTerms].join('+') || null,
+      offsetYExpr: [...(ownMotion.offsetYExpr === null ? [] : [ownMotion.offsetYExpr]), ...move.offsetYTerms].join('+') || null
     };
     const reach = reachOf(clip);
-    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs, input.assetSizes?.get(clip.assetId)));
+    filters.push(videoFilter(clip, clipInputIndex, clipLabel, input, input.frameRate, reach, transitionFades(clip, input.timeline.transitions), motion, frameAtMs, move?.blurs, input.assetSizes?.get(clip.assetId), move?.defocus));
     // Timeline end, which at anything but 1× is not the source span.
     const endMs = clipTimelineEndMs(clip) + reach.tailMs;
     const positionX = ffmpegKeyframeExpr(clip, 'positionX') ?? clip.effects.positionX;
     const positionY = ffmpegKeyframeExpr(clip, 'positionY') ?? clip.effects.positionY;
-    const x = row ? `${row.x}` : motion?.offsetXExpr
+    const x = row ? `${row.x}${slide?.x ? `+${slide.x}` : ''}` : motion?.offsetXExpr
       ? `(main_w-overlay_w)/2+${positionX}+(${motion.offsetXExpr})`
       : `(main_w-overlay_w)/2+${positionX}`;
-    const y = row ? `${row.y}` : motion?.offsetYExpr
+    const y = row ? `${row.y}${slide?.y ? `+${slide.y}` : ''}` : motion?.offsetYExpr
       ? `(main_h-overlay_h)/2+${positionY}+(${motion.offsetYExpr})`
       : `(main_h-overlay_h)/2+${positionY}`;
     // A slowed clip can run out of frames just before its end, so the last one is held.

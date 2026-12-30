@@ -72,9 +72,9 @@ export function clipMaskPreview(effects: ClipEffects, geometry?: PreviewGeometry
 }
 
 /** The row's place in the frame. Percentages of the export frame, so the pane can be any size; the half pixel closes the seam a fractional edge leaves. */
-export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number; readonly height: number }): CSSProperties {
+export function panelRowStyle(panel: ClipPanel, frame: { readonly width: number; readonly height: number }, slide: { readonly positionX: number; readonly positionY: number } = { positionX: 0, positionY: 0 }): CSSProperties {
   const row = clipPanelRect(panel, frame);
-  return { position: 'absolute', left: `${row.x / frame.width * 100}%`, width: row.width === frame.width ? '100%' : `calc(${row.width / frame.width * 100}% + 0.5px)`, top: `${row.y / frame.height * 100}%`, height: `calc(${row.height / frame.height * 100}% + 0.5px)`, overflow: 'hidden' };
+  return { position: 'absolute', left: `${(row.x + slide.positionX) / frame.width * 100}%`, width: row.width === frame.width ? '100%' : `calc(${row.width / frame.width * 100}% + 0.5px)`, top: `${(row.y + slide.positionY) / frame.height * 100}%`, height: `calc(${row.height / frame.height * 100}% + 0.5px)`, overflow: 'hidden' };
 }
 
 /**

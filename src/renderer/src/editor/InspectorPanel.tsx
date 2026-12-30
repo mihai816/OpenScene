@@ -53,7 +53,12 @@ const TRANSITION_LABELS: Readonly<Record<TransitionType, string>> = {
   crossfade: 'Crossfade',
   dipToBlack: 'Dip to black',
   zoom: 'Zoom',
-  whip: 'Whip pan'
+  whip: 'Whip pan',
+  slideLeft: 'Slide left',
+  slideRight: 'Slide right',
+  slideUp: 'Slide up',
+  slideDown: 'Slide down',
+  defocus: 'Out of focus'
 };
 
 function TransitionControls({ editor }: InspectorContentProps): ReactElement {

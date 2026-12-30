@@ -58,7 +58,7 @@ export function ProgramMonitorPicture({ projectId, layer, stretch, frame, playin
     ...placed
   };
   return (
-    <div aria-hidden={standby || undefined} data-standby={standby || undefined} style={{ ...(panel ? panelRowStyle(panel, frame) : full), ...(standby ? { visibility: 'hidden' } : {}) }}>
+    <div aria-hidden={standby || undefined} data-standby={standby || undefined} style={{ ...(panel ? panelRowStyle(panel, frame, layer.effects) : full), ...(standby ? { visibility: 'hidden' } : {}) }}>
       {layer.asset.kind === 'image'
         ? <img src={url} alt={`Image preview: ${layer.asset.displayName}`} style={style} />
         : <video ref={videoRef} src={url} aria-label={`Video preview: ${layer.asset.displayName}`} muted={muted || standby} playsInline preload="auto" style={style} />}
