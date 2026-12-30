@@ -14,7 +14,7 @@ A template fills fixed places by rule. The test reels that scored 8 and 9 were m
 |---|---|---|
 | Watch | Every clip is watched about once a second and written down as moments: what happens, who, how close, how good, and which instants cannot be used, such as a cut-off head | `main/footageLog.ts` |
 | Listen | The song becomes bars, places to start from, and points where it gets quieter or louder | `shared/songMap.ts` |
-| Direct | Claude chooses a way to tell it, one idea, one signature, and the shots | `main/reelDirector.ts` |
+| Direct | Claude chooses a way to tell it, one idea, one signature, and the shots | `main/reelDirector.ts`, `shared/reelSignatures.ts` |
 | Build and check | Code gives every cut its beat, puts the great instant on the rise of the song, and lists what is wrong | `shared/reelDirection.ts` |
 | Look and improve | Claude sees five instants of every shot as the export draws them, and improves the draft, twice at most | `main/reelDirector.ts` |
 

@@ -17,7 +17,16 @@ Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep rel
 | Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs |
 | How many versions | Each has another idea, and another way to tell it if you left that open | One |
 
-There are no words on screen, no filters and no transition sounds. The great instant of the reel falls where the song gets louder. A reel can have one signature: pictures that glide in together, a picture that stops on somebody for a second, or the song stopping for a real voice.
+There are no words on screen, no filters and no transition sounds. The great instant of the reel falls where the song gets louder. Each reel has one signature, the thing people remember:
+
+- pictures that glide in together and answer each other
+- a picture that stops on somebody for a second
+- the song stopping for a real voice or sound
+- one movement that carries from one place into another
+- one shot that runs much longer than the others
+- an ending that returns to the beginning, changed
+
+The next reel gets another signature than the last three you saved, in any project, so that your reels do not all have the same trick. When you ask for one in your own words, that counts more.
 
 The result is an ordinary edit. A frozen instant is a still picture on the timeline, with room to add a name.
 

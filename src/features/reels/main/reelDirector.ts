@@ -3,7 +3,7 @@ import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
 import { directReel, HEARD, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
-import { freshSignatures, isReelSignature, type ReelSignatureId } from '../shared/reelSignatures';
+import { freshSignatures, REEL_SIGNATURES, isReelSignature, type ReelSignatureId } from '../shared/reelSignatures';
 import { describeSong } from '../shared/songMap';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
 import type { FootageLog } from './footageLog';
@@ -99,7 +99,7 @@ export async function direct(input: DirectInput): Promise<Directed> {
   const { log, model, signal, directory, wish, song, wide, seconds, onProgress } = input, beatMs = 60_000 / song.bpm;
   // Another version is another way to tell it, not the same one again.
   const open = REEL_APPROACHES.filter(item => !input.made.includes(item.id)), offered = input.approach ? [reelApproach(input.approach)!] : open.length ? open : REEL_APPROACHES;
-  const signatures = freshSignatures(input.recent);
+  const signatures = freshSignatures(input.recent), rested = REEL_SIGNATURES.filter(item => !signatures.includes(item));
   const system = `${CRAFT}\n\n${LANGUAGE(wide)}\n\n${DATA}`;
   const request = `${wish ? `What the person asks for: "${wish}". This counts more than anything below.\n\n` : ''}What the clips are: ${log.about}\nThe people: ${log.people.join('; ') || 'nobody in particular'}.
 
@@ -110,13 +110,13 @@ ${song.kind === 'song' ? `The song: ${JSON.stringify(line(input.songName, 160))}
 The reel lasts ${seconds === undefined ? `as long as the clips are good for, between ${FREE_SECONDS.least + 2} and ${FREE_SECONDS.most - 5} seconds (${Math.round((FREE_SECONDS.least + 2) * 1000 / beatMs)} to ${Math.round((FREE_SECONDS.most - 5) * 1000 / beatMs)} beats). Rather shorter and strong than longer and thin` : `about ${seconds} seconds, which is ${Math.round(seconds * 1000 / beatMs)} beats altogether`}.${input.mute ? ' The clips are not to be heard: hear is off everywhere.' : ''}
 
 The signature (signature) is one of these:
-${signatures.map(item => `${item.id}: ${item.says}`).join('\n')}
+${signatures.map(item => `${item.id}: ${item.says}`).join('\n')}${wish && rested.length ? `\nThe last reels of this person had these, so leave them out. Only when their own words ask for exactly that, choose it: ${rested.map(item => `${item.id} (${item.says.split('. ')[0]})`).join('; ')}.` : ''}
 
 The moments:
 ${describeMoments(input)}`;
   const ids = input.moments.map(moment => moment.id), enumOf = (values: readonly string[]): Record<string, unknown> => ({ type: 'string', enum: values });
   const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hold: enumOf(HOLDS), hear: enumOf(HEARD), why: text });
-  const reelShape = { approach: enumOf(offered.map(item => item.id)), signature: enumOf(signatures.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
+  const reelShape = { approach: enumOf(offered.map(item => item.id)), signature: enumOf([...signatures, ...(wish ? rested : [])].map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
   const plan = object({ bold: { ...text, description: 'The signature of this reel in one sentence: which of the listed ones, with which moments, where it comes, and why these clips are good for it.' }, best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
   const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, a stretch in which nobody is seen, people who are tiny just when they matter, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
 

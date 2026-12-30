@@ -92,6 +92,9 @@ describe('a reel directed by Claude', () => {
     ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([], 'circle', offered), live()));
     expect(offered.at(-1)).not.toContain('portrait');
     expect(offered.at(-1)).toContain('circle');
+    // Unless the person asks for it in their own words.
+    ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none', wish: 'Stop the picture on the smile' }, director([], 'portrait', offered), live()));
+    expect(offered.at(-1)).toContain('portrait');
   });
 
   it('never looks at a part that was left out', async () => {
