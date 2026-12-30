@@ -19,7 +19,7 @@ import { TemplateReelService } from '../src/features/reels/main/templateReelServ
 import type { ReelApproachId } from '../src/features/reels/shared/reelApproaches';
 import { REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
 import { captureSourceFrame } from '../src/main/freezeFrame';
-import { extractContactSheet, extractVideoFrames, tileFrames } from '../src/main/videoFrameAnalysis';
+import { extractCloseLook, extractContactSheet, extractVideoFrames, tileFrames } from '../src/main/videoFrameAnalysis';
 import { CLAUDE_CODE_CHAT_MODEL_ID } from '../src/shared/agentChat';
 
 /**
@@ -47,7 +47,7 @@ describe.skipIf(!file)('directed reels', () => {
       readVoice: async (path, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath: path, filePath, startMs: fromMs, endMs: fromMs + durationMs, signal, band: VOICE_BAND }))?.full ?? null,
       readFrameRate: async (path, filePath) => (await measureExportedFile({ ffmpegPath: path, filePath }))?.frameRate ?? null,
       extractFrames: extractVideoFrames, extractSheet: extractContactSheet, ffmpegPath: async () => ffmpegPath,
-      direct: { tile: tileFrames, still: captureSourceFrame, drawEdit: async (project, timestampsMs) => { const drawn = await renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs }); return drawn.success ? drawn.frames : null; } }
+      direct: { tile: tileFrames, closeLook: extractCloseLook, still: captureSourceFrame, drawEdit: async (project, timestampsMs) => { const drawn = await renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs }); return drawn.success ? drawn.frames : null; } }
     });
     // One file for each set, so several runs can work side by side.
     const setFile = (set: string): string => join(out, 'projects', `${set}.json`), sets: Record<string, string> = {};

@@ -142,11 +142,11 @@ describe('a directed reel', () => {
     expect(freshSignatures([])).toHaveLength(REEL_SIGNATURES.length);
   });
 
-  it('knows where the face is in the finished picture', () => {
-    const box = { left: 0.6, top: 0.1, right: 0.8, bottom: 0.9 }, wideClip = clip('c1');
-    expect(closeLookAt({ area: null, point: { x: 0.5, y: 0.5 }, zoom: 1 }, box, wideClip, true)).toEqual({ x: expect.closeTo(0.7), y: expect.closeTo(0.3) });
-    // In the right half, twice as close, the same face is somewhere else.
-    expect(closeLookAt({ area: { x: 0.5, y: 0, width: 0.5, height: 1 }, point: { x: 0.7, y: 0.3 }, zoom: 1 }, box, wideClip, true)).toEqual({ x: expect.closeTo(0.75), y: expect.closeTo(0.3) });
+  it('looks at faces as large as they will be in the finished picture', () => {
+    const box = { left: 0.6, top: 0.1, right: 0.8, bottom: 0.9 };
+    // Two pixels of a 4K clip become one.
+    expect(closeLookAt({ area: null, zoom: 1 }, box, clip('c1', { width: 3840, height: 2160 }), true, 560)).toEqual({ sizePx: 1120, at: { x: expect.closeTo(0.7), y: expect.closeTo(0.307, 2) } });
+    expect(closeLookAt({ area: null, zoom: 2 }, box, clip('c1'), true, 560).sizePx).toBe(280);
   });
 
   it('comes close to people who are far away, as far as the picture stays sharp', () => {

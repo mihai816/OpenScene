@@ -69,7 +69,7 @@ type Dependencies = {
    */
   readonly arrange?: (input: ArrangeInput) => Promise<Arranged>;
   /** What a directed reel needs to see its own draft. */
-  readonly direct?: Pick<DirectedDependencies, 'drawEdit' | 'tile'> & { readonly still: typeof captureSourceFrame };
+  readonly direct?: Pick<DirectedDependencies, 'closeLook' | 'drawEdit' | 'tile'> & { readonly still: typeof captureSourceFrame };
   /** The tempo of a song on Instagram, or null when it cannot be measured. */
   readonly songTempo?: (songId: string, signal: AbortSignal) => Promise<SongTempo | null>;
 };

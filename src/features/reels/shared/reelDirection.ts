@@ -99,11 +99,10 @@ function pointFor(box: Box, seen: { readonly width: number; readonly height: num
   return { x: clamp((box.left + box.right) / 2, 0, 1), y: clamp(tall <= seen.height ? (box.top + box.bottom) / 2 : box.top - headroom + seen.height / 2, 0, 1) };
 }
 
-/** Where the face, or else the middle of the subject, is in the finished picture, as parts of it. */
-export function closeLookAt(picture: Pick<DirectedPicture, 'area' | 'point' | 'zoom'>, box: Box, clip: DirectedClip, wide: boolean): { readonly x: number; readonly y: number } {
-  const seen = seenPart(clip, picture.area, wide, picture.zoom), left = clamp(picture.point.x - seen.width / 2, 0, 1 - seen.width), top = clamp(picture.point.y - seen.height / 2, 0, 1 - seen.height);
-  const x = clamp(((box.left + box.right) / 2 - left) / seen.width, 0, 1), y = clamp((box.top + Math.min(0.2, (box.bottom - box.top) / 2) - top) / seen.height, 0, 1), area = picture.area ?? { x: 0, y: 0, width: 1, height: 1 };
-  return { x: area.x + x * area.width, y: area.y + y * area.height };
+/** The part of the clip in which its face, or else the middle of its subject, can be judged: as many of its pixels as fill `shownPx` of the finished picture. */
+export function closeLookAt(picture: Pick<DirectedPicture, 'area' | 'zoom'>, box: Box, clip: DirectedClip, wide: boolean, shownPx: number): { readonly sizePx: number; readonly at: { readonly x: number; readonly y: number } } {
+  const frame = FRAMES[wide ? 'wide' : 'tall'], cover = Math.max(frame.width * (picture.area?.width ?? 1) / clip.width, frame.height * (picture.area?.height ?? 1) / clip.height) * picture.zoom, sizePx = Math.round(shownPx / cover);
+  return { sizePx, at: { x: (box.left + box.right) / 2, y: clamp(box.top + Math.min((box.bottom - box.top) / 2, sizePx / clip.height * 0.4), 0, 1) } };
 }
 
 /** Beats before the high point are moved a little so that its great instant, `lead` beats into the shot, falls where the song gets louder. */

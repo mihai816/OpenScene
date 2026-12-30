@@ -3,7 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { isClaudeCodeModel } from '../../../main/claudeFootageModel';
 import type { FootageModel } from '../../../main/footageIndex';
 import { VisualCueError } from '../../../main/visualCueFinder';
-import type { ContactSheet, ExtractedFrame, extractContactSheet } from '../../../main/videoFrameAnalysis';
+import type { ContactSheet, extractCloseLook, ExtractedFrame, extractContactSheet } from '../../../main/videoFrameAnalysis';
 import type { LocalProjectSnapshot } from '../../../shared/timelineTypes';
 import { VISIBLE_FLICKER } from '../../../shared/clipFlicker';
 import { touchesLeftOut } from '../../../shared/leftOut';
@@ -25,7 +25,8 @@ export type DirectedDependencies = {
   readonly extractSheet: typeof extractContactSheet;
   /** Pictures of an edit as the export draws them. */
   readonly drawEdit: (project: LocalProjectSnapshot, timestampsMs: readonly number[]) => Promise<readonly ExtractedFrame[] | null>;
-  readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean; readonly cut?: { readonly sizePx: number; readonly at: readonly { readonly x: number; readonly y: number }[] }; readonly firstNumber?: number }) => Promise<ContactSheet | null>;
+  readonly closeLook: typeof extractCloseLook;
+  readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean | readonly number[] }) => Promise<ContactSheet | null>;
 };
 export type DirectedRequest = {
   readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
@@ -89,13 +90,24 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
     const frames = await deps.drawEdit({ ...project, timeline: made.timeline }, times);
     if (!frames || frames.length !== times.length) return null;
     const sheets = await Promise.all(Array.from({ length: Math.ceil(reel.shots.length / SHOTS_PER_SHEET) }, (_, index) => deps.tile({ ffmpegPath, frames: frames.slice(index * SHOTS_PER_SHEET * INSTANTS, (index + 1) * SHOTS_PER_SHEET * INSTANTS), columns: INSTANTS, widthPx: wide ? 312 : 190, numbers: false })));
-    // A face that is out of focus looks fine in a small picture, so one part of each shot is shown as large as it is.
-    const looks = reel.shots.map((shot, index) => {
-      const part = shot.pictures.at(-1)!, moment = log.moments.find(item => item.id === part.moment)!, clip = measured.find(item => item.assetId === part.assetId)!;
-      const reached = (moment.keyMs - part.sourceStartMs) / Math.max(1, part.sourceEndMs - part.sourceStartMs), instant = Math.round(Math.min(1, Math.max(0, reached)) * (INSTANTS - 1));
-      return { frame: frames[index * INSTANTS + instant]!, at: closeLookAt(part, moment.box, clip, wide) };
-    });
-    const near = await Promise.all(Array.from({ length: Math.ceil(looks.length / CLOSE_LOOKS) }, (_, index) => { const some = looks.slice(index * CLOSE_LOOKS, (index + 1) * CLOSE_LOOKS); return deps.tile({ ffmpegPath, frames: some.map(look => look.frame), columns: 4, widthPx: CLOSE_SHOWN_PX, cut: { sizePx: CLOSE_PX, at: some.map(look => look.at) }, firstNumber: index * CLOSE_LOOKS + 1 }); }));
+    // A face that is out of focus looks fine in a small picture, so one part of each shot is shown as large as it will be. The reel does not depend on it.
+    const looks: { readonly number: number; readonly frame: ExtractedFrame }[] = [], waiting = [...reel.shots.entries()];
+    const look = async (): Promise<void> => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const [index, shot] = next, part = shot.pictures.at(-1)!, moment = log.moments.find(item => item.id === part.moment), clip = measured.find(item => item.assetId === part.assetId);
+        if (!moment || !clip || signal.aborted) continue;
+        const opened = await deps.openClip(project, clip.assetId);
+        if (!opened) continue;
+        try {
+          const { sizePx, at } = closeLookAt(part, moment.box, clip, wide, CLOSE_PX), instant = Math.min(part.sourceEndMs - 100, Math.max(part.sourceStartMs + 100, moment.keyMs));
+          const frame = await deps.closeLook({ ffmpegPath, filePath: opened.filePath, timeMs: instant + opened.fromMs, sizePx, at, widthPx: CLOSE_SHOWN_PX });
+          if (frame) looks.push({ number: index + 1, frame });
+        } catch { signal.throwIfAborted(); } finally { await opened.file.close(); }
+      }
+    };
+    await Promise.all([look(), look(), look()]);
+    looks.sort((left, right) => left.number - right.number);
+    const near = await Promise.all(Array.from({ length: Math.ceil(looks.length / CLOSE_LOOKS) }, (_, index) => { const some = looks.slice(index * CLOSE_LOOKS, (index + 1) * CLOSE_LOOKS); return deps.tile({ ffmpegPath, frames: some.map(item => item.frame), columns: 4, numbers: some.map(item => item.number) }).catch(() => null); }));
     return [...sheets, ...near].filter(item => item !== null);
   };
   const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, draft, onProgress: fraction => onProgress('directing', fraction) });
