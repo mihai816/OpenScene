@@ -31,7 +31,7 @@ export type DirectedDependencies = {
 export type DirectedRequest = {
   readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
   /** One song, or several to choose from for these clips. */
-  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap }[]; readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[]; readonly recent: readonly ReelSignatureId[];
+  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap }[]; readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[]; readonly recent: readonly ReelSignatureId[]; readonly lately: readonly ReelApproachId[];
   readonly onProgress: (stage: 'watching' | 'directing', fraction: number) => void;
 };
 export type DirectedPlanned = { /** The song that was used, by its file. */ readonly songId: string | null; readonly songWhy: string; readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
@@ -110,7 +110,7 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
     const near = await Promise.all(Array.from({ length: Math.ceil(looks.length / CLOSE_LOOKS) }, (_, index) => { const some = looks.slice(index * CLOSE_LOOKS, (index + 1) * CLOSE_LOOKS); return deps.tile({ ffmpegPath, frames: some.map(item => item.frame), columns: 4, numbers: some.map(item => item.number) }).catch(() => null); }));
     return [...sheets, ...near].filter(item => item !== null);
   };
-  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, draft, onProgress: fraction => onProgress('directing', fraction) });
+  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, lately: request.lately, draft, onProgress: fraction => onProgress('directing', fraction) });
   return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(made.reel) };
 }
 

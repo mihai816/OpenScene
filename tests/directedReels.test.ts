@@ -12,7 +12,7 @@ import type { DirectedReel } from '../src/features/reels/shared/reelDirection';
 import { REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
-let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, ids: string[], drawn: number, looked: number, numbered: (readonly number[])[], watched: number[];
+let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, ids: string[], drawn: number, looked: number, numbered: (readonly number[])[], requests: string[], watched: number[];
 const live = (): AbortSignal => new AbortController().signal, CLAUDE = 'local-cli:claude-code/opus';
 const ok = <T extends { readonly success: boolean }>(value: T): Extract<T, { success: true }> => { if (!value.success) throw new Error(JSON.stringify(value)); return value as Extract<T, { success: true }>; };
 
@@ -21,7 +21,7 @@ beforeEach(async () => {
   projects = new ProjectStore(join(root, 'projects'));
   library = new AssetLibraryStore(join(root, 'projects'), projects);
   const { id } = await projects.create({ name: 'Footage' });
-  ids = []; drawn = 0; looked = 0; numbered = []; watched = [];
+  ids = []; drawn = 0; looked = 0; numbered = []; requests = []; watched = [];
   for (let index = 0; index < 9; index += 1) {
     const path = join(root, `clip-${index}.mp4`), file = await open(path, 'w');
     await file.write(Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x32, index])); await file.close();
@@ -53,8 +53,8 @@ function director(asked: string[], signature?: string, offered: string[][] = [])
   let plans = 0;
   const shot = (id: string, beats: number, hold = 'none'): object => ({ pictures: [{ moment: id, fromSeconds: 2, closer: false }], layout: 'whole', beats, join: 'cut', push: 'none', slow: false, hold, hear: 'under', why: '' });
   return { identity: CLAUDE, handle: { invoke: async (messages: readonly { readonly content: unknown }[], { localOllamaJsonSchema: { required, properties } }: { localOllamaJsonSchema: { required: string[]; properties: Record<string, { enum?: string[] }> } }) => {
-    if (properties.signature?.enum) offered.push(properties.signature.enum);
     const says = JSON.stringify(messages[1]!.content);
+    if (properties.signature?.enum) { offered.push(properties.signature.enum); requests.push(says); }
     if (required.includes('about')) { asked.push('people'); return new AIMessage(JSON.stringify({ people: ['one in red'], about: 'A walk.' })); }
     if (required.includes('moments')) { asked.push('log'); const pages = says.match(/Page \d+: clip/gu)!.length; return new AIMessage(JSON.stringify({ moments: Array.from({ length: pages }, (_, index) => ({ page: index + 1, from: 2, to: 13, key: 6, does: 'Walks and smiles', people: ['one in red', 'somebody made up'], size: 'medium', role: 'doing', energy: 6, beauty: 6, feeling: 6, camera: 'still', moves: 'none', left: 30, top: 10, right: 60, bottom: 90, flaw: 'blurred', bad: [13] })) })); }
     asked.push(required.includes('seen') ? 'review' : 'plan'); plans += 1;
@@ -92,10 +92,12 @@ describe('a reel directed by Claude', () => {
   it('does not offer the bold idea of a saved reel again', async () => {
     const reels = service(), offered: string[][] = [], first = ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([], 'portrait', offered), live()));
     expect(offered.at(-1)).toContain('portrait');
+    expect(requests.at(-1)).not.toContain('The last reels of this person were told as');
     // A plan nobody saved does not count.
     ok(await reels.create({ projectId: project.id, planId: first.planId }, live()));
     ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([], 'circle', offered), live()));
     expect(offered.at(-1)).not.toContain('portrait');
+    expect(requests.at(-1)).toContain('The last reels of this person were told as building.');
     expect(offered.at(-1)).toContain('circle');
     // Unless the person asks for it in their own words.
     ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none', wish: 'Stop the picture on the smile' }, director([], 'portrait', offered), live()));
