@@ -238,7 +238,9 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   const besides = shots.findIndex((shot, index) => index > 0 && shot.layout !== 'whole' && shots[index - 1]!.layout !== 'whole');
   if (besides > 0) should(`Shots ${besides} and ${besides + 1} both show several pictures. Put one that fills the screen between them.`);
   if (shots[peak]!.layout !== 'whole') should('The high point shares the screen with other pictures. It should fill it.');
-  if (peak < shots.length * 0.4) should(`The high point is shot ${peak + 1} of ${shots.length}. That is early: the rest of the reel can only get weaker.`);
+  const whole = shots.at(-1)!.endMs, topMs = shots[peak]!.startMs + lead * 60_000 / facts.song.bpm;
+  if (topMs < whole * 0.48) should(`The high point comes after ${Math.round(topMs / 1000)} of ${Math.round(whole / 1000)} s. That is early: the rest can only get weaker. Bring it at about two thirds, on a later rise of the song or from another start, with more before it and less after it.`);
+  if (topMs > whole * 0.88) should('The high point comes so late that nothing can answer it. Leave time for what it did to people.');
   if (long[peak]! < middle * 0.95) should('The high point is shorter than most shots. Give it room.');
   if (long.at(-1)! < middle) should('The last shot is shorter than most. Let it stay, so that it feels like an ending.');
   // With a rise in reach, the high point belongs on it.

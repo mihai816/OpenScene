@@ -100,6 +100,12 @@ describe('a directed reel', () => {
     expect(said(good, { ...views, moments: views.moments.map(item => ({ ...item, energy: 8 })) })).not.toContain('nobody');
   });
 
+  it('wants the high point at about two thirds of the time, not of the shots', () => {
+    expect(said(good)).not.toContain('That is early');
+    // The same number of shots before it, but short ones.
+    expect(said({ ...good, peakShot: 5, shots: [4, 4, 4, 4, 14, 10, 14, 10].map((beats, index) => shot(`M${index + 1}`, { beats })) })).toContain('That is early');
+  });
+
   it('comes close to people who are far away, as far as the picture stays sharp', () => {
     const far = { ...facts, moments: moments.map(item => ({ ...item, people: ['one'], box: { left: 0.4, top: 0.4, right: 0.5, bottom: 0.55 } })) }, close = { ...good, shots: good.shots.map(item => ({ ...item, pictures: [{ ...item.pictures[0]!, closer: true }] })) };
     expect(said(good, far)).toContain('People are small in shots 1, 2');
