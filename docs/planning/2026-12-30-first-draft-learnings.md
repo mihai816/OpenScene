@@ -1,6 +1,6 @@
 # What makes a first draft score 7 or 8
 
-Status on 30 December 2026: learnings from 81 test reels, all scored by the user. Nothing here is built in the app yet. Round 3 (10 more reels) is made and waiting for scores; its results belong in [what is not settled](#what-is-not-settled).
+Status on 30 December 2026: learnings from 91 test reels, all scored by the user. Nothing here is built in the app yet. Round 3 was made to this recipe and scored 8.3 on average, with the first three 9s. What it added is in [round 3](#round-3-the-recipe-tried-out).
 
 ## In short
 
@@ -9,22 +9,24 @@ Status on 30 December 2026: learnings from 81 test reels, all scored by the user
 3. **Cut plainly most of the time, and change scene with a slow, silent transition three to five times.** OpenScene's drafts have none.
 4. **Give a reel one main idea and at most two helpers.** One effect repeated on every cut is tiring; no effect at all is "nothing special".
 5. **Mostly lifting, with real human moments in between,** and both people on screen for about the same time.
-6. **Build to one peak.** The strongest reaction of all 81 reels was to the music stopping and a friend's real voice being heard.
+6. **Build to one peak.** The strongest reaction in rounds 1 and 2 was to the music stopping and a friend's real voice being heard.
+7. **Start with somebody arriving, on an early part of the song.** Not in the middle of a repetition, and not in the middle of the song. This was the most common complaint of round 3.
 
 Rule 1, rule 2 and part of rule 5 are changes to defaults and to how moments are chosen. They need no new effects, so they come first.
 
 ## Where this comes from
 
-| | Round 1 | Round 2 |
-|---|---|---|
-| Reels | 50 | 31 |
-| Average score | 4.3 | 7.5 |
-| Scored 7 or more | 3 | 30 |
-| Scored 8 | 0 | 16 |
-| Middle shot length | 2.8 s | 4.3 s |
-| Length of a reel | 33 s | 45 s |
-| Colour | Graded, many with strong filters | Close to the camera's own |
-| Transition sounds | Most reels with transitions | None |
+| | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| Reels | 50 | 31 | 10 |
+| Average score | 4.3 | 7.5 | 8.3 |
+| Scored 7 or more | 3 | 30 | 10 |
+| Scored 8 or more | 0 | 16 | 10 |
+| Scored 9 | 0 | 0 | 3 |
+| Middle shot length | 2.8 s | 4.3 s | 4.3 s |
+| Length of a reel | 33 s | 45 s | 53 s |
+| Colour | Graded, many with strong filters | Close to the camera's own | The same |
+| Transition sounds | Most reels with transitions | None | None |
 
 All reels were cut from the same day of filming: two friends training, 4K at 25 pictures a second, on a tripod.
 
@@ -45,8 +47,8 @@ These are the values a first draft should start from.
 | Helpers | Two at most, each once or twice, never next to each other | "On every frame this is too much" |
 | Lifting | At least 60% of the time (a proposed value, not measured) | "We need more lifting in the videos, it only feels like a bloopers reel" |
 | Screen time | 45 to 55% for each of two people | Asked for by the user |
-| Repetitions | The turn of the movement lands on a beat, without changing the speed | "Good song sync" was the most frequent praise: 34 of 81 reels |
-| Opening | A calm scene of 3 to 5 s; the song starts far away and opens at the first cut | "Starts too sudden", said about two reels, and "bad start" about a third |
+| Repetitions | The turn of the movement lands on a beat, without changing the speed | "Good song sync" was the most frequent praise in rounds 1 and 2: 34 of 81 reels |
+| Opening | Somebody walks in, sits down or gets ready. 5 to 8 s before the first heavy repetition. The song from its own beginning or an early quiet part | See [round 3](#round-3-the-recipe-tried-out). Fading in the middle of a song did not work |
 | Peak | One, at about two thirds | |
 | Ending | Both people together, not the last clip filmed | |
 
@@ -128,7 +130,7 @@ Checked in `dev` at `0ddd4a0`. The branch `refactor/feature-modules` moves these
 | No cut-off heads | Not checked | |
 | Length | 30 s unless chosen | `ReelTemplateStudio.tsx` |
 
-Opening on the best moment was a deliberate choice: the first second decides whether a stranger stays. But the user marked reels down for starting suddenly. A calm scene *with a face in it* may serve both; most of round 3 tries it.
+Opening on the best moment was a deliberate choice: the first second decides whether a stranger stays. But the user marked reels down for starting suddenly. Somebody arriving may serve both: it is calm, and something happens in it.
 
 ## Order of work
 
@@ -138,12 +140,13 @@ Each step ends with drafts from the same clips, scored by the user. A step that 
 - `original` as the look everywhere; a look only when somebody picks it
 - 4 s for a usual shot and up to 7 s for a long one; 6 beats allowed next to 2, 4 and 8
 - 45 s as the starting length
-- a calm opening with a face, an ending with everybody in it
+- an opening in which somebody arrives, an ending with everybody in it
+- the song from one of its own beginnings; never faded in from the middle
 - *Clean cut* as the usual choice in "Your own words", without words on screen
 - no sweeps in the built-in beats
 
 **Step 2: better moments.**
-- for every moment, note: lifting, effort, helping, laughing, waiting; who is in it; is the head whole; is the weight visible
+- for every moment, note: arriving, lifting, effort, helping, laughing, waiting; who is in it; is the head whole; is the weight visible
 - find who is who in every template, not only the repetition ones
 - keep to 60% lifting and 45 to 55% screen time while choosing, not afterwards
 - move the start of a shot so that the turn of the repetition lands on a beat
@@ -153,7 +156,7 @@ Each step ends with drafts from the same clips, scored by the user. A step that 
 - a silent slide and a change through blur, in both the preview and the export
 - a storyboard may ask for 3 to 5, when the exercise changes
 
-**Step 4: the peak.**
+**Step 4: the peak.** Round 3 makes this more important than step 3.
 - separate the voices, find the clear ones, let the user hear and confirm them
 - stop the song there, once, and bring it back on the beat
 - the freeze that presents a person
@@ -178,32 +181,58 @@ The app can test most of this itself and repair what fails, once, before showing
 | Cut-off heads | None in shots that show a face |
 | Repeated moments | None |
 | Loudest lift of the song | Within one beat of the peak |
-| First cut | After 2.5 s or more |
+| First shot | Somebody arrives or gets ready; not in the middle of a repetition |
+| First heavy repetition | After 5 s or more |
 | Last shot | Everybody, or the best reaction |
 
 Passing does not make a reel good. The reels of round 2 were made to most of these rules and scored 6 to 8. The check keeps a draft from being bad; it does not make it outstanding.
 
-## From 8 to 9
+## Round 3: the recipe tried out
 
-The user on several reels that got an 8: "good, but not outstanding", and "I don't have enough knowledge to point out why". A reading of the notes, not a result:
+Ten reels, each with one main idea, at most two helpers, about 4 s per shot, natural colour and equal screen time. Every one scored 8 or 9.
 
-- **Contrast.** Most reels are equally good from start to end. The one that got a "wow" goes from loud to silent to loud.
-- **A person, not a pattern.** The praise for that moment was "very real and with energy and emotion". Nobody praised an effect that way.
-- **A reason for the order.** The good-day format, the freeze that presents somebody and the living page all tell the viewer what they are looking at.
+**What the three 9s have in common**
 
-Round 3 tests this with ten reels, each with a calm start, one peak and a payoff.
+| | The three 9s | The seven 8s |
+|---|---|---|
+| Song | AC/DC in all three | AC/DC in two, metal in four, house in one |
+| Kinds of effect | Two or three | One or two in most |
+| Music stops for a voice | Two of three | One, only at the end |
+| Several pictures at once | Two of three | Two, counting the page |
+| Walking past the camera | Two of three | Three |
+
+They mix things. None of them is built on a single trick repeated, and none is without one. The reel with only story and straight cuts got: "very good fundamentals but doesn't have that extra pop that those special effects add". The page got: "it lacks the real talk moment".
+
+The song may be part of it. AC/DC also had the best average in round 2, by a little (7.7 against 7.5). The two cannot be told apart yet.
+
+**Starts were the weak spot.** Seven of ten were marked "bad start", among them two of the 9s.
+
+| | Strong start (3) | Bad start (7) |
+|---|---|---|
+| First picture | Somebody sits down, gets ready or talks | In six of seven: already in the middle of a set, sitting still, or stretching |
+| First heavy repetition | After 5 to 8 s | After 0 to 4 s in most |
+| Song | From an early part of the song, at a calmer place | In five of seven: faded in from the middle |
+
+One reel had the same first picture as a strong start and was still marked bad: it went to a heavy bench press after 4 s instead of 8.
+
+**A voice has to be good, not only real.** Shouting during a last repetition was "not great", although it was the loudest voice by measurement. A complete, funny or proud sentence worked. The user should pick the voice.
+
+**A joke needs a short reel.** A reel that asks a question at the start and answers it at the end was liked for its continuity, with the worry that nobody waits a minute for the answer.
 
 ## Filming that makes this easier
 
 - Walk past the camera at the end of a set, close enough to fill the picture.
 - Leave the camera running after the last repetition. The best moments were there.
 - Step back or use a wider lens: heads and bars are cut off in many bench and dip clips.
+- Film the arrival: start recording before anybody sits down.
+- Ask a question at the start of the day and answer it at the end. That gives a reel a reason to be watched to the end.
 - Say something in every session, close to the camera. A small microphone would help more than any effect.
 - Keep the tripod in one place for both people. Then their repetitions can be matched.
 
 ## What is not settled
 
-- **Round 3 is not scored.** Its answers may change the order of work above.
+- **The start.** Round 4 (five reels) tries the arriving start and is waiting for scores.
+- **The song or the mix.** All three 9s use the same song.
 - **Other footage.** All of this comes from one gym, one day, two people, wide format. It has not been tried on street clips or in tall format.
 - **Other viewers.** The score is the maker's own. How strangers react, and whether a calm opening costs views, is unknown.
 - **The song.** Only one song was disliked outright. Rock, metal and house scored about the same in round 2, so the choice of song may matter less than how it is used.
