@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement
 import { LOCAL_CHAT_MODEL_IDS } from '../../../shared/agentChat';
 import { beatWav } from '../shared/beatSynth';
 import { CLIP_SOUNDS, needsModel, REEL_SOUNDS, REEL_STYLES, REEL_TEMPLATES, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplate, type ReelTemplateId } from '../shared/reelTemplates';
-import { isReelDraft, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../shared/reelTemplateTypes';
+import { REEL_APPROACHES, type ReelApproachId } from '../shared/reelApproaches';
+import { isReelDraft, REEL_DIRECTED, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelShape, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../shared/reelTemplateTypes';
 import { FEEL_GOOD, REEL_FEEL_GOOD } from '../shared/reelVoice';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { REEL_FRAMINGS, type ReelFraming } from '../shared/reelFraming';
@@ -25,15 +26,17 @@ import './reelTemplateStudio.css';
 const STAGES: Record<ReelTemplateStage, string> = { 'analyzing-footage': 'Watching the clips…', planning: 'Planning the cuts…', 'copying-media': 'Building the reel…' };
 /** 0 is as short as the format allows. The choice is kept, because people mostly make videos of about the same length. */
 const LENGTH_KEY = 'openscene-reel-seconds', USUAL_SECONDS = 30;
-const savedLength = (): number => {
-  try { const kept = localStorage.getItem(LENGTH_KEY), value = Number(kept); return kept !== null && (value === 0 || REEL_SECONDS.choices.some(item => item === value)) ? value : USUAL_SECONDS; } catch { return USUAL_SECONDS; }
+/** A directed reel is as long as the clips are good for, unless somebody says how long. */
+const DIRECTED_LENGTH_KEY = 'openscene-reel-directed-seconds';
+const savedLength = (key: string, usual: number): number => {
+  try { const kept = localStorage.getItem(key), value = Number(kept); return kept !== null && (value === 0 || REEL_SECONDS.choices.some(item => item === value)) ? value : usual; } catch { return usual; }
 };
 /** The last reel of each project outlives this page, so leaving and coming back finds it, and the versions to choose from. */
 const latestJobs = new Map<string, string>();
 const deletedVersions = new Set<string>();
 const NONE: ReadonlySet<string> = new Set();
 /** The format is a choice like any other: a template, or whatever fits what was asked for. */
-type Format = ReelTemplateId | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
+type Format = ReelTemplateId | typeof REEL_DIRECTED | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
 /** Reels that are made for the Instagram song of their project, and so take it over. */
 const songJobs = new Set<string>();
 /** What each reel was made from, to make the same one with other opening words. */
@@ -41,6 +44,7 @@ const madeFrom = new Map<string, ReelTemplateStartInput>();
 
 /** Each template drawn as its own rhythm: the shots along the bottom, the picture above. */
 const PICTURES: Record<Format, { readonly beats: readonly number[]; readonly big: string; readonly grid?: true }> = {
+  [REEL_DIRECTED]: { beats: [4, 3, 2, 4, 2, 1, 2, 7, 3, 5], big: '✦' },
   [REEL_DRAFT]: { beats: [3, 1, 2, 1, 1, 4], big: '“…”' },
   [REEL_FEEL_GOOD]: { beats: [3, 2, 2, 2, 5], big: '☺ ♥' },
   'who-did-it-best': { beats: [1, 1, 1, 1, 3, 3, 3, 7], big: '1 2 3', grid: true },
@@ -142,13 +146,14 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const videos = useMemo(() => (project?.assets ?? []).filter(asset => asset.kind === 'video'), [project?.assets]);
   const labels = useMemo(() => shortNames(videos.map(video => video.displayName)), [videos]);
   const songs = (project?.assets ?? []).filter(asset => asset.kind === 'audio');
-  const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', REEL_DRAFT), own = isReelDraft(templateId), feelGood = templateId === REEL_FEEL_GOOD;
+  const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', localChatRuntime === 'claude-code' ? REEL_DIRECTED : REEL_DRAFT), directed = templateId === REEL_DIRECTED, own = directed || isReelDraft(templateId), feelGood = templateId === REEL_FEEL_GOOD;
   const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
   const [leftOut, setLeftOut] = useReelChoice(projectId, 'leftOut', NONE), [onlyClip, setOnlyClip] = useReelChoice(projectId, 'onlyClip', '');
   const [wish, setWish] = useReelChoice(projectId, 'wish', '');
   const [versions, setVersions] = useReelChoice(projectId, 'versions', 1), [picked, setPicked] = useReelChoice(projectId, 'picked', ''), [removing, setRemoving] = useState<'' | 'ask' | 'busy' | 'failed'>('');
-  const [seconds, setSeconds] = useState(savedLength);
-  const chooseLength = (value: number): void => { setSeconds(value); try { localStorage.setItem(LENGTH_KEY, String(value)); } catch { /* It still counts for this reel. */ } };
+  const [approach, setApproach] = useReelChoice(projectId, 'approach', ''), [shape, setShape] = useReelChoice(projectId, 'shape', '');
+  const [templateSeconds, setTemplateSeconds] = useState(() => savedLength(LENGTH_KEY, USUAL_SECONDS)), [directedSeconds, setDirectedSeconds] = useState(() => savedLength(DIRECTED_LENGTH_KEY, 0)), seconds = directed ? directedSeconds : templateSeconds;
+  const chooseLength = (value: number): void => { (directed ? setDirectedSeconds : setTemplateSeconds)(value); try { localStorage.setItem(directed ? DIRECTED_LENGTH_KEY : LENGTH_KEY, String(value)); } catch { /* It still counts for this reel. */ } };
   const { song } = useInstagramSong(project?.id);
   const [copied, setCopied] = useState<string | null>(null);
   const [hook, setHook] = useReelChoice(projectId, 'hook', ''), [ending, setEnding] = useReelChoice(projectId, 'ending', ''), [weight, setWeight] = useReelChoice(projectId, 'weight', '');
@@ -165,10 +170,10 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const filled = (line: string): string => line.replaceAll('{count}', String(Math.max(chosen.length, minClips))).replaceAll('{seconds}', '…');
   const running = job?.state === 'running', busy = starting || running || removing === 'busy';
   /** Reps can be counted in whatever is made from own words too. */
-  const asksWeight = own || templateId === 'count-the-reps';
+  const asksWeight = own && !directed || templateId === 'count-the-reps';
   const usualFraming: ReelFraming = template?.framing ?? 'fill';
   /** A format without words on screen: the two fields for words stay, switched off, and say why. */
-  const wordless = template?.wordless === true, noWords = 'This format shows no words on screen.';
+  const wordless = directed || template?.wordless === true, noWords = 'This format shows no words on screen.';
   /** The reel that was told to stop. That takes a moment, and without a word people press again. */
   const [stopping, setStopping] = useState('');
   const modelId = localChatRuntime ? `${LOCAL_CHAT_MODEL_IDS[localChatRuntime]}${localChatModel ? `/${localChatModel.id}` : ''}` : selectedModel.id;
@@ -235,7 +240,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     projectId, templateId, ...(own && chosen.length === videos.length ? {} : { assetIds: chosen.map(video => video.id) }), ...(wish.trim() ? { wish: wish.trim() } : {}),
     ...(hook.trim() && !wordless ? { hook: hook.trim() } : {}), ...(ending.trim() && !wordless ? { ending: ending.trim() } : {}), ...(asksWeight && weight.trim() ? { weight: weight.trim() } : {}),
     ...(sound.startsWith('song:') ? { musicAssetId: sound.slice(5) } : sound ? { sound: sound as ReelSoundId | 'none' } : song ? { instagramSongId: song.id } : {}),
-    ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}), ...(clipSound ? { clipSound: clipSound as ClipSound } : {}), ...(style && template?.styles ? { style: style as ReelStyle } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
+    ...(directed ? { ...(approach ? { approach: approach as ReelApproachId } : {}), ...(shape ? { shape: shape as ReelShape } : {}) } : { ...(look ? { look } : {}), ...(framing ? { framing: framing as ReelFraming } : {}) }), ...(clipSound && (!directed || clipSound === 'off') ? { clipSound: clipSound as ClipSound } : {}), ...(style && template?.styles ? { style: style as ReelStyle } : {}), ...(seconds ? { seconds } : {}), ...(versions > 1 ? { versions } : {}), ...(modelReady ? { modelId, ...(providerConfig.ollamaBaseUrl ? { ollamaBaseUrl: providerConfig.ollamaBaseUrl } : {}) } : {})
   });
   const make = async (input: ReelTemplateStartInput): Promise<void> => {
     if (busy || !project) return;
@@ -274,6 +279,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     : chosen.length > most ? t('Choose {count} clips or fewer.', { count: most })
     : unreadable ? t('{name} cannot be read. Take it out or choose another file.', { name: unreadable.displayName })
     : needed.some(asset => !asset.metadata) ? t('Reading your files…')
+    : directed && !(modelReady && localChatRuntime === 'claude-code') ? t('A directed reel needs Claude Code. Choose it in step 4, or choose another format.')
     : own && !modelReady ? t('Choose a model first, such as Claude Code. It has to see your videos.')
     : template && needsModel(template) && !modelReady ? t('This template needs a model that can see pictures. Choose one in the chat model menu.') : '';
   const soundId = (REEL_SOUNDS.find(item => item.id === (sound || template?.sound))?.id ?? null);
@@ -333,8 +339,12 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
       <h2 id="reel-step-template"><span aria-hidden="true">1</span>{t('Say what you want and choose a format')}</h2>
       <Textarea rows={3} value={wish} maxLength={REEL_WISH_LIMIT} disabled={busy} aria-label={t('What should the video be about? (optional)')}
         placeholder={t('Optional. For example: a funny video of our weekend, end with the jump into the water.')} onChange={event => setWish(event.target.value)} />
-      <p>{t(feelGood ? 'OpenScene picks the format that carries a warm feeling, and keeps the words kind. What you write here still counts.' : own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
+      <p>{t(directed ? 'Claude watches every clip, decides how to tell it, looks at its own draft and improves it. One sentence is enough, and an empty box is fine too.' : feelGood ? 'OpenScene picks the format that carries a warm feeling, and keeps the words kind. What you write here still counts.' : own ? 'OpenScene picks the format, the clips and their order to match this. Leave it empty and it decides.' : modelReady ? 'The template sets the format, and the words on screen follow what you write here.' : 'The template sets the format. Choose a model in step 4 and the words on screen follow what you write here.')}</p>
       <div className="reel-templates" role="radiogroup" aria-labelledby="reel-step-template">
+        <button type="button" role="radio" className="reel-template" aria-checked={directed} disabled={busy} title={t('No template and no words on screen. It takes a few minutes the first time, and is quicker with the same clips.')} onClick={() => choose(REEL_DIRECTED)}>
+          <TemplatePicture id={REEL_DIRECTED} />
+          <strong>{t('Directed by Claude')}</strong><span>{t('Edited shot by shot like a person would: the best moments, on your song, with one idea.')}</span><small>{t('Best with')}: {t('Anything. The more different clips, the better.')}</small>
+        </button>
         <button type="button" role="radio" className="reel-template" aria-checked={templateId === REEL_DRAFT} disabled={busy} title={t('Everything below still works: clips, words, sound and look.')} onClick={() => choose(REEL_DRAFT)}>
           <TemplatePicture id={REEL_DRAFT} />
           <strong>{t('Your own words')}</strong><span>{t('Makes what you describe above, in the format that fits it best.')}</span><small>{t('Best with')}: {t('Anything. It looks at your clips and uses the best moments.')}</small>
@@ -349,6 +359,13 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <strong>{t(item.name)}</strong><span>{t(item.promise)}</span><small>{t('Best with')}: {t(item.footage)}</small>
         </button>)}
       </div>
+      {directed && <div className="reel-ways">
+        <strong id="reel-ways-title">{t('How to tell it')}</strong>
+        <div className="reel-studio__row" role="radiogroup" aria-labelledby="reel-ways-title">
+          {[{ id: '', name: 'Let Claude decide', hint: 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.' }, ...REEL_APPROACHES].map(item => <Button key={item.id} size="sm" role="radio" variant={approach === item.id ? 'primary' : 'default'} aria-checked={approach === item.id} disabled={busy} title={t(item.hint)} onClick={() => setApproach(item.id)}>{t(item.name)}</Button>)}
+        </div>
+        <span>{t(REEL_APPROACHES.find(item => item.id === approach)?.hint ?? 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.')}</span>
+      </div>}
       {feelGood && <details className="reel-film">
         <summary>{t('What to film for it')}: {t(FEEL_GOOD.name)}</summary>
         <ul>{FEEL_GOOD.film.map(tip => <li key={tip}>{t(tip)}</li>)}</ul>
@@ -382,21 +399,27 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
     <section aria-labelledby="reel-step-words">
       <h2 id="reel-step-words"><span aria-hidden="true">3</span>{t('Make it yours (optional)')}</h2>
       <div className="reel-fields">
-        <label title={t(wordless ? noWords : 'The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
+        {!directed && <><label title={t(wordless ? noWords : 'The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
           <Textarea rows={2} value={wordless ? '' : hook} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={wordless ? t('None') : template ? filled(template.hooks[0]!) : t('Written for your video')} onChange={event => setHook(event.target.value)} /></label>
         <label title={t(wordless ? noWords : 'The last words on screen. A question gets more comments.')}>{t('Closing words')}
-          <Input value={wordless ? '' : ending} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={template ? template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, minClips))) || t('None') : t('Fits the format')} onChange={event => setEnding(event.target.value)} /></label>
+          <Input value={wordless ? '' : ending} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={template ? template.ending.replaceAll('\n', ' ').replaceAll('{count}', single ? '10' : String(Math.max(chosen.length, minClips))) || t('None') : t('Fits the format')} onChange={event => setEnding(event.target.value)} /></label></>}
         {asksWeight && <label title={t(own ? 'Shown when the video counts repetitions.' : 'Shown in the opening and closing words. A number of reps means little without it.')}>{t('Weight')}
           <Input value={weight} maxLength={REEL_WEIGHT_LIMIT} disabled={busy} placeholder={t('For example +20 kg')} onChange={event => setWeight(event.target.value)} /></label>}
         <label title={t('The cuts follow the beat. With your own song, they follow its tempo.')}>{t('Sound')}
           <select className="os-ui-input" value={sound} disabled={busy} onChange={event => { preview.stop(); setSound(event.target.value); }}>
             {song && <option value="">{t('Instagram song')}: {song.title}</option>}
-            {!song && <option value="">{template?.ownMusic ? t('The sound of your clips') : template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
+            {!song && <option value="">{directed && songs.length > 1 ? t('The one of your songs that fits') : directed && songs[0] ? songs[0].displayName : template?.ownMusic ? t('The sound of your clips') : template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
             {REEL_SOUNDS.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
             {songs.map(song => <option key={song.id} value={`song:${song.id}`}>{song.displayName}</option>)}
             <option value="none">{t('No music')}</option>
           </select></label>
-        <label title={t('The colour and detail of the whole reel.')}>{t('Look')}
+        {directed && <label title={t('The shape of the finished video. Clips of the other shape are cut, or shown two or three at once.')}>{t('Shape')}
+          <select className="os-ui-input" value={shape} disabled={busy} onChange={event => setShape(event.target.value)}>
+            <option value="">{t('Like most of your clips')}</option>
+            <option value="tall">{t('Upright (9:16)')}</option>
+            <option value="wide">{t('Wide (16:9)')}</option>
+          </select></label>}
+        {!directed && <><label title={t('The colour and detail of the whole reel.')}>{t('Look')}
           <select className="os-ui-input" value={look} disabled={busy} onChange={event => setLook(event.target.value)}>
             <option value="">{t(own ? 'Match the video' : 'Match the template')}</option>
             {VISUAL_EFFECT_PRESETS.map(item => <option key={item.id} value={item.id} title={t(item.description)}>{t(item.label)}</option>)}
@@ -405,17 +428,17 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <select className="os-ui-input" value={framing === usualFraming ? '' : framing} disabled={busy} title={t(REEL_FRAMINGS.find(item => item.id === (framing || usualFraming))!.hint)} onChange={event => setFraming(event.target.value)}>
             {/* What the format does by itself is the empty choice, so nothing is sent for it. */}
             {REEL_FRAMINGS.map(item => <option key={item.id} value={item.id === usualFraming ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
-          </select></label>
+          </select></label></>}
         <label title={t('How the sound of your clips goes with the music.')}>{t('Your clips\' sound')}
-          <select className="os-ui-input" value={clipSound} disabled={busy} title={t(CLIP_SOUNDS.find(item => item.id === clipSound)?.hint ?? 'How the sound of your clips goes with the music.')} onChange={event => setClipSound(event.target.value)}>
-            <option value="">{t('Usual for this format')}</option>
-            {CLIP_SOUNDS.map(item => <option key={item.id} value={item.id} title={t(item.hint)}>{t(item.label)}</option>)}
+          <select className="os-ui-input" value={directed && clipSound !== 'off' ? '' : clipSound} disabled={busy} title={t(directed && clipSound !== 'off' ? 'Claude brings a clip up where a laugh, a voice or a sound belongs to the picture.' : CLIP_SOUNDS.find(item => item.id === clipSound)?.hint ?? 'How the sound of your clips goes with the music.')} onChange={event => setClipSound(event.target.value)}>
+            <option value="">{t(directed ? 'Where it belongs' : 'Usual for this format')}</option>
+            {CLIP_SOUNDS.filter(item => !directed || item.id === 'off').map(item => <option key={item.id} value={item.id} title={t(item.hint)}>{t(item.label)}</option>)}
           </select></label>
-        <label title={t(template?.styles ? 'The way the clips are cut together.' : 'This format has one way of cutting. Clean cut has several.')}>{t('Style')}
+        {!directed && <label title={t(template?.styles ? 'The way the clips are cut together.' : 'This format has one way of cutting. Clean cut has several.')}>{t('Style')}
           <select className="os-ui-input" value={template?.styles ? style : ''} disabled={busy || !template?.styles} title={t(template?.styles ? REEL_STYLES.find(item => item.id === (style || 'calm'))!.hint : 'This format has one way of cutting. Clean cut has several.')} onChange={event => setStyle(event.target.value)}>
             {/* Calm is what the format does by itself, so nothing is sent for it. */}
             {REEL_STYLES.map(item => <option key={item.id} value={item.id === 'calm' ? '' : item.id} title={t(item.hint)}>{t(item.label)}</option>)}
-          </select></label>
+          </select></label>}
       </div>
       <div className="reel-studio__row">
         {soundId && !sound.startsWith('song:') && sound !== 'none' && <Button size="sm" disabled={busy} aria-pressed={preview.playing === soundId} onClick={() => preview.toggle(soundId)}>{t(preview.playing === soundId ? 'Stop' : 'Listen')}</Button>}
@@ -437,13 +460,13 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
         : !needsModel(template) ? t('No model is chosen, so each clip counts as a different person. Choose a model in chat to tell people apart.') : null}</p>}
       <div className="reel-studio__row" role="radiogroup" aria-label={t('How long')}>
         <strong>{t('How long')}</strong>
-        {[0, ...REEL_SECONDS.choices].map(value => <Button key={value} size="sm" role="radio" variant={value === seconds ? 'primary' : 'default'} aria-checked={value === seconds} disabled={busy} title={value ? t('Makes a reel of about {count} seconds.', { count: value }) : t('As short as the format allows, mostly 6 to 15 seconds.')} onClick={() => chooseLength(value)}>{value ? t('{count} s', { count: value }) : t('Shortest')}</Button>)}
-        <span>{t(!seconds ? 'As short as the format allows, mostly 6 to 15 seconds.' : single ? 'Counts more of the set, at its real speed. It cannot last longer than the set.' : 'Shows more moments of your clips. When they are not enough, the reel is shorter and says so.')}</span>
+        {[0, ...REEL_SECONDS.choices].map(value => <Button key={value} size="sm" role="radio" variant={value === seconds ? 'primary' : 'default'} aria-checked={value === seconds} disabled={busy} title={value ? t('Makes a reel of about {count} seconds.', { count: value }) : t(directed ? 'As long as your clips are good for, 30 to 50 seconds.' : 'As short as the format allows, mostly 6 to 15 seconds.')} onClick={() => chooseLength(value)}>{value ? t('{count} s', { count: value }) : t(directed ? 'Let Claude decide' : 'Shortest')}</Button>)}
+        <span>{t(directed ? seconds ? 'The best of your clips in this time. A minute and more needs many good clips.' : 'As long as your clips are good for, 30 to 50 seconds.' : !seconds ? 'As short as the format allows, mostly 6 to 15 seconds.' : single ? 'Counts more of the set, at its real speed. It cannot last longer than the set.' : 'Shows more moments of your clips. When they are not enough, the reel is shorter and says so.')}</span>
       </div>
       <div className="reel-studio__row" role="radiogroup" aria-label={t('How many versions')}>
         <strong>{t('How many versions')}</strong>
         {Array.from({ length: REEL_VERSIONS }, (_, index) => index + 1).map(count => <Button key={count} size="sm" role="radio" variant={count === versions ? 'primary' : 'default'} aria-checked={count === versions} disabled={busy} title={t(count === 1 ? 'Makes one reel.' : 'Makes several with these settings, so you can watch them and choose.')} onClick={() => setVersions(count)}>{count}</Button>)}
-        <span>{t(versions === 1 ? 'Make more than one to compare them and choose.' : own ? 'What you filled in stays the same in each. What you left open differs, such as the format, the opening words, the first clip or the beat.' : 'What you filled in stays the same in each. What you left open differs, such as the opening words, the first clip or the beat.')}</span>
+        <span>{t(versions === 1 ? 'Make more than one to compare them and choose.' : directed ? 'Each version has another idea, another opening and, if you left it open, another way to tell it.' : own ? 'What you filled in stays the same in each. What you left open differs, such as the format, the opening words, the first clip or the beat.' : 'What you filled in stays the same in each. What you left open differs, such as the opening words, the first clip or the beat.')}</span>
       </div>
       <div className="reel-studio__row">
         <Button variant="primary" disabled={busy || editor.isBusy || !!missing} title={missing || t('Saves the reel as a new edit. Your clips and current edit stay as they are.')} onClick={() => void make(request())}>{busy ? t(removing === 'busy' ? 'Make reel' : 'Making your reel…') : versions > 1 ? t('Make {count} versions', { count: versions }) : t('Make reel')}</Button>

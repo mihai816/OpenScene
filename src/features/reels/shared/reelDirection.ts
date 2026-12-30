@@ -1,0 +1,308 @@
+import { applyEditorOperations } from '../../../shared/editorOperations';
+import { PANEL_SLIDE_MS, panelFocusForPoint, type PanelArea, type PanelSide } from '../../../shared/clipPanel';
+import type { MediaAsset, TimelineDocument, TransitionType } from '../../../shared/timelineTypes';
+import { clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
+import { reelApproach, type ReelApproach, type ReelApproachId } from './reelApproaches';
+import type { SongEntry, SongMap } from './songMap';
+
+/**
+ * A reel that was directed shot by shot: what somebody who looked at all of the clips wants to show, turned into exact
+ * times on the beats of the song, checked against what any good edit has in common, and built from ordinary edits.
+ *
+ * Nothing here knows what kind of video it is. What is good for a day at the gym, a trip and a dinner alike belongs here.
+ * What is good for one of them is for the director to see in the clips.
+ */
+export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export type FootageMoment = {
+  readonly id: string; readonly assetId: string; readonly clip: number;
+  /** The stretch in which it can be used, in the clip's own time, and the instant that says most. */
+  readonly fromMs: number; readonly toMs: number; readonly keyMs: number;
+  readonly does: string; readonly people: readonly string[]; readonly size: 'detail' | 'close' | 'medium' | 'wide';
+  readonly role: string; readonly energy: number; readonly beauty: number; readonly feeling: number;
+  readonly camera: string; readonly moves: string; readonly flaw: string;
+  /** Around the people or the thing it is about, as parts of the picture. */
+  readonly box: Box;
+};
+export type DirectedClip = { readonly assetId: string; readonly name: string; readonly durationMs: number; readonly width: number; readonly height: number; readonly frameRate?: number | undefined; readonly flickers?: boolean | undefined; /** Voices and knocks, ten values a second, in dB. */ readonly voice?: readonly number[] | undefined };
+
+export const LAYOUTS = {
+  whole: { wide: [[0, 0, 1, 1]], tall: [[0, 0, 1, 1]], says: 'one picture fills the screen' },
+  halves: { wide: [[0, 0, 1 / 2, 1], [1 / 2, 0, 1 / 2, 1]], tall: [[0, 0, 1, 1 / 2], [0, 1 / 2, 1, 1 / 2]], says: 'two pictures of equal size' },
+  thirds: { wide: [[0, 0, 1 / 3, 1], [1 / 3, 0, 1 / 3, 1], [2 / 3, 0, 1 / 3, 1]], tall: [[0, 0, 1, 1 / 3], [0, 1 / 3, 1, 1 / 3], [0, 2 / 3, 1, 1 / 3]], says: 'three pictures of equal size' },
+  bigFirst: { wide: [[0, 0, 2 / 3, 1], [2 / 3, 0, 1 / 3, 1 / 2], [2 / 3, 1 / 2, 1 / 3, 1 / 2]], tall: [[0, 0, 1, 2 / 3], [0, 2 / 3, 1 / 2, 1 / 3], [1 / 2, 2 / 3, 1 / 2, 1 / 3]], says: 'the first picture large, two small ones after it' },
+  bigLast: { wide: [[0, 0, 1 / 3, 1 / 2], [0, 1 / 2, 1 / 3, 1 / 2], [1 / 3, 0, 2 / 3, 1]], tall: [[0, 0, 1 / 2, 1 / 3], [1 / 2, 0, 1 / 2, 1 / 3], [0, 1 / 3, 1, 2 / 3]], says: 'two small ones first, the last picture large' }
+} as const satisfies Record<string, { readonly wide: readonly (readonly number[])[]; readonly tall: readonly (readonly number[])[]; readonly says: string }>;
+export type LayoutId = keyof typeof LAYOUTS;
+export const JOINS = ['cut', 'dissolve', 'defocus', 'slideLeft', 'slideRight', 'slideUp', 'slideDown'] as const;
+export type Join = (typeof JOINS)[number];
+export const HEARD = ['off', 'under', 'over', 'alone'] as const;
+export type Heard = (typeof HEARD)[number];
+export const PUSHES = ['none', 'closer'] as const;
+const TRANSITION: Readonly<Record<Exclude<Join, 'cut'>, { readonly type: TransitionType; readonly ms: number }>> = {
+  dissolve: { type: 'crossfade', ms: 900 }, defocus: { type: 'defocus', ms: 900 }, slideLeft: { type: 'slideLeft', ms: 900 }, slideRight: { type: 'slideRight', ms: 900 }, slideUp: { type: 'slideUp', ms: 900 }, slideDown: { type: 'slideDown', ms: 900 }
+};
+
+/** What the director asks for. Times are as rough as somebody says them. */
+export type WantedShot = {
+  readonly pictures: readonly { readonly moment: string; readonly fromSeconds: number; readonly closer: boolean }[];
+  readonly layout: LayoutId; readonly beats: number; readonly join: Join; readonly push: (typeof PUSHES)[number]; readonly slow: boolean; readonly hear: Heard; readonly why: string;
+};
+export type WantedReel = { readonly approach: ReelApproachId; readonly idea: string; readonly songFrom: string; readonly peakShot: number; readonly shots: readonly WantedShot[] };
+
+export type DirectedPicture = { readonly assetId: string; readonly moment: string; readonly sourceStartMs: number; readonly sourceEndMs: number; readonly area: PanelArea | null; readonly enter?: PanelSide | undefined; /** The middle of what matters, as parts of the picture. */ readonly point: { readonly x: number; readonly y: number }; readonly zoom: number; readonly flickers?: boolean | undefined };
+export type DirectedShot = { readonly id: string; readonly startMs: number; readonly endMs: number; readonly layout: LayoutId; readonly pictures: readonly DirectedPicture[]; readonly join: { readonly type: TransitionType; readonly ms: number } | null; readonly push: (typeof PUSHES)[number]; readonly speed: number; readonly hear: Heard; readonly why: string };
+export type DirectedReel = {
+  readonly version: 1; readonly approach: ReelApproachId; readonly idea: string; readonly wide: boolean; readonly durationMs: number; readonly peakMs: number;
+  readonly shots: readonly DirectedShot[];
+  /** The stretches of the song, and where in the reel each is heard. It pauses in between. */
+  readonly song: readonly { readonly startMs: number; readonly sourceStartMs: number; readonly sourceEndMs: number }[];
+  readonly bpm: number; readonly fadeMs: number; readonly notes: readonly string[];
+};
+
+export type DirectionFacts = {
+  readonly moments: readonly FootageMoment[]; readonly clips: readonly DirectedClip[]; readonly song: SongMap; readonly wide: boolean;
+  /** Left out, thirty to fifty seconds, as the clips allow. */
+  readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined;
+  /** The clips' own sound was turned off. */
+  readonly mute?: boolean | undefined;
+  /** The person asked for somebody or something in particular, so nobody has to get an equal share. */
+  readonly uneven?: boolean | undefined;
+};
+/** `must` cannot be built or would look broken. `should` is told to the director, and is let go when it cannot be had. */
+export type DirectionProblem = { readonly must: boolean; readonly text: string };
+
+export const FREE_SECONDS = { least: 28, most: 55 } as const;
+const HANDLE_MS = 450, ENDING_MS = 1_500;
+const clamp = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value));
+const areaOf = ([x, y, width, height]: readonly number[]): PanelArea => ({ x: x!, y: y!, width: width!, height: height! });
+const said = (ms: number): string => `${Math.round(ms / 100) / 10} s`;
+const FRAMES = { wide: { width: 1920, height: 1080 }, tall: { width: 1080, height: 1920 } } as const;
+
+/** How much of a picture can be seen in a place of this size, on each side, when it fills it. */
+function seenPart(clip: DirectedClip, area: PanelArea | null, wide: boolean, zoom: number): { readonly width: number; readonly height: number } {
+  const frame = FRAMES[wide ? 'wide' : 'tall'], width = frame.width * (area?.width ?? 1), height = frame.height * (area?.height ?? 1), cover = Math.max(width / clip.width, height / clip.height) * zoom;
+  return { width: Math.min(1, width / (clip.width * cover)), height: Math.min(1, height / (clip.height * cover)) };
+}
+/** Closer, but never so close that the picture turns soft. */
+function closerZoom(clip: DirectedClip, area: PanelArea | null, wide: boolean): number {
+  const frame = FRAMES[wide ? 'wide' : 'tall'], cover = Math.max(frame.width * (area?.width ?? 1) / clip.width, frame.height * (area?.height ?? 1) / clip.height);
+  return clamp(1.15 / cover, 1.22, 1.6);
+}
+/** The middle of the part to show. What does not fit is lost at the bottom, because faces are at the top. */
+function pointFor(box: Box, seen: { readonly width: number; readonly height: number }): { readonly x: number; readonly y: number } {
+  const headroom = seen.height * 0.08, tall = box.bottom - box.top + headroom;
+  return { x: clamp((box.left + box.right) / 2, 0, 1), y: clamp(tall <= seen.height ? (box.top + box.bottom) / 2 : box.top - headroom + seen.height / 2, 0, 1) };
+}
+
+/** Beats before the high point are moved a little so that it stands where the song gets louder. */
+function onTheRise(beats: readonly number[], peak: number, entry: SongEntry, room: (index: number) => { readonly least: number; readonly most: number }): readonly number[] {
+  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0), rises = entry.turns.filter(turn => turn.db > 0);
+  const rise = rises.reduce<typeof rises[number] | undefined>((best, turn) => !best || Math.abs(turn.afterBeats - before) < Math.abs(best.afterBeats - before) ? turn : best, undefined);
+  if (!rise || Math.abs(rise.afterBeats - before) > Math.max(6, before * 0.15)) return beats;
+  const moved = [...beats];
+  let left = rise.afterBeats - before;
+  for (let round = 0; left !== 0 && round < 8; round += 1) for (const index of [...Array(peak).keys()].sort((one, other) => moved[other]! - moved[one]!)) {
+    if (left === 0) break;
+    const step = Math.sign(left), { least, most } = room(index);
+    if (moved[index]! + step < least || moved[index]! + step > most) continue;
+    moved[index]! += step; left -= step;
+  }
+  return left === 0 ? moved : beats;
+}
+
+/** Exact times for what was asked for, and everything that is wrong with it. The reel is null when it cannot be built at all. */
+export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonly reel: DirectedReel | null; readonly problems: readonly DirectionProblem[] } {
+  const { song, wide, clips } = facts, problems: DirectionProblem[] = [], must = (text: string): void => { problems.push({ must: true, text }); }, should = (text: string): void => { problems.push({ must: false, text }); };
+  const approach = reelApproach(wanted.approach)! as ReelApproach, moments = new Map(facts.moments.map(moment => [moment.id, moment])), clipOf = new Map(clips.map(clip => [clip.assetId, clip]));
+  const entry = song.entries.find(item => item.id === wanted.songFrom);
+  if (!entry) return { reel: null, problems: [{ must: true, text: `songFrom has to be one of ${song.entries.map(item => item.id).join(', ')}.` }] };
+  if (wanted.shots.length < 3) return { reel: null, problems: [{ must: true, text: 'A reel needs at least three shots.' }] };
+  const beatMs = 60_000 / song.bpm, last = wanted.shots.length - 1, peak = clamp(wanted.peakShot - 1, 0, last);
+
+  // What each shot is made of, before anything has a time.
+  const parts = wanted.shots.map((shot, index) => {
+    const name = `Shot ${index + 1}`, cells = LAYOUTS[shot.layout][wide ? 'wide' : 'tall'], found = shot.pictures.flatMap(picture => { const moment = moments.get(picture.moment), clip = moment && clipOf.get(moment.assetId); return moment && clip ? [{ picture, moment, clip }] : []; });
+    if (found.length !== shot.pictures.length) must(`${name} names a moment that is not in the list.`);
+    if (found.length !== cells.length) must(`${name} has the layout ${shot.layout}, which shows ${cells.length === 1 ? 'exactly one picture' : `exactly ${cells.length} pictures`}, but names ${shot.pictures.length}.`);
+    const slow = shot.slow && found.every(({ clip }) => (clip.frameRate ?? 0) >= 48);
+    if (shot.slow && !slow) should(`${name} cannot be slow: a clip in it has too few pictures a second, and it would stutter.`);
+    return { shot, name, cells, found, speed: slow ? 0.5 : 1 };
+  });
+  if (problems.some(problem => problem.must)) return { reel: null, problems };
+
+  const room = (index: number): { readonly least: number; readonly most: number } => {
+    const { found, speed } = parts[index]!, longest = Math.min(...found.map(({ clip }) => clip.durationMs)) / speed;
+    return { least: Math.max(1, Math.ceil(approach.shortest * 1000 / beatMs - 0.25)), most: Math.max(1, Math.floor((longest - 100) / beatMs)) };
+  };
+  const asked = parts.map(({ shot, name }, index) => {
+    const { least, most } = room(index), beats = clamp(Math.round(shot.beats), Math.min(least, most), most);
+    if (Math.abs(beats - shot.beats) > 1) should(shot.beats > most ? `${name} is ${shot.beats} beats, but its clip only lasts ${said(most * beatMs)}. It was shortened.` : `${name} is too short to be seen. In this approach a shot stays at least ${approach.shortest} s.`);
+    return beats;
+  });
+  const beats = onTheRise(asked, peak, entry, room);
+
+  // The song waits while a clip is heard alone, and goes on from the same beat.
+  const at: number[] = [0], stretches: Stretch[] = [];
+  type Stretch = { readonly startMs: number; readonly from: number; readonly to: number };
+  let beat = entry.beat, stretch = null as Stretch | null;
+  for (const [index, count] of beats.entries()) {
+    const alone = parts[index]!.shot.hear === 'alone' && !facts.mute && song.kind === 'song' && index > 0 && index < last;
+    if (alone) { if (stretch) stretches.push(stretch); stretch = null; at.push(at[index]! + Math.round(count * beatMs)); continue; }
+    const from = song.beatsMs[beat], to = song.beatsMs[beat + count];
+    if (from === undefined || to === undefined || to > song.songMs) return { reel: null, problems: [{ must: true, text: `The song ends before the reel does. Start it earlier, or make the reel shorter.` }] };
+    stretch = stretch ? { ...stretch, to } : { startMs: at[index]!, from, to };
+    at.push(at[index]! + to - from);
+    beat += count;
+  }
+  if (stretch) stretches.push(stretch);
+  const durationMs = at.at(-1)!;
+
+  const used: { readonly shot: number; readonly assetId: string; readonly from: number; readonly to: number }[] = [];
+  const shots = parts.map(({ shot, name, cells, found, speed }, index): DirectedShot => {
+    const startMs = at[index]!, endMs = at[index + 1]!, sourceMs = (endMs - startMs) * speed, whole = shot.layout === 'whole', before = parts[index - 1];
+    const joins = index > 0 && whole && before?.shot.layout === 'whole' && shot.join !== 'cut' ? TRANSITION[shot.join] : null, joinMs = joins ? Math.min(joins.ms, (endMs - startMs) * 0.6, (startMs - at[index - 1]!) * 0.6) : 0;
+    const after = parts[index + 1], leaves = whole && after?.shot.layout === 'whole' && after.shot.join !== 'cut';
+    const pictures = found.map(({ picture, moment, clip }, place): DirectedPicture => {
+      const area = whole ? null : areaOf(cells[place]!), lead = joins ? HANDLE_MS * speed : 0, tail = leaves ? HANDLE_MS * speed : 0;
+      let from = Number.isFinite(picture.fromSeconds) ? picture.fromSeconds * 1000 : moment.fromMs;
+      if (from < moment.fromMs - 1_500 || from > moment.toMs) { should(`${name} starts ${moment.id} at ${said(from)}, but that moment lasts from ${said(moment.fromMs)} to ${said(moment.toMs)}.`); from = moment.fromMs; }
+      // The instant that says most comes on a beat, when that is in the shot and close.
+      const inside = (moment.keyMs - from) / speed;
+      if (inside > 400 && inside < endMs - startMs - 300) { const off = inside - Math.round(inside / beatMs) * beatMs; from += off * speed; }
+      const latest = clip.durationMs - sourceMs - tail - 40;
+      from = Math.round(clamp(from, Math.min(lead, Math.max(0, latest)), Math.max(0, latest)));
+      const to = Math.round(from + sourceMs), outside = Math.max(0, moment.fromMs - from) + Math.max(0, to - moment.toMs);
+      if (outside > Math.max(700, sourceMs * 0.3)) should(`${name} shows ${said(sourceMs)} of ${moment.id}, but only ${said(moment.toMs - moment.fromMs)} of it are good. Make the shot shorter, start it at ${said(moment.fromMs)}, or choose another moment.`);
+      const again = used.find(part => part.assetId === moment.assetId && Math.min(part.to, to) - Math.max(part.from, from) > 250);
+      if (again) must(`${name} shows seconds of clip ${moment.clip} that shot ${again.shot + 1} shows already.`);
+      used.push({ shot: index, assetId: moment.assetId, from, to });
+      const zoom = picture.closer ? closerZoom(clip, area, wide) : 1, seen = seenPart(clip, area, wide, zoom), box = moment.box, wideBox = box.right - box.left;
+      if (wideBox > seen.width * 1.25 && moment.people.length > 0) should(`${name}: ${moment.id} loses its sides in this place (${Math.round(seen.width * 100)}% of its width is seen, and what it is about takes ${Math.round(wideBox * 100)}%). Use another layout or another moment.`);
+      return { assetId: moment.assetId, moment: moment.id, sourceStartMs: from, sourceEndMs: to, area, point: pointFor(box, seen), zoom, flickers: clip.flickers };
+    });
+    // Several pictures come in one after the other, from the sides they stand on.
+    const comeIn = !whole && shot.join !== 'cut' && index > 0 && endMs - startMs > PANEL_SLIDE_MS * 2;
+    const sides = (cell: PanelArea, place: number): PanelSide => cell.height >= 0.99 ? (place % 2 ? 'bottom' : 'top') : cell.width >= 0.99 ? (place % 2 ? 'right' : 'left') : cell.x > 0.4 ? 'right' : cell.x < 0.01 && cell.width < 0.6 ? 'left' : cell.y < 0.4 ? 'top' : 'bottom';
+    return { id: `s${index + 1}`, startMs, endMs, layout: shot.layout, pictures: comeIn ? pictures.map((picture, place) => ({ ...picture, enter: sides(picture.area!, place) })) : pictures,
+      join: joins && joinMs >= 300 ? { type: joins.type, ms: Math.round(joinMs) } : null, push: whole ? shot.push : 'none', speed, hear: facts.mute ? 'off' : shot.hear, why: shot.why };
+  });
+
+  const seconds = durationMs / 1000, [least, most] = facts.seconds === undefined ? [FREE_SECONDS.least, FREE_SECONDS.most] : [facts.seconds * 0.88, facts.seconds * 1.12];
+  if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? (seconds < least ? least + 4 : most - 4)) * 1000 / beatMs)} beats).`);
+  problems.push(...tasteProblems(shots, wanted, facts, approach, peak, entry, beats));
+  const fadeMs = Math.min(ENDING_MS, shots[last]!.endMs - shots[last]!.startMs);
+  return { problems, reel: { version: 1, approach: wanted.approach, idea: wanted.idea, wide, durationMs, peakMs: at[peak]!, shots, bpm: song.bpm, fadeMs, notes: [],
+    song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
+}
+
+/** What makes an edit look made by a machine, whatever it is about. */
+function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, entry: SongEntry, beats: readonly number[]): readonly DirectionProblem[] {
+  const problems: DirectionProblem[] = [], should = (text: string): void => { problems.push({ must: false, text }); }, moments = new Map(facts.moments.map(moment => [moment.id, moment]));
+  const long = shots.map(shot => (shot.endMs - shot.startMs) / 1000), middle = [...long].sort((left, right) => left - right)[Math.floor(long.length / 2)]!;
+  const momentsOf = (shot: DirectedShot): readonly FootageMoment[] => shot.pictures.map(picture => moments.get(picture.moment)!);
+  for (const [index, shot] of shots.entries()) {
+    const next = shots[index + 1];
+    if (!next || shot.layout !== 'whole' || next.layout !== 'whole' || shot.pictures[0]!.assetId !== next.pictures[0]!.assetId) continue;
+    const [one, other] = [momentsOf(shot)[0]!, momentsOf(next)[0]!], ratio = shot.pictures[0]!.zoom / next.pictures[0]!.zoom;
+    if (one.size === other.size && ratio > 0.82 && ratio < 1.22 && !next.join) problems.push({ must: true, text: `Shots ${index + 1} and ${index + 2} are the same view of clip ${one.clip} one after the other, which looks like a mistake. Put something else between them, or make one of them closer.` });
+  }
+  const run = beats.findIndex((_, index) => index + 4 <= beats.length && beats.slice(index, index + 4).every(value => value === beats[index]));
+  if (!approach.even && run >= 0) should(`Shots ${run + 1} to ${run + 4} all last ${beats[run]} beats. A person would let some stay and others go quickly.`);
+  if (!approach.even && shots.length >= 7 && Math.max(...long) < middle * 1.6) should('No shot stays clearly longer than the others. Let the best face, view or attempt have the time it needs, at least one and a half times as long as most shots.');
+  const joins = shots.filter(shot => shot.join || shot.pictures.some(picture => picture.enter));
+  if (joins.length > approach.softJoins) should(`${joins.length} changes are more than a cut. Keep the ${approach.softJoins || 'plain cuts only'}${approach.softJoins ? ' that mark a new place, a new time or a new chapter, and make the others cuts' : ''}.`);
+  const close = shots.findIndex((shot, index) => index > 0 && shot.join && shots[index - 1]!.join);
+  if (close > 0 && approach.id !== 'flow') should(`Shots ${close} and ${close + 1} both come in with more than a cut. One after the other, neither is noticed.`);
+  const panels = shots.filter(shot => shot.layout !== 'whole');
+  if (panels.length > approach.panels) should(`Several pictures share the screen ${panels.length} times. In this approach ${approach.panels ? `${approach.panels} times at most` : 'never'}.`);
+  const besides = shots.findIndex((shot, index) => index > 0 && shot.layout !== 'whole' && shots[index - 1]!.layout !== 'whole');
+  if (besides > 0) should(`Shots ${besides} and ${besides + 1} both show several pictures. Put one that fills the screen between them.`);
+  if (shots[peak]!.layout !== 'whole') should('The high point shares the screen with other pictures. It should fill it.');
+  if (peak < shots.length * 0.4) should(`The high point is shot ${peak + 1} of ${shots.length}. That is early: the rest of the reel can only get weaker.`);
+  if (long[peak]! < middle * 0.95) should('The high point is shorter than most shots. Give it room.');
+  if (long.at(-1)! < middle) should('The last shot is shorter than most. Let it stay, so that it feels like an ending.');
+  // With a rise in reach, the high point belongs on it.
+  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0), rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
+  if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The high point starts after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. Make the shots before it add up to one of these.`);
+  // Every clip that is good has its turn before one comes back again and again.
+  const turns = new Map<string, number>();
+  for (const picture of shots.flatMap(shot => shot.pictures)) turns.set(picture.assetId, (turns.get(picture.assetId) ?? 0) + 1);
+  const [mostUsed] = [...turns].sort((left, right) => right[1] - left[1]);
+  if (mostUsed && mostUsed[1] > Math.max(3, Math.ceil(shots.length / Math.max(1, new Set(facts.moments.filter(moment => moment.beauty + moment.feeling + moment.energy >= 12).map(moment => moment.assetId)).size)) + 1)) should(`One clip is used ${mostUsed[1]} times while others are left out.`);
+  if (!facts.uneven) {
+    const time = new Map<string, number>(), seenIn = new Map<string, Set<string>>();
+    for (const moment of facts.moments) for (const person of moment.people) seenIn.set(person, (seenIn.get(person) ?? new Set()).add(moment.assetId));
+    for (const [index, shot] of shots.entries()) for (const person of new Set(momentsOf(shot).flatMap(moment => moment.people))) time.set(person, (time.get(person) ?? 0) + long[index]!);
+    const clipCount = new Set(facts.moments.map(moment => moment.assetId)).size, main = [...seenIn].filter(([, seen]) => seen.size >= Math.max(2, clipCount * 0.3)).map(([person]) => person);
+    if (main.length >= 2 && main.length <= 4) {
+      const times = main.map(person => ({ person, seconds: time.get(person) ?? 0 })).sort((left, right) => right.seconds - left.seconds), [top] = times, low = times.at(-1)!;
+      if (top!.seconds > Math.max(low.seconds * 1.6, low.seconds + 5)) should(`${top!.person} is on screen for ${Math.round(top!.seconds)} s and ${low.person} for ${Math.round(low.seconds)} s. They matter equally, so give them about the same.`);
+    }
+  }
+  return problems;
+}
+
+export type CompiledDirection = { readonly success: true; readonly timeline: TimelineDocument } | { readonly success: false; readonly error: string };
+const BATCH = 60, EDGE_MS = 180;
+const LEVEL: Readonly<Record<Heard, { readonly clip: number; readonly song: number }>> = { off: { clip: 0, song: 1 }, under: { clip: 0.22, song: 1 }, over: { clip: 1, song: 0.3 }, alone: { clip: 1, song: 0 } };
+
+/** The same direction always gives the same timeline. The version it is made from is not touched. */
+export function compileDirection(reel: DirectedReel, id: string, timeline: TimelineDocument, assets: readonly MediaAsset[], music: { readonly assetId: string } | null, beat = false): CompiledDirection {
+  const prefix = `reel-${id.slice(0, 8)}`, operations: Record<string, unknown>[] = [], most = Math.max(1, ...reel.shots.map(shot => shot.layout === 'whole' ? 1 : shot.pictures.length + 1));
+  // The first video track lies on top. Whole pictures run along the lowest one.
+  for (let layer = most - 1; layer >= 0; layer -= 1) operations.push({ action: 'track.add', id: `${prefix}-v${layer}`, kind: 'video', name: layer === 0 ? 'Reel' : `Panel ${layer}` });
+  if (music) operations.push({ action: 'track.add', id: `${prefix}-music`, kind: 'audio', name: 'Music' });
+  for (const title of timeline.titles ?? []) operations.push({ action: 'title.remove', titleId: title.id });
+  const audio = timeline.tracks.filter(track => track.kind === 'audio');
+  for (const track of timeline.tracks) {
+    if (track.kind === 'video' || music || track !== audio[0]) operations.push({ action: 'track.remove', trackId: track.id });
+    else for (const clip of track.clips) operations.push({ action: 'clip.delete', clipId: clip.id });
+  }
+  operations.push({ action: 'output.set', shape: reel.wide ? 'landscape' : 'portrait' });
+  const frame = FRAMES[reel.wide ? 'wide' : 'tall'], joins: Record<string, unknown>[] = [];
+  for (const [index, shot] of reel.shots.entries()) {
+    const next = reel.shots[index + 1], slidesOver = shot.layout === 'whole' && next?.pictures.some(picture => picture.enter);
+    for (const [place, picture] of shot.pictures.entries()) {
+      const asset = assets.find(item => item.id === picture.assetId && item.kind === 'video'), size = asset?.metadata;
+      if (!asset || !size?.width || !size.height) return { success: false, error: 'The size of a chosen video is not known yet. Open it in the editor once.' };
+      const clipId = `${prefix}-${shot.id}${place ? `-${place + 1}` : ''}`, length = shot.endMs - shot.startMs;
+      // Panels that slide in need the last picture below them until they have arrived.
+      const under = slidesOver ? Math.min(PANEL_SLIDE_MS, Math.floor(((size.durationMs ?? picture.sourceEndMs) - picture.sourceEndMs) / shot.speed) - 1) : 0, sourceEndMs = picture.sourceStartMs + (length + Math.max(0, under)) * shot.speed;
+      // One of several pictures is enough to hear.
+      const loud = place === 0 ? LEVEL[shot.hear].clip : 0;
+      operations.push({ action: 'clip.add', id: clipId, assetId: picture.assetId, trackId: `${prefix}-v${picture.area ? place + 1 : 0}`, startMs: shot.startMs, sourceStartMs: picture.sourceStartMs, sourceEndMs },
+        { action: 'clip.effects', clipId, effects: { speed: shot.speed, volume: loud, ...(picture.flickers ? { deflicker: 0.5 } : {}) } });
+      if (picture.area) operations.push({ action: 'clip.panel', clipId, area: picture.area, ...(picture.enter ? { enter: picture.enter } : {}), zoom: picture.zoom, ...panelFocusForPoint({ row: 1, rows: 2, area: picture.area, zoom: picture.zoom }, { width: size.width, height: size.height }, picture.point, frame) });
+      else {
+        const endMs = shot.startMs + length + Math.max(0, under), punch = { action: 'clip.punch', clipId, atMs: shot.startMs, endMs, pointX: picture.point.x, pointY: picture.point.y };
+        operations.push({ action: 'clip.fit', clipId, mode: 'cover', pointX: picture.point.x, pointY: picture.point.y });
+        if (picture.zoom > 1.02) operations.push({ ...punch, zoom: picture.zoom, rampMs: 0 });
+        else if (shot.push === 'closer') operations.push({ ...punch, zoom: 1.1, rampMs: endMs - shot.startMs });
+      }
+      // A sound that starts or stops at once clicks.
+      if (loud > 0) for (const [atMs, value] of [[shot.startMs, 0], [shot.startMs + EDGE_MS, loud], [shot.endMs - EDGE_MS, loud], [shot.endMs - 1, 0]] as const) operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } });
+      if (index === reel.shots.length - 1 && reel.fadeMs) operations.push({ action: 'clip.effects', clipId, effects: { fadeOutMs: Math.min(reel.fadeMs, length) } });
+    }
+    if (shot.join) joins.push({ action: 'transition.set', atMs: shot.startMs, type: shot.join.type, durationMs: shot.join.ms });
+  }
+  operations.push(...joins);
+  if (music) for (const [index, part] of (beat ? [{ startMs: 0, sourceStartMs: 0, sourceEndMs: reel.durationMs }] : reel.song).entries()) {
+    const clipId = `${prefix}-sound${index ? `-${index + 1}` : ''}`, endMs = part.startMs + part.sourceEndMs - part.sourceStartMs, last = Math.abs(endMs - reel.durationMs) < 2;
+    operations.push({ action: 'clip.add', id: clipId, assetId: music.assetId, trackId: `${prefix}-music`, startMs: part.startMs, sourceStartMs: part.sourceStartMs, sourceEndMs: part.sourceEndMs });
+    // It steps back for a voice, and comes back after it.
+    const turns: (readonly [number, number])[] = [[part.startMs, 1]];
+    for (const shot of reel.shots.filter(item => item.hear === 'over' && item.startMs >= part.startMs - 1 && item.endMs <= endMs + 1)) turns.push([shot.startMs - 60, 1], [shot.startMs + 240, LEVEL.over.song], [shot.endMs - 300, LEVEL.over.song], [shot.endMs, 1]);
+    let before = part.startMs - 1;
+    if (turns.length > 1) for (const [atMs, value] of turns) { if (atMs <= before || atMs >= endMs) continue; operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } }); before = atMs; }
+    operations.push({ action: 'clip.effects', clipId, effects: { fadeOutMs: last ? Math.min(reel.fadeMs + 700, endMs - part.startMs) : Math.min(220, endMs - part.startMs) } });
+  }
+  operations.push({ action: 'audio.loudness', lufs: -14 });
+  let next = timeline;
+  for (let from = 0; from < operations.length; from += BATCH) {
+    const applied = applyEditorOperations(next, operations.slice(from, from + BATCH), assets);
+    if (!applied.success) return { success: false, error: applied.error };
+    next = applied.timeline;
+  }
+  const ends = Math.max(...next.tracks.flatMap(track => track.clips.map(clipTimelineEndMs)));
+  return Math.abs(ends - reel.durationMs) > 2 ? { success: false, error: 'The finished reel does not match its planned length.' } : { success: true, timeline: next };
+}

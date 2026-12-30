@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { compileDirection, directReel, LAYOUTS, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
+import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
+import { parseReelTemplateStart, REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
+import { clipTimelineEndMs } from '../src/shared/timelineClipGeometry';
+import type { MediaAsset, TimelineDocument } from '../src/shared/timelineTypes';
+
+const clip = (id: string, over: Partial<DirectedClip> = {}): DirectedClip => ({ assetId: id, name: id, durationMs: 30_000, width: 1920, height: 1080, frameRate: 60, ...over });
+const moment = (id: string, assetId: string, over: Partial<FootageMoment> = {}): FootageMoment => ({ id, assetId, clip: Number(assetId.slice(1)), fromMs: 2_000, toMs: 12_000, keyMs: 5_000, does: 'something', people: [], size: 'medium', role: 'doing', energy: 6, beauty: 6, feeling: 6, camera: 'still', moves: 'none', flaw: '', box: { left: 0.3, top: 0.2, right: 0.6, bottom: 0.9 }, ...over });
+const clips = Array.from({ length: 10 }, (_, index) => clip(`c${index + 1}`)), moments = clips.map((item, index) => moment(`M${index + 1}`, item.assetId));
+/** 120 beats a minute, quiet for eight bars after the first four, then loud. */
+const LEVELS = (at: number): number => at < 8_000 ? 1 : at < 24_000 ? 0.25 : 2;
+const energy = Array.from({ length: 12_000 }, (_, index) => LEVELS(index * 10) * (index % 50 < 8 ? 4 : 1) * (index % 200 < 8 ? 1.5 : 1)), beatsMs = Array.from({ length: 240 }, (_, index) => index * 500);
+const song = songMap({ bpm: 120, beatsMs, songMs: 120_000, energy: { bass: energy, full: energy } });
+const facts: DirectionFacts = { moments, clips, song, wide: true, seconds: 32 };
+const shot = (id: string, over: Partial<WantedShot> = {}): WantedShot => ({ pictures: [{ moment: id, fromSeconds: 3, closer: false }], layout: 'whole', beats: 6, join: 'cut', push: 'none', slow: false, hear: 'under', why: '', ...over });
+const wanted = (shots: readonly WantedShot[], over: Partial<WantedReel> = {}): WantedReel => ({ approach: 'building', idea: 'a day', songFrom: 'S1', peakShot: 7, shots, ...over });
+const BEATS = [8, 6, 8, 10, 6, 10, 14, 8], good = wanted(BEATS.map((beats, index) => shot(`M${index + 1}`, { beats })), { songFrom: song.entries.find(entry => entry.opening)!.id });
+const said = (reel: WantedReel, given = facts): string => directReel(reel, given).problems.map(problem => problem.text).join('\n');
+
+describe('a song as an editor hears it', () => {
+  it('finds the bars, where it gets quieter and louder, and places to start from', () => {
+    const [first] = song.entries;
+    expect(first).toMatchObject({ opening: true, atMs: 0 });
+    expect(first!.turns.map(turn => [turn.afterBeats, Math.sign(turn.db)])).toEqual([[16, -1], [48, 1]]);
+    expect(song.entries.every(entry => entry.beat % 4 === 0)).toBe(true);
+    expect(describeSong(song)).toContain('louder by');
+  });
+  it('measures shots in beats of a middle tempo', () => {
+    const slow = songMap({ bpm: 70, beatsMs: beatsMs.filter((_, index) => index % 2 === 0), songMs: 120_000, energy: { bass: energy, full: energy } });
+    expect(slow.bpm).toBe(140);
+    expect(slow.beatsMs[1]).toBe(500);
+  });
+});
+
+describe('a directed reel', () => {
+  it('puts every cut on a beat, the high point on the rise and the key instant on a beat', () => {
+    const { reel, problems } = directReel({ ...good, shots: good.shots.map((item, index) => index === 2 ? { ...item, beats: 6 } : item) }, facts);
+    expect(problems.filter(problem => problem.must)).toEqual([]);
+    expect(reel!.shots.every(item => item.startMs % 500 === 0)).toBe(true);
+    // Two beats short of the rise as it was asked for.
+    expect(reel!.peakMs).toBe(24_000);
+    const [picture] = reel!.shots[0]!.pictures;
+    expect((5_000 - picture!.sourceStartMs) % 500).toBe(0);
+  });
+
+  it('lets the song wait while a clip is heard alone', () => {
+    const { reel } = directReel({ ...good, shots: good.shots.map((item, index) => index === 5 ? { ...item, hear: 'alone' as const } : item) }, facts);
+    expect(reel!.song).toHaveLength(2);
+    const [before, after] = reel!.song;
+    expect(after!.sourceStartMs).toBe(before!.sourceEndMs);
+    expect(after!.startMs).toBe(reel!.shots[6]!.startMs);
+    expect(before!.startMs + before!.sourceEndMs - before!.sourceStartMs).toBe(reel!.shots[5]!.startMs);
+  });
+
+  it('says what cannot be built', () => {
+    expect(said(wanted([shot('M1'), shot('M99'), shot('M2')]))).toContain('not in the list');
+    expect(said(wanted([shot('M1'), shot('M2', { layout: 'halves' }), shot('M3')]))).toContain('exactly 2 pictures');
+    expect(said({ ...good, shots: good.shots.map((item, index) => index === 4 ? shot('M1', { beats: 6 }) : item) })).toContain('shot 1 shows already');
+    expect(said({ ...good, songFrom: 'S99' })).toContain('songFrom');
+    expect(said(good, { ...facts, seconds: 60 })).toContain('about 60');
+  });
+
+  it('notices what looks made by a machine', () => {
+    expect(said({ ...good, shots: good.shots.map(item => ({ ...item, beats: 8 })) })).toMatch(/all last 8 beats[\s\S]*No shot stays clearly longer/u);
+    const twice = { ...good, shots: good.shots.map((item, index) => index === 1 ? shot('M1', { beats: 6, pictures: [{ moment: 'M1', fromSeconds: 8, closer: false }] }) : item) };
+    expect(said(twice)).toContain('looks like a mistake');
+    expect(said({ ...twice, shots: twice.shots.map((item, index) => index === 1 ? { ...item, pictures: [{ ...item.pictures[0]!, closer: true }] } : item) })).not.toContain('looks like a mistake');
+    expect(said({ ...good, shots: good.shots.map(item => ({ ...item, join: 'dissolve' as const })) })).toContain('more than a cut');
+    const shared = { ...facts, moments: moments.map((item, index) => ({ ...item, people: [index < 7 ? 'one' : 'other'] })) };
+    expect(said(good, { ...shared, moments: shared.moments.map((item, index) => index > 6 || index % 2 ? item : { ...item, people: ['one'] }) })).toContain('They matter equally');
+    expect(said(good, { ...shared, uneven: true })).not.toContain('They matter equally');
+  });
+
+  it('asks of every approach only what it can give', () => {
+    for (const approach of REEL_APPROACHES) {
+      expect(approach.usual[0]).toBeGreaterThanOrEqual(approach.shortest);
+      // Nothing here is about one kind of footage.
+      expect(`${approach.name} ${approach.hint} ${approach.recipe}`).not.toMatch(/\b(?:gym|bench|rep|dumbbell|lift)\b/iu);
+    }
+  });
+});
+
+describe('a directed reel as an edit', () => {
+  const at = '2026-12-31T00:00:00.000Z', assets: readonly MediaAsset[] = [...clips.map(item => ({ id: item.assetId, displayName: item.name, projectRelativePath: `assets/${item.assetId}/original.mp4`, kind: 'video' as const, mimeType: 'video/mp4', byteLength: 1, metadata: { durationMs: item.durationMs, width: item.width, height: item.height }, createdAt: at, updatedAt: at })),
+    { id: 'song', displayName: 'song', projectRelativePath: 'assets/song/original.mp3', kind: 'audio', mimeType: 'audio/mpeg', byteLength: 1, metadata: { durationMs: 120_000 }, createdAt: at, updatedAt: at }];
+  const empty: TimelineDocument = { schemaVersion: 3, transitions: [], tracks: [] }, id = '12345678-0000-0000-0000-000000000000';
+
+  it('is built from ordinary clips, scene changes, panels and a song that steps back', () => {
+    const shots = good.shots.map((item, index) => index === 2 ? { ...item, join: 'slideLeft' as const } : index === 4 ? shot('M5', { beats: 8, layout: 'thirds', join: 'slideUp', pictures: ['M5', 'M9', 'M10'].map(name => ({ moment: name, fromSeconds: 3, closer: false })) }) : index === 5 ? { ...item, hear: 'alone' as const } : item);
+    const { reel } = directReel({ ...good, shots }, { ...facts, seconds: 34 }), made = compileDirection(reel!, id, empty, assets, { assetId: 'song' });
+    if (!made.success) throw new Error(made.error);
+    const { tracks, transitions } = made.timeline, whole = tracks.find(track => track.name === 'Reel')!, panels = tracks.filter(track => track.name.startsWith('Panel')), music = tracks.find(track => track.kind === 'audio')!;
+    expect(transitions).toEqual([expect.objectContaining({ type: 'slideLeft' })]);
+    expect(panels.flatMap(track => track.clips)).toHaveLength(3);
+    expect(panels.flatMap(track => track.clips).every(item => item.effects.panel?.enter)).toBe(true);
+    // The picture before stays below the panels until they have arrived.
+    expect(clipTimelineEndMs(whole.clips[3]!) - reel!.shots[4]!.startMs).toBe(700);
+    expect(music.clips).toHaveLength(2);
+    expect(made.timeline.output).toEqual({ width: 1920, height: 1080 });
+    expect(JSON.stringify(compileDirection(reel!, id, empty, assets, { assetId: 'song' }))).toBe(JSON.stringify(made));
+  });
+
+  it('fills every layout without a gap in both shapes', () => {
+    for (const layout of Object.values(LAYOUTS)) for (const cells of [layout.wide, layout.tall]) expect(cells.reduce((sum, [, , width, height]) => sum + width! * height!, 0)).toBeCloseTo(1);
+  });
+});
+
+describe('what the page and the chat may ask for', () => {
+  it('takes a directed reel with an approach and a shape', () => {
+    const base = { projectId: 'p', templateId: REEL_DIRECTED };
+    expect(parseReelTemplateStart({ ...base, approach: 'quiet', shape: 'tall', seconds: 45 })).not.toBeNull();
+    expect(parseReelTemplateStart({ ...base, approach: 'loud' })).toBeNull();
+    expect(parseReelTemplateStart({ ...base, shape: 'round' })).toBeNull();
+    expect(pulse('none', 120, 10_000).beatsMs[2]).toBe(1_000);
+  });
+});

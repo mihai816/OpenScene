@@ -60,6 +60,7 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
       const heard = await transcription.transcribeWords({ projectId, assetId: song.assetId, startMs: 0, endMs: Math.min(song.songMs, 180_000), language: 'auto', signal });
       return heard.success ? heard.cues.map(cue => ({ atMs: cue.startMs, text: cue.text })) : null;
     } }),
+    direct: { tile: tileFrames, drawEdit: async (project, timestampsMs) => { const drawn = await renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs }); return drawn.success ? drawn.frames : null; } },
     ffmpegPath: () => requireFfmpeg(() => new TemplateReelError(setUpFfmpeg))
   });
 

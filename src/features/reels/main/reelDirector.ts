@@ -1,0 +1,153 @@
+import { isPlainRecord } from '../../../shared/timelineValidationPrimitives';
+import type { FootageModel } from '../../../main/footageIndex';
+import type { ContactSheet } from '../../../main/videoFrameAnalysis';
+import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
+import { directReel, HEARD, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
+import { describeSong } from '../shared/songMap';
+import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
+import type { FootageLog } from './footageLog';
+
+export type DirectInput = DirectionFacts & {
+  readonly log: FootageLog; readonly model: FootageModel; readonly signal: AbortSignal; readonly directory: string;
+  readonly wish: string; readonly songName: string;
+  /** The approaches of the versions that were made before from the same clips. */
+  readonly made: readonly ReelApproachId[];
+  /** Five moments of every shot as the export would draw them, a row for each shot, or null when they cannot be drawn. */
+  readonly draft: (reel: DirectedReel) => Promise<readonly ContactSheet[] | null>;
+  readonly onProgress?: (fraction: number) => void;
+};
+export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
+
+const VERSION = 1, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+
+const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
+
+What every good edit has in common, whatever it is about:
+1. One idea. Say in one sentence what this reel is about, beyond a list of what happened. Every shot serves it, and a good shot that does not is left out.
+2. The first two seconds are a promise. Begin with a picture that is striking or a person who is about to do something, already in movement. Never with equipment, waiting, or a shot that only explains.
+3. It goes somewhere. Calm, growing, one high point, letting go. The high point is prepared: what comes just before it is quieter or closer. After it, show what it did to people.
+4. Real before perfect. A true laugh, a look between two people, an effort that shows in the face are worth more than a clean but empty picture.
+5. Finish what you begin. Start a shot just before the action starts and leave it after the action has landed and somebody has reacted. A cut before the landing, the smile or the splash is the most common mistake.
+6. Contrast. Neighbouring shots differ clearly in one thing, such as size, place, speed or number of people, while something carries over: a direction, a colour, a shape, a person. A face after a wide view, stillness after movement. When everything changes it feels random. When nothing changes it feels like a mistake.
+7. Rhythm has breath. Most shots have a length at which one can take them in. A few are quicker where energy rises. One or two stay much longer, because they deserve it. Equal lengths in a row are what a machine does.
+8. The viewer's eye. A close and simple picture is read quickly and can be short. A wide or full one needs longer. Faces need at least a second and a half.
+9. Restraint. A plain cut is the best change nearly always. Anything more marks a new chapter and is worth noticing because it is rare. No effect is used to rescue a weak shot. The colours stay as they were filmed.
+10. People matter equally unless the person says otherwise. Whoever is a main person gets about the same time, and everybody gets a moment in which they look good.
+11. The ending leaves a feeling: people together, somebody walking away, a held look, or the first picture come back changed. It stays longer than you think.
+12. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
+
+const LANGUAGE = (wide: boolean): string => `How you say what you want:
+- pictures: which moments, by their id, each with fromSeconds, the time in its clip at which the shot starts. Choose it so that the key instant of the moment falls well inside the shot, at a third or two thirds rather than at the edge. closer: true cuts into the picture so that the subject is larger. Use it for faces and feeling, or to make the same clip look different a second time.
+- layout: ${Object.entries(LAYOUTS).map(([id, layout]) => `${id} (${layout[wide ? 'wide' : 'tall'].length}: ${layout.says})`).join(', ')}. The reel is ${wide ? 'wide, 16:9. Upright clips fill it badly on their own, so show two or three of them side by side, or choose one in which the subject is small enough to survive a wide cut' : 'upright, 9:16. A wide clip on its own loses two thirds of its width, so choose ones in which the subject is narrow, or stack two or three of them'}. Several pictures at once must show things that belong together and be readable in their small place.
+- beats: how long the shot lasts, in beats of the song. It starts and ends on a beat by itself. Think in 2, 4, 6, 8, 12 beats, and use the uneven ones where a moment needs it.
+- join: how the shot comes in. cut nearly always. dissolve for time that passes or two calm pictures that melt together, defocus for a dreamy change of place, a slide when the movement in both pictures goes that way. For a layout with several pictures, anything but cut lets the pictures glide in one after the other.
+- push: closer moves in very slowly over the whole shot. It suits a still picture with a face or a view, once or twice in a reel. Otherwise none.
+- slow: half speed. Only where the list says a clip allows it, once or twice, for one beautiful instant.
+- hear: the clip's own sound. off is silence under the song. under lets it live quietly under the song, which makes pictures feel real: use it often where there is sound that belongs to the picture. over brings it up and the song steps back, for a laugh or a shout. alone stops the song for this shot, so that only the real sound is left, and the song comes back with the next shot. That is the strongest thing you can do with sound: use it once at most, for 5 to 9 beats, just before or on the high point, and only where the list says that something is heard.
+- why: in a few words, what this shot does for the reel and how it follows from the last one.`;
+
+const pace = (approach: { readonly usual: readonly [number, number]; readonly shortest: number }, beatMs: number): string => `Most shots stay ${approach.usual[0]} to ${approach.usual[1]} seconds, which is ${Math.round(approach.usual[0] * 1000 / beatMs)} to ${Math.round(approach.usual[1] * 1000 / beatMs)} beats of this song. None is shorter than ${approach.shortest} seconds.`;
+
+/** When something can be heard in a clip that stands out of the rest of it: a voice, a laugh, a knock. */
+function heardIn(voice: readonly number[] | undefined, fromMs: number, toMs: number): string {
+  if (!voice?.length) return '';
+  const sorted = [...voice].sort((left, right) => left - right), usual = sorted[Math.floor(sorted.length * 0.4)]!, part = voice.slice(Math.floor(fromMs / 100), Math.ceil(toMs / 100)), loudest = Math.max(...part), at = part.indexOf(loudest);
+  return loudest - usual >= 9 ? `, something is heard clearly at ${((fromMs + at * 100) / 1000).toFixed(1)} s` : '';
+}
+
+function describeMoments(facts: DirectionFacts): string {
+  const clips = new Map(facts.clips.map(clip => [clip.assetId, clip])), lines: string[] = [];
+  let last = '';
+  for (const moment of facts.moments) {
+    const clip = clips.get(moment.assetId)!;
+    if (clip.assetId !== last) lines.push(`Clip ${moment.clip}, ${clip.height > clip.width ? 'upright' : 'wide'}, ${Math.round(clip.durationMs / 1000)} s${(clip.frameRate ?? 0) >= 48 ? ', allows slow' : ''}:`);
+    last = clip.assetId;
+    lines.push(`  ${moment.id} | ${(moment.fromMs / 1000).toFixed(1)}-${(moment.toMs / 1000).toFixed(1)} s, key ${(moment.keyMs / 1000).toFixed(1)}${heardIn(clip.voice, moment.fromMs, moment.toMs)} | ${moment.size}, ${moment.role} | ${JSON.stringify(moment.does)} | ${moment.people.join(', ') || 'nobody'} | energy ${moment.energy}, beauty ${moment.beauty}, feeling ${moment.feeling} | camera ${moment.camera}${moment.moves === 'none' ? '' : `, moves ${moment.moves}`} | takes ${Math.round((moment.box.right - moment.box.left) * 100)}% of the width${moment.flaw ? ` | flaw: ${moment.flaw}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+function wantedFrom(value: unknown): WantedReel | null {
+  if (!isPlainRecord(value) || !isReelApproach(value.approach) || typeof value.songFrom !== 'string' || typeof value.peakShot !== 'number' || !Array.isArray(value.shots)) return null;
+  const shots = value.shots.flatMap((shot: unknown) => {
+    if (!isPlainRecord(shot) || !Array.isArray(shot.pictures) || !Object.hasOwn(LAYOUTS, String(shot.layout)) || typeof shot.beats !== 'number') return [];
+    const pictures = shot.pictures.flatMap((item: unknown) => isPlainRecord(item) && typeof item.moment === 'string' && typeof item.fromSeconds === 'number' ? [{ moment: item.moment, fromSeconds: item.fromSeconds, closer: item.closer === true }] : []);
+    return [{ pictures, layout: shot.layout as LayoutId, beats: shot.beats, join: JOINS.includes(shot.join as Join) ? shot.join as Join : 'cut' as const, push: shot.push === 'closer' ? 'closer' as const : 'none' as const, slow: shot.slow === true, hear: HEARD.includes(shot.hear as Heard) ? shot.hear as Heard : 'off' as const, why: line(shot.why, 200) }];
+  });
+  return shots.length === value.shots.length ? { approach: value.approach, idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: value.peakShot, shots } : null;
+}
+
+type Answer = Record<string, unknown>;
+type Built = { readonly answer: Answer; readonly wanted: WantedReel; readonly reel: DirectedReel; readonly problems: readonly DirectionProblem[] };
+const told = (problems: readonly DirectionProblem[]): string => problems.map(problem => `- ${problem.must ? 'Has to change: ' : ''}${problem.text}`).join('\n');
+
+/**
+ * Directs a reel from what was seen in the clips.
+ *
+ * It is asked for in the order in which an editor works: what is this footage about, how could it be told, and only then
+ * which shot follows which. What comes back is built on the beats of the song and checked. Then the director sees the
+ * draft as the export would draw it and improves it, because an edit that reads well does not always look well.
+ */
+export async function direct(input: DirectInput): Promise<Directed> {
+  const { log, model, signal, directory, wish, song, wide, seconds, onProgress } = input, beatMs = 60_000 / song.bpm;
+  // Another version is another way to tell it, not the same one again.
+  const open = REEL_APPROACHES.filter(item => !input.made.includes(item.id)), offered = input.approach ? [reelApproach(input.approach)!] : open.length ? open : REEL_APPROACHES;
+  const system = `${CRAFT}\n\n${LANGUAGE(wide)}\n\n${DATA}`;
+  const request = `${wish ? `What the person asks for: "${wish}". This counts more than anything below.\n\n` : ''}What the clips are: ${log.about}\nThe people: ${log.people.join('; ') || 'nobody in particular'}.
+
+${offered.length === 1 ? `Tell it this way: ${offered[0]!.name} (${offered[0]!.id}). ${offered[0]!.recipe} ${pace(offered[0]!, beatMs)}` : `Ways to tell it. Choose the one for which these clips have everything it needs, and that brings out the best in them:\n${offered.map(item => `${item.id}: ${item.name}. It needs: ${item.needs} How: ${item.recipe} ${pace(item, beatMs)} At most ${item.softJoins} changes that are more than a cut, and several pictures at once ${item.panels} times at most.`).join('\n')}`}${input.approach && input.made.length || !input.approach && input.made.length ? `\n${input.made.length} other version${input.made.length === 1 ? ' was' : 's were'} made from these clips before. Make this one clearly different: another opening, another high point, another idea.` : ''}
+
+${song.kind === 'song' ? `The song: ${JSON.stringify(line(input.songName, 160))}, ${Math.round(song.bpm)} beats a minute, so 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s. The reel can start at these places in it (songFrom). The beginning of the song or a place soon after it feels most natural.\n${describeSong(song)}\nPut the high point where the song gets louder: the beats of all shots before it have to add up to one of the numbers given for the place you start from. Calm pictures belong on quiet parts.` : song.kind === 'beat' ? `The music is a simple beat of ${Math.round(song.bpm)} a minute that is made to fit: it builds up and gets loud where your high point starts. songFrom is S1. 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s.` : `There is no music. The clips are heard as they are, so hear is over for every shot in which something is heard, and under for the others. songFrom is S1. For the lengths, 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s.`}
+
+The reel lasts ${seconds === undefined ? `as long as the clips are good for, between ${FREE_SECONDS.least + 2} and ${FREE_SECONDS.most - 5} seconds (${Math.round((FREE_SECONDS.least + 2) * 1000 / beatMs)} to ${Math.round((FREE_SECONDS.most - 5) * 1000 / beatMs)} beats). Rather shorter and strong than longer and thin` : `about ${seconds} seconds, which is ${Math.round(seconds * 1000 / beatMs)} beats altogether`}.${input.mute ? ' The clips are not to be heard: hear is off everywhere.' : ''}
+
+The moments:
+${describeMoments(input)}`;
+  const ids = input.moments.map(moment => moment.id), enumOf = (values: readonly string[]): Record<string, unknown> => ({ type: 'string', enum: values });
+  const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hear: enumOf(HEARD), why: text });
+  const reelShape = { approach: enumOf(offered.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
+  const plan = object({ best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
+  const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
+
+  const build = (answer: unknown): Built | { readonly problems: readonly DirectionProblem[] } => {
+    const wanted = wantedFrom(answer);
+    if (!wanted) return { problems: [{ must: true, text: 'It does not have the shape that was asked for.' }] };
+    const { reel, problems } = directReel(wanted, input);
+    return reel ? { answer: answer as Answer, wanted, reel, problems } : { problems };
+  };
+  const musts = (built: { readonly problems: readonly DirectionProblem[] }): number => built.problems.filter(problem => problem.must).length;
+  /** Asks until it can be built, and once more when only its taste is in question. */
+  const settle = async (content: (wrong: string) => unknown, schema: Record<string, unknown>, tries: number): Promise<Built | null> => {
+    let wrong = '', best: Built | null = null;
+    for (let attempt = 0; attempt < tries; attempt += 1) {
+      const answer = await ask<unknown>(model, system, content(wrong), schema, signal, THINK_MS).catch((error: unknown) => { signal.throwIfAborted(); if (attempt === tries - 1 && !best) throw error; return null; }), built = build(answer);
+      if ('reel' in built && (!best || musts(built) < musts(best) || musts(built) === musts(best) && built.problems.length < best.problems.length)) best = built;
+      if (built.problems.length === 0 || best && musts(best) === 0 && attempt >= 1) break;
+      wrong = `\n\nYour last answer was:\n${JSON.stringify(answer)}\nIt was built and checked:\n${told(built.problems)}\nChange what is needed for that, keep what was good, and answer with the whole reel again.`;
+    }
+    return best && musts(best) === 0 ? best : null;
+  };
+
+  const drafted = await kept(directory, 'direction', [VERSION, model.identity, system, request], async () => {
+    let current = await settle(wrong => request + wrong, plan, ATTEMPTS);
+    onProgress?.(0.45);
+    if (!current) return null;
+    for (let round = 0; round < REVISIONS; round += 1) {
+      const sheets = await input.draft(current.reel);
+      signal.throwIfAborted();
+      if (!sheets?.length) break;
+      const { reel, answer, problems } = current, timing = reel.shots.map((item, index) => `${index + 1}. ${(item.startMs / 1000).toFixed(1)}-${(item.endMs / 1000).toFixed(1)} s, ${item.pictures.map(part => `${part.moment} from ${(part.sourceStartMs / 1000).toFixed(1)}`).join(' + ')}`).join('\n');
+      const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3);
+      onProgress?.(0.45 + 0.5 * (round + 1) / REVISIONS);
+      if (!next) break;
+      const same = JSON.stringify(next.wanted.shots.map(({ why: _why, ...rest }) => rest)) === JSON.stringify(current.wanted.shots.map(({ why: _why, ...rest }) => rest));
+      current = next;
+      if (same) break;
+    }
+    return current.answer;
+  });
+  const built = drafted && build(drafted);
+  if (!built || !('reel' in built)) throw new Error('No reel could be directed.');
+  const tags = Array.isArray(drafted.hashtags) ? drafted.hashtags.flatMap(tag => typeof tag === 'string' && /^#?[\p{L}\p{N}_]{2,40}$/u.test(tag) ? [`#${tag.replace(/^#/u, '')}`] : []).slice(0, 6) : [];
+  return { reel: built.reel, caption: line(drafted.caption, 200), hashtags: tags, why: built.wanted.idea };
+}

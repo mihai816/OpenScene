@@ -1,12 +1,12 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { ReelTemplateId } from '../shared/reelTemplates';
-import type { REEL_DRAFT } from '../shared/reelTemplateTypes';
+import type { REEL_DIRECTED, REEL_DRAFT } from '../shared/reelTemplateTypes';
 import type { REEL_FEEL_GOOD } from '../shared/reelVoice';
 
 /** Everything somebody can set on the Make a reel page. */
 export interface ReelChoices {
   readonly wish: string;
-  readonly templateId: ReelTemplateId | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
+  readonly templateId: ReelTemplateId | typeof REEL_DIRECTED | typeof REEL_DRAFT | typeof REEL_FEEL_GOOD;
   readonly leftOut: ReadonlySet<string>;
   readonly onlyClip: string;
   readonly hook: string;
@@ -20,6 +20,9 @@ export interface ReelChoices {
   readonly clipSound: string;
   /** The way the clips are cut. Empty is calm. */
   readonly style: string;
+  /** How a directed reel is told, and its shape. Empty lets Claude decide from the clips. */
+  readonly approach: string;
+  readonly shape: string;
   readonly versions: number;
   /** The finished version that was chosen, by its project. */
   readonly picked: string;
