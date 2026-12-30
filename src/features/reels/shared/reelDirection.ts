@@ -215,7 +215,8 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   const seconds = durationMs / 1000, [least, most] = facts.seconds === undefined ? [FREE_SECONDS.least, FREE_SECONDS.most] : [facts.seconds * 0.88, facts.seconds * 1.12];
   if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? (seconds < least ? least + 4 : most - 4)) * 1000 / beatMs)} beats).`);
   problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
-  const fadeMs = Math.min(ENDING_MS, shots[last]!.endMs - shots[last]!.startMs);
+  // A short last picture is what the reel ends on, so it is not spent on going dark.
+  const fadeMs = Math.round(Math.min(ENDING_MS, (shots[last]!.endMs - shots[last]!.startMs) * 0.3));
   return { problems, reel: { version: 1, approach: wanted.approach, ...(wanted.signature ? { signature: wanted.signature } : {}), idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [],
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
 }
@@ -274,6 +275,9 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   if (topMs > whole * 0.88) should('The high point comes so late that nothing can answer it. Leave time for what it did to people.');
   if (long[peak]! < middle * 0.95) should('The high point is shorter than most shots. Give it room.');
   if (long.at(-1)! < middle) should('The last shot is shorter than most. Let it stay, so that it feels like an ending.');
+  // What people see last is what they keep.
+  const good = shots.map(shot => Math.max(...momentsOf(shot).map(moment => moment.beauty + moment.feeling))), usual = [...good].sort((left, right) => left - right)[Math.floor(good.length / 2)]!, ending = momentsOf(shots.at(-1)!)[0]!;
+  if (good.at(-1)! < usual - 1 || /dark|blur|out of focus|haz/iu.test(ending.flaw)) should(`The last picture is one of the weaker ones${ending.flaw ? ` (${ending.flaw})` : ''}. It is what people keep, so end on faces or an action that can be seen well.`);
   // With a rise in reach, the high point belongs on it.
   const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
   if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The great instant of the high point comes after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${lead ? `It is ${lead} beats into its shot, so make the shots before it add up to ${lead} less than one of these.` : 'Make the shots before it add up to one of these.'}`);

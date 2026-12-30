@@ -149,6 +149,13 @@ describe('a directed reel', () => {
     expect(closeLookAt({ area: null, zoom: 2 }, box, clip('c1'), true, 560).sizePx).toBe(280);
   });
 
+  it('does not end on a weak picture', () => {
+    const weak = 'The last picture is one of the weaker ones', ending = (over: Partial<FootageMoment>): DirectionFacts => ({ ...facts, moments: moments.map((item, index) => index === 7 ? { ...item, ...over } : item) });
+    expect(said(good)).not.toContain(weak);
+    expect(said(good, ending({ beauty: 4 }))).toContain(weak);
+    expect(said(good, ending({ flaw: 'faces very dark' }))).toContain(`${weak} (faces very dark)`);
+  });
+
   it('comes close to people who are far away, as far as the picture stays sharp', () => {
     const far = { ...facts, moments: moments.map(item => ({ ...item, people: ['one'], box: { left: 0.4, top: 0.4, right: 0.5, bottom: 0.55 } })) }, close = { ...good, shots: good.shots.map(item => ({ ...item, pictures: [{ ...item.pictures[0]!, closer: true }] })) };
     expect(said(good, far)).toContain('People are small in shots 1, 2');
