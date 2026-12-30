@@ -1970,5 +1970,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Energetic. Whole attempts and their landings, with the hits of the song on the hits of the action.": { ko: "활기찹니다. 온전한 동작과 그 마무리가 노래의 강한 박자와 맞습니다.", en: "Energetic. Whole attempts and their landings, with the hits of the song on the hits of the action." },
   "Straight and playful": { ko: "반듯하고 재치 있게", en: "Straight and playful" },
   "Still, level, well-ordered pictures in an even rhythm, with dry humour.": { ko: "고정되고 수평이 맞는 정돈된 화면을 고른 리듬으로, 담백한 유머와 함께 보여 줍니다.", en: "Still, level, well-ordered pictures in an even rhythm, with dry humour." },
+  "A directed reel needs a Claude model, because it has to look at every clip closely and judge its own draft. Choose Claude Code in the model menu, or another format.": { ko: "Claude가 연출하는 릴은 모든 클립을 자세히 보고 자신의 초안을 평가해야 하므로 Claude 모델이 필요합니다. 모델 메뉴에서 Claude Code를 선택하거나 다른 형식을 고르세요.", en: "A directed reel needs a Claude model, because it has to look at every clip closely and judge its own draft. Choose Claude Code in the model menu, or another format." },
+  "Claude could not direct a reel from these clips this time. Try again, choose more clips, or choose another format.": { ko: "이번에는 이 클립으로 릴을 연출하지 못했습니다. 다시 시도하거나, 클립을 더 고르거나, 다른 형식을 선택하세요.", en: "Claude could not direct a reel from these clips this time. Try again, choose more clips, or choose another format." },
+  "Too little could be made out in these clips for a reel. Choose more clips, or longer ones.": { ko: "이 클립에서는 릴을 만들 만한 장면을 충분히 찾지 못했습니다. 클립을 더 고르거나 더 긴 클립을 선택하세요.", en: "Too little could be made out in these clips for a reel. Choose more clips, or longer ones." },
   ...editorGuideTranslations
 };
