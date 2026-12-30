@@ -8,6 +8,17 @@ export const EXPORT_DEFAULTS = {
   frameRate: 30
 } as const;
 
+/**
+ * The frame rate that shows videos as they were filmed: their own, or half of it above 30.
+ *
+ * Videos at 25 pictures a second in a 30 a second file show every fifth picture twice, which stutters in every pan
+ * and every movement. Nothing when the videos differ or one is not known. Then the usual rate is used.
+ */
+export function footageFrameRate(rates: readonly (number | undefined)[]): number | undefined {
+  const named = rates.map(rate => { const usual = rate === undefined ? undefined : [24, 25, 30, 48, 50, 60].find(value => Math.abs(rate / value - 1) < 0.011); return usual !== undefined && usual > 30 ? usual / 2 : usual; });
+  return named.length && named.every(rate => rate !== undefined && rate === named[0]) ? named[0] : undefined;
+}
+
 export type StartExportJobInput = {
   readonly projectId: string;
   readonly width?: number;

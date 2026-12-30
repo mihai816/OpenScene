@@ -202,7 +202,8 @@ async function installIpcHandlers(): Promise<void> {
   ipcMain.handle(IPC_CHANNELS.ollamaDiscover, (_event, payload: unknown) => discoverOllama(payload));
   registerFootageSharingIpc({ ipcMain, getOwnWindow: getWorkspaceWindow, store: {
     get claudeAllowed() { return footageSharing.claudeAllowed; },
-    set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; }
+    set: async allowed => { const saved = await footageSharing.set(allowed); clipNotes.retry(); return saved; },
+    get songWordsAllowed() { return footageSharing.songWordsAllowed; }, setSongWords: allowed => footageSharing.setSongWords(allowed)
   } });
   for (const feature of Object.values(features)) feature.registerIpc();
   agentSessions = await startAgent(context, chatGptOAuthService, subjectTracking, features);

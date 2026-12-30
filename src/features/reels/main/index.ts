@@ -1,8 +1,9 @@
 import { ipcMain } from 'electron';
 import { join } from 'node:path';
 import { notifyProjectTimelineChanged, requireFfmpeg, type AppContext } from '../../../main/appContext';
-import { readSoundEnergy } from '../../../main/audioAnalysis';
+import { readSoundEnergy, VOICE_BAND } from '../../../main/audioAnalysis';
 import { renderEditedFrames } from '../../../main/editedFrameRenderer';
+import { measureExportedFile } from '../../../main/exportMeasurement';
 import { FootageIndexer } from '../../../main/footageIndex';
 import { fail, ok } from '../../../main/ipcResponses';
 import { measureVideoSource } from '../../../main/measureVideoSource';
@@ -13,6 +14,7 @@ import type { SongTempo } from '../../music/main/instagramSongTempo';
 import { parseReelReviewInput } from '../shared/reelReview';
 import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
+import { createReelArranger } from './reelArranger';
 import { ReelPreviewService, renderSmallVideo } from './reelPreview';
 import { ReelReviewError, ReelReviewService } from './reelReviewService';
 import { ReelService } from './reelService';
@@ -24,6 +26,9 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
   const plansDirectory = join(app.userData, 'reel-plans'), indexDirectory = join(app.userData, 'footage-index');
   const openAsset = (projectId: string, assetId: string) => assets.openPlaybackSource(projectId, assetId);
   const setUpFfmpeg = 'Set up FFmpeg in Settings first.';
+
+  const readSound = async (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs = 0, band?: typeof VOICE_BAND) =>
+    (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal, ...(band ? { band } : {}) }))?.full ?? null;
 
   const planned = new ReelService({
     directory: plansDirectory, projects, measure: (projectId, assetId) => measureVideoSource(app, projectId, assetId), onChildSaved: notifyProjectTimelineChanged, openAsset,
@@ -48,7 +53,13 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
   const templates = new TemplateReelService({
     songTempo, directory: plansDirectory, cacheDirectory: indexDirectory, projects, onChildSaved: notifyProjectTimelineChanged, openAsset,
     readFrames: readMotionFrames, readFlicker, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
-    readSound: async (ffmpegPath, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath, filePath, startMs: fromMs, endMs: fromMs + Math.min(durationMs, 180_000), signal }))?.full ?? null,
+    readFrameRate: async (ffmpegPath, filePath) => (await measureExportedFile({ ffmpegPath, filePath }))?.frameRate ?? null,
+    readSound: (ffmpegPath, filePath, durationMs, signal, fromMs) => readSound(ffmpegPath, filePath, durationMs, signal, fromMs),
+    readVoice: (ffmpegPath, filePath, durationMs, signal, fromMs) => readSound(ffmpegPath, filePath, durationMs, signal, fromMs, VOICE_BAND),
+    arrange: createReelArranger({ wordsAllowed: () => footage.songWordsAllowed, words: async (projectId, song, signal) => {
+      const heard = await transcription.transcribeWords({ projectId, assetId: song.assetId, startMs: 0, endMs: Math.min(song.songMs, 180_000), language: 'auto', signal });
+      return heard.success ? heard.cues.map(cue => ({ atMs: cue.startMs, text: cue.text })) : null;
+    } }),
     ffmpegPath: () => requireFfmpeg(() => new TemplateReelError(setUpFfmpeg))
   });
 

@@ -45,6 +45,24 @@ describe('letting Claude look at footage', () => {
     await saving;
   });
 
+  it('asks for the words of songs apart, and lets them go only together with the pictures', async () => {
+    const store = new FootageSharingStore(directory);
+    await store.set(true);
+    expect(store.songWordsAllowed).toBe(false);
+    await store.setSongWords(true);
+    expect(store.songWordsAllowed).toBe(true);
+    await store.set(false);
+    expect(store.songWordsAllowed).toBe(false);
+    await store.set(true);
+    const again = new FootageSharingStore(directory);
+    await again.load();
+    expect([again.claudeAllowed, again.songWordsAllowed]).toEqual([true, true]);
+    const saving = again.setSongWords(false);
+    expect(again.songWordsAllowed).toBe(false);
+    await saving;
+    expect(again.claudeAllowed).toBe(true);
+  });
+
   it('takes the choice only from the app window and only as yes or no', async () => {
     const mainFrame = {}, webContents = { mainFrame, isDestroyed: () => false };
     const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>();
@@ -58,6 +76,9 @@ describe('letting Claude look at footage', () => {
     expect(store.claudeAllowed).toBe(false);
     expect(await set(own, true)).toEqual({ ok: true, value: true });
     expect(await handlers.get(FOOTAGE_SHARING_CHANNELS.get)!(own)).toEqual({ ok: true, value: true });
+    expect(await handlers.get(FOOTAGE_SHARING_CHANNELS.getSongWords)!(own)).toEqual({ ok: true, value: false });
+    expect(await handlers.get(FOOTAGE_SHARING_CHANNELS.setSongWords)!({ sender: webContents, senderFrame: {} } as unknown as IpcMainInvokeEvent, true)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await handlers.get(FOOTAGE_SHARING_CHANNELS.setSongWords)!(own, true)).toEqual({ ok: true, value: true });
   });
 });
 
@@ -110,9 +131,11 @@ describe('Claude as the model that looks at footage', () => {
   });
 
   it('asks for the saved choice each time a model is chosen, and never offers Claude as a model on this computer', () => {
-    const sharing = { claudeAllowed: false }, models = createFootageModels({} as never, sharing);
+    const sharing = { claudeAllowed: false, songWordsAllowed: false }, models = createFootageModels({} as never, sharing);
     expect(models.chosen({ modelId: 'local-cli:claude-code' })).toContain('only after you allow it');
-    sharing.claudeAllowed = true;
+    expect(models.songWordsAllowed).toBe(false);
+    sharing.claudeAllowed = sharing.songWordsAllowed = true;
+    expect(models.songWordsAllowed).toBe(true);
     expect(models.chosen({ modelId: 'local-cli:claude-code' })).toMatchObject({ identity: 'local-cli:claude-code' });
     expect(models.local({ modelId: 'local-cli:claude-code' })).toContain('needs a local Ollama model');
   });

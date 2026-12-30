@@ -8,18 +8,21 @@ const SAMPLES_PER_HOP = SAMPLE_RATE * LEVEL_HOP_MS / 1_000;
 const BASS_COEFFICIENT = 1 - Math.exp(-2 * Math.PI * 150 / SAMPLE_RATE);
 const ANALYSIS_TIMEOUT_MS = 180_000;
 
+/** Where voices, shouts and the knock of plates are, and the bass of a room's music is not. */
+export const VOICE_BAND = 'bandpass=f=1200:width_type=h:w=1600';
+
 export type SoundEnergy = { readonly full: readonly number[]; readonly bass: readonly number[] };
 
 /** Mean energy per hop. Samples are reduced as they arrive, so an hour of sound stays small. */
 /** Plain audio files. A playlist that calls itself a song could otherwise make FFmpeg open other files or addresses. */
 export const SONG_FILES_ONLY = ['-protocol_whitelist', 'file', '-format_whitelist', 'mp3,mov,aac,flac,wav,ogg,aiff,asf'] as const;
 
-export function readSoundEnergy(input: { readonly ffmpegPath: string; readonly filePath: string; readonly startMs: number; readonly endMs: number; readonly signal?: AbortSignal | undefined; /** For a file from outside a project. */ readonly songOnly?: boolean }): Promise<SoundEnergy | null> {
+export function readSoundEnergy(input: { readonly ffmpegPath: string; readonly filePath: string; readonly startMs: number; readonly endMs: number; readonly signal?: AbortSignal | undefined; /** For a file from outside a project. */ readonly songOnly?: boolean; /** Only this part of the sound, as an FFmpeg audio filter. */ readonly band?: typeof VOICE_BAND }): Promise<SoundEnergy | null> {
   return new Promise((resolve) => {
     if (input.signal?.aborted) { resolve(null); return; }
     const child = localProcesses.launch(() => spawn(input.ffmpegPath, [
       '-nostdin', '-v', 'error', ...(input.songOnly ? SONG_FILES_ONLY : []), '-ss', (input.startMs / 1_000).toFixed(3), '-t', ((input.endMs - input.startMs) / 1_000).toFixed(3), '-i', input.filePath,
-      '-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', '-'
+      '-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), ...(input.band ? ['-af', input.band] : []), '-f', 'f32le', '-'
     ], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
     const full: number[] = [], bass: number[] = [];
     let rest: Buffer = Buffer.alloc(0), count = 0, fullSum = 0, bassSum = 0, low = 0;

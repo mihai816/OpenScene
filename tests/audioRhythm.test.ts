@@ -195,13 +195,25 @@ describe.skipIf(!available)('rendered sound', () => {
 });
 
 describe('where a song starts', () => {
-  // 60 seconds at 120 beats a minute: quiet, then a drop at 24 s, then a quieter ending from 44 s.
+  // 60 seconds at 120 beats a minute: building up, then a drop at 24 s, then a quieter ending from 44 s.
   const steps = 6_000, beats = Array.from({ length: 120 }, (_, index) => index * 500);
   const level = (low: number, high: number, dropAt: number, endAt: number): number[] => Array.from({ length: steps }, (_, index) => { const ms = index * 10, near = ms % 500 < 100 ? 1 : 0.2; return near * (ms >= dropAt && ms < endAt ? high : low); });
-  const energy = { bass: level(0.01, 1, 24_000, 44_000), full: level(0.05, 1, 24_000, 44_000) };
+  const energy = { bass: level(0.05, 1, 24_000, 44_000), full: level(0.3, 1, 24_000, 44_000) };
 
   it('puts the lift of the song on the big moment of the picture', () => {
     expect(songStart(energy, beats, { dropMs: 8_000, durationMs: 14_000, songMs: 60_000 })).toEqual({ startMs: 16_000, dropMs: 24_000, lifts: true });
+  });
+
+  it('does not wait long in a quiet opening for the lift', () => {
+    // Next to nothing for 24 seconds, as a song with sirens before the band comes in.
+    const sirens = { bass: level(0.001, 1, 24_000, 60_000), full: level(0.02, 1, 24_000, 60_000) };
+    // The only lift there is comes in after four seconds instead of after twelve.
+    expect(songStart(sirens, beats, { dropMs: 12_000, durationMs: 30_000, songMs: 60_000 })).toEqual({ startMs: 20_000, dropMs: 24_000, lifts: true, landsMs: 4_000 });
+    // A lift that is no further in than that is on the big moment as ever.
+    expect(songStart(sirens, beats, { dropMs: 3_000, durationMs: 30_000, songMs: 60_000 })).toEqual({ startMs: 21_000, dropMs: 24_000, lifts: true });
+    // A second lift with the song playing before it is taken instead: a break from 40 to 44 seconds.
+    const again = { bass: sirens.bass.map((value, index) => index >= 4_000 && index < 4_400 ? value * 0.02 : value), full: sirens.full.map((value, index) => index >= 4_000 && index < 4_400 ? value * 0.05 : value) };
+    expect(songStart(again, beats, { dropMs: 12_000, durationMs: 14_000, songMs: 60_000 })).toEqual({ startMs: 32_000, dropMs: 44_000, lifts: true });
   });
 
   it('never starts before the song or runs past its end', () => {

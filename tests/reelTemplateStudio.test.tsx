@@ -185,8 +185,85 @@ it('makes a reel from own words, with every other choice still there', async () 
   const choose = (name: string, value: string) => act(async () => { const select = [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!; select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
   await choose('Sound', 'tension');
   await choose('Look', 'vivid');
+  // Left alone, the picture fills the screen and nothing about it is sent.
+  expect(start.mock.lastCall![0]).not.toHaveProperty('framing');
+  await choose('Picture', 'soft');
   await act(async () => button('Make reel').click());
-  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'auto', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', weight: '20 kg', sound: 'tension', look: 'vivid' }));
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'auto', wish: 'Something funny', assetIds: ['v2', 'v3'], hook: 'My words', ending: 'The end', weight: '20 kg', sound: 'tension', look: 'vivid', framing: 'soft' }));
+});
+
+it('makes a clean cut without words: the fields for words are switched off and say why', async () => {
+  const { host, button, start, type, field } = await mount([video(1), video(2), video(3)]);
+  // Words typed for another format are not sent for this one.
+  await type(field('Opening words')!, 'My words');
+  const card = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Clean cut')!;
+  expect(card.textContent).toContain('whole and without words');
+  await act(async () => card.click());
+  for (const name of ['Opening words', 'Closing words']) {
+    expect(field(name)!.disabled).toBe(true);
+    expect(field(name)!.closest('label')!.title).toBe('This format shows no words on screen.');
+  }
+  expect(host.querySelector('.reel-template__hooks')).toBeNull();
+  // It keeps the whole picture by itself, and plays the clips' own sound until a song is chosen.
+  const select = (name: string) => [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!;
+  expect(select('Picture').selectedOptions[0]!.textContent).toBe('Whole picture, soft behind');
+  expect(select('Sound').selectedOptions[0]!.textContent).toBe('The sound of your clips');
+  await act(async () => button('Make reel').click());
+  const sent = start.mock.lastCall![0];
+  expect(sent).toMatchObject({ projectId: 'gym', templateId: 'clean-cut' });
+  for (const key of ['hook', 'ending', 'framing', 'sound']) expect(sent).not.toHaveProperty(key);
+  // Filling the screen is now a choice of its own.
+  await act(async () => { const picture = select('Picture'); picture.value = 'fill'; picture.dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).toMatchObject({ templateId: 'clean-cut', framing: 'fill' });
+});
+
+it('offers a style for the format that has several, and the clips\' sound for every format', async () => {
+  const { host, button, start } = await mount([video(1), video(2), video(3)]);
+  const select = (name: string) => [...host.querySelectorAll('label')].find(label => label.textContent?.startsWith(name))!.querySelector('select')!;
+  const pick = async (name: string, value: string) => act(async () => { const input = select(name); input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  // Another format has one way of cutting. The control is there and says so.
+  expect(select('Style').disabled).toBe(true);
+  expect(select('Style').closest('label')!.title).toBe('This format has one way of cutting. Clean cut has several.');
+  expect([...select('Your clips\' sound').options].map(option => option.textContent)).toEqual(['Usual for this format', 'Where something stands out', 'Follows the action', 'Not heard']);
+  await pick('Your clips\' sound', 'follow');
+  expect(select('Your clips\' sound').title).toContain('lower where little happens');
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).toMatchObject({ clipSound: 'follow' });
+  expect(start.mock.lastCall![0]).not.toHaveProperty('style');
+  // Clean cut has six, each with what it does on hover.
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Clean cut')!.click());
+  expect(select('Style').disabled).toBe(false);
+  expect([...select('Style').options].map(option => option.textContent)).toEqual(['Calm', 'Two threads', 'Restless', 'Faces', 'Chapters', 'Composed']);
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).not.toHaveProperty('style');
+  await pick('Style', 'chapters');
+  expect(select('Style').title).toContain('Starts with a glimpse of the ending');
+  await act(async () => button('Make reel').click());
+  expect(start.mock.lastCall![0]).toMatchObject({ templateId: 'clean-cut', style: 'chapters', clipSound: 'follow' });
+});
+
+it('makes a feel-good reel from its own card, with every other choice still there', async () => {
+  const { host, button, start, type, field } = await mount([video(1), video(2), video(3)]);
+  const card = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(item => item.querySelector('strong')?.textContent === 'Feel-good reel')!;
+  expect(card.textContent).toContain('An uplifting video in a warm voice');
+  expect(card.title).toContain('What you fill in is used as it is.');
+  await act(async () => card.click());
+  expect(host.querySelector('[role="radio"][aria-checked="true"] strong')!.textContent).toBe('Feel-good reel');
+  expect([...host.querySelectorAll('.reel-templates [role="radio"][aria-checked="true"]')]).toHaveLength(1);
+  // It says what it does with the words, and what to film for it.
+  expect(host.textContent).toContain('OpenScene picks the format that carries a warm feeling');
+  expect(host.querySelector('.reel-film summary')!.textContent).toBe('What to film for it: Feel-good reel');
+  expect(host.querySelectorAll('.reel-film li')).toHaveLength(3);
+  await type(host.querySelector('textarea')!, 'Our Sunday run');
+  await act(async () => button('Make reel').click());
+  // All clips and nothing filled in: it decides the rest, as with own words.
+  expect(start).toHaveBeenLastCalledWith({ projectId: 'gym', templateId: 'feel-good', wish: 'Our Sunday run', seconds: 30, modelId: 'local_ollama/qwen3.8:27b', ollamaBaseUrl: 'http://localhost:11434' });
+  await vi.waitFor(() => expect(host.querySelector('.reel-make .reel-result')).not.toBeNull());
+  await type(field('Closing words')!, 'See you Sunday');
+  await type(field('Weight')!, '20 kg');
+  await act(async () => button('Make reel').click());
+  expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'feel-good', wish: 'Our Sunday run', ending: 'See you Sunday', weight: '20 kg' }));
 });
 
 it('keeps what was typed when another format is chosen, and uses it for a template too', async () => {
