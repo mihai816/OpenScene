@@ -3,6 +3,7 @@ import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
 import { directReel, HEARD, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
+import { freshSignatures, isReelSignature, type ReelSignatureId } from '../shared/reelSignatures';
 import { describeSong } from '../shared/songMap';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
 import type { FootageLog } from './footageLog';
@@ -12,13 +13,15 @@ export type DirectInput = DirectionFacts & {
   readonly wish: string; readonly songName: string;
   /** The approaches of the versions that were made before from the same clips. */
   readonly made: readonly ReelApproachId[];
+  /** The bold ideas of the reels that were saved last. This one gets another. */
+  readonly recent: readonly ReelSignatureId[];
   /** Five moments of every shot as the export would draw them, a row for each shot, or null when they cannot be drawn. */
   readonly draft: (reel: DirectedReel) => Promise<readonly ContactSheet[] | null>;
   readonly onProgress?: (fraction: number) => void;
 };
 export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const VERSION = 6, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+const VERSION = 7, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
 
 const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
 
@@ -31,7 +34,7 @@ What every good edit has in common, whatever it is about:
 6. Contrast. Neighbouring shots differ clearly in one thing, such as size, place, speed or number of people, while something carries over: a direction, a colour, a shape, a person. A face after a wide view, stillness after movement. When everything changes it feels random. When nothing changes it feels like a mistake.
 7. Rhythm has breath. Most shots have a length at which one can take them in. A few are quicker where energy rises. One or two stay much longer, because they deserve it. Equal lengths in a row are what a machine does.
 8. The viewer's eye. A close and simple picture is read quickly and can be short. A wide or full one needs longer. Faces need at least a second and a half.
-9. One signature. A clean edit is respected, and one bold idea in it is remembered. Give the reel one, the one that its idea asks for: several pictures that glide in together and answer each other, a picture that stops on each person, the song that stops for a real voice, a movement that carries from one place into another, somebody who walks past the camera and the next place is there. Plan it before the shot list and give it its best place. One, or two that are quite different. Never the same one all the time.
+9. One signature. A clean edit is respected, and one bold idea in it is remembered. Give the reel one of those listed further down, the one for which these clips have the best material. Plan it before the shot list and give it its best place, which is not always the moment before the high point. Everything else stays plain, so that it stands out.
 10. Restraint in everything else. A plain cut is the best change nearly always. Anything more marks a new chapter and is worth noticing because it is rare. No effect is used to rescue a weak shot. The colours stay as they were filmed.
 11. Clean pictures. A person's head is never cut off by the edge of the picture, not even for a moment while the camera moves, unless the shot is about hands or a detail. No picture is blurred, blocked or empty while it waits.
 12. People matter equally unless the person says otherwise. Whoever is a main person gets about the same time, and everybody gets a moment in which they look good.
@@ -78,7 +81,7 @@ function wantedFrom(value: unknown): WantedReel | null {
     const pictures = shot.pictures.flatMap((item: unknown) => isPlainRecord(item) && typeof item.moment === 'string' && typeof item.fromSeconds === 'number' ? [{ moment: item.moment, fromSeconds: item.fromSeconds, closer: item.closer === true }] : []);
     return [{ pictures, layout: shot.layout as LayoutId, beats: shot.beats, join: JOINS.includes(shot.join as Join) ? shot.join as Join : 'cut' as const, push: shot.push === 'closer' ? 'closer' as const : 'none' as const, slow: shot.slow === true, hold: shot.hold === 'stop' ? 'stop' as const : 'none' as const, hear: HEARD.includes(shot.hear as Heard) ? shot.hear as Heard : 'off' as const, why: line(shot.why, 200) }];
   });
-  return shots.length === value.shots.length ? { approach: value.approach, idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: value.peakShot, shots } : null;
+  return shots.length === value.shots.length ? { approach: value.approach, ...(isReelSignature(value.signature) ? { signature: value.signature } : {}), idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: value.peakShot, shots } : null;
 }
 
 type Answer = Record<string, unknown>;
@@ -96,6 +99,7 @@ export async function direct(input: DirectInput): Promise<Directed> {
   const { log, model, signal, directory, wish, song, wide, seconds, onProgress } = input, beatMs = 60_000 / song.bpm;
   // Another version is another way to tell it, not the same one again.
   const open = REEL_APPROACHES.filter(item => !input.made.includes(item.id)), offered = input.approach ? [reelApproach(input.approach)!] : open.length ? open : REEL_APPROACHES;
+  const signatures = freshSignatures(input.recent);
   const system = `${CRAFT}\n\n${LANGUAGE(wide)}\n\n${DATA}`;
   const request = `${wish ? `What the person asks for: "${wish}". This counts more than anything below.\n\n` : ''}What the clips are: ${log.about}\nThe people: ${log.people.join('; ') || 'nobody in particular'}.
 
@@ -105,12 +109,15 @@ ${song.kind === 'song' ? `The song: ${JSON.stringify(line(input.songName, 160))}
 
 The reel lasts ${seconds === undefined ? `as long as the clips are good for, between ${FREE_SECONDS.least + 2} and ${FREE_SECONDS.most - 5} seconds (${Math.round((FREE_SECONDS.least + 2) * 1000 / beatMs)} to ${Math.round((FREE_SECONDS.most - 5) * 1000 / beatMs)} beats). Rather shorter and strong than longer and thin` : `about ${seconds} seconds, which is ${Math.round(seconds * 1000 / beatMs)} beats altogether`}.${input.mute ? ' The clips are not to be heard: hear is off everywhere.' : ''}
 
+The signature (signature) is one of these:
+${signatures.map(item => `${item.id}: ${item.says}`).join('\n')}
+
 The moments:
 ${describeMoments(input)}`;
   const ids = input.moments.map(moment => moment.id), enumOf = (values: readonly string[]): Record<string, unknown> => ({ type: 'string', enum: values });
   const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hold: enumOf(HOLDS), hear: enumOf(HEARD), why: text });
-  const reelShape = { approach: enumOf(offered.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
-  const plan = object({ signature: { ...text, description: 'The one bold idea of this reel that people will remember, in one sentence, and where it comes.' }, best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
+  const reelShape = { approach: enumOf(offered.map(item => item.id)), signature: enumOf(signatures.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
+  const plan = object({ bold: { ...text, description: 'The signature of this reel in one sentence: which of the listed ones, with which moments, where it comes, and why these clips are good for it.' }, best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
   const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, a stretch in which nobody is seen, people who are tiny just when they matter, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
 
   const build = (answer: unknown): Built | { readonly problems: readonly DirectionProblem[] } => {
@@ -141,7 +148,7 @@ ${describeMoments(input)}`;
       signal.throwIfAborted();
       if (!sheets?.length) break;
       const { reel, answer, problems } = current, timing = reel.shots.map((item, index) => `${index + 1}. ${(item.startMs / 1000).toFixed(1)}-${(item.endMs / 1000).toFixed(1)} s, ${item.pictures.map(part => `${part.moment} from ${(part.sourceStartMs / 1000).toFixed(1)}`).join(' + ')}`).join('\n');
-      const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3, round < REVISIONS - 1);
+      const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. The last sheets show one small part of every numbered shot at its full size, at the instant that matters: use them to see whether faces are sharp. Haze and dim light are fine. A face that is out of focus or smeared is not, least of all in a long or important shot. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3, round < REVISIONS - 1);
       onProgress?.(0.45 + 0.5 * (round + 1) / REVISIONS);
       if (!next) break;
       const same = JSON.stringify(next.wanted.shots.map(({ why: _why, ...rest }) => rest)) === JSON.stringify(current.wanted.shots.map(({ why: _why, ...rest }) => rest));

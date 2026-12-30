@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { compileDirection, directReel, LAYOUTS, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { closeLookAt, compileDirection, directReel, LAYOUTS, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
 import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
+import { freshSignatures, REEL_SIGNATURES, type ReelSignatureId } from '../src/features/reels/shared/reelSignatures';
 import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
 import { parseReelTemplateStart, REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
 import { clipTimelineEndMs } from '../src/shared/timelineClipGeometry';
@@ -104,6 +105,33 @@ describe('a directed reel', () => {
     expect(said(good)).not.toContain('That is early');
     // The same number of shots before it, but short ones.
     expect(said({ ...good, peakShot: 5, shots: [4, 4, 4, 4, 14, 10, 14, 10].map((beats, index) => shot(`M${index + 1}`, { beats })) })).toContain('That is early');
+  });
+
+  it('finds the announced signature in the shots, or says what it needs', () => {
+    const as = (signature: ReelSignatureId, change: (item: WantedShot, index: number) => WantedShot = item => item, given = facts): string => said({ ...good, signature, shots: good.shots.map(change) }, given);
+    for (const { id } of REEL_SIGNATURES) expect(as(id)).toContain(`"${id}", is not in the shots`);
+    const missing = 'is not in the shots';
+    expect(as('voice', (item, index) => index === 3 ? { ...item, hear: 'alone' } : item)).not.toContain(missing);
+    expect(as('portrait', (item, index) => index === 3 ? { ...item, hold: 'stop' } : item)).not.toContain(missing);
+    expect(as('passage', (item, index) => index === 3 ? { ...item, join: 'slideLeft' } : item)).not.toContain(missing);
+    expect(as('passage', undefined, { ...facts, moments: moments.map((item, index) => index === 3 || index === 4 ? { ...item, moves: 'left' } : item) })).not.toContain(missing);
+    expect(as('together', (item, index) => index === 3 ? { ...item, layout: 'halves', join: 'dissolve', pictures: [...item.pictures, { moment: 'M9', fromSeconds: 3, closer: false }] } : item)).not.toContain(missing);
+    expect(as('circle', undefined, { ...facts, moments: moments.map((item, index) => index === 0 || index === 7 ? { ...item, people: ['one in red'] } : item) })).not.toContain(missing);
+    expect(as('unbroken', (item, index) => index === 6 ? { ...item, beats: 16 } : item)).not.toContain(missing);
+    // One idea stands out, not two.
+    expect(as('circle', (item, index) => index === 3 ? { ...item, hear: 'alone' } : item)).toContain('Let the song play on');
+  });
+
+  it('offers other signatures than the last reels had', () => {
+    expect(freshSignatures(['voice', 'portrait', 'circle', 'together']).map(item => item.id)).toEqual(['voice', 'passage', 'unbroken']);
+    expect(freshSignatures([])).toHaveLength(REEL_SIGNATURES.length);
+  });
+
+  it('knows where the face is in the finished picture', () => {
+    const box = { left: 0.6, top: 0.1, right: 0.8, bottom: 0.9 }, wideClip = clip('c1');
+    expect(closeLookAt({ area: null, point: { x: 0.5, y: 0.5 }, zoom: 1 }, box, wideClip, true)).toEqual({ x: expect.closeTo(0.7), y: expect.closeTo(0.3) });
+    // In the right half, twice as close, the same face is somewhere else.
+    expect(closeLookAt({ area: { x: 0.5, y: 0, width: 0.5, height: 1 }, point: { x: 0.7, y: 0.3 }, zoom: 1 }, box, wideClip, true)).toEqual({ x: expect.closeTo(0.75), y: expect.closeTo(0.3) });
   });
 
   it('comes close to people who are far away, as far as the picture stays sharp', () => {

@@ -3,6 +3,7 @@ import { PANEL_SLIDE_MS, panelFocusForPoint, type PanelArea, type PanelSide } fr
 import type { MediaAsset, TimelineDocument, TransitionType } from '../../../shared/timelineTypes';
 import { clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { reelApproach, type ReelApproach, type ReelApproachId } from './reelApproaches';
+import { signatureProblems, type ReelSignatureId } from './reelSignatures';
 import type { SongEntry, SongMap } from './songMap';
 
 /**
@@ -51,12 +52,12 @@ export type WantedShot = {
   readonly pictures: readonly { readonly moment: string; readonly fromSeconds: number; readonly closer: boolean }[];
   readonly layout: LayoutId; readonly beats: number; readonly join: Join; readonly push: (typeof PUSHES)[number]; readonly slow: boolean; readonly hold?: (typeof HOLDS)[number] | undefined; readonly hear: Heard; readonly why: string;
 };
-export type WantedReel = { readonly approach: ReelApproachId; readonly idea: string; readonly songFrom: string; readonly peakShot: number; readonly shots: readonly WantedShot[] };
+export type WantedReel = { readonly approach: ReelApproachId; readonly signature?: ReelSignatureId | undefined; readonly idea: string; readonly songFrom: string; readonly peakShot: number; readonly shots: readonly WantedShot[] };
 
 export type DirectedPicture = { readonly assetId: string; readonly moment: string; readonly sourceStartMs: number; readonly sourceEndMs: number; /** How much of the clip may still be shown after its end. */ readonly spareMs: number; readonly area: PanelArea | null; readonly enter?: PanelSide | undefined; /** The middle of what matters, as parts of the picture. */ readonly point: { readonly x: number; readonly y: number }; readonly zoom: number; readonly flickers?: boolean | undefined };
 export type DirectedShot = { readonly id: string; readonly startMs: number; readonly endMs: number; readonly layout: LayoutId; readonly pictures: readonly DirectedPicture[]; readonly join: { readonly type: TransitionType; readonly ms: number } | null; readonly push: (typeof PUSHES)[number]; readonly speed: number; /** From when the picture stands still, how long, and what is shown. */ readonly hold?: { readonly atMs: number; readonly ms: number; readonly sourceMs: number } | undefined; readonly hear: Heard; readonly why: string };
 export type DirectedReel = {
-  readonly version: 1; readonly approach: ReelApproachId; readonly idea: string; readonly wide: boolean; readonly durationMs: number; readonly peakMs: number;
+  readonly version: 1; readonly approach: ReelApproachId; readonly signature?: ReelSignatureId | undefined; readonly idea: string; readonly wide: boolean; readonly durationMs: number; readonly peakMs: number;
   readonly shots: readonly DirectedShot[];
   /** The stretches of the song, and where in the reel each is heard. It pauses in between. */
   readonly song: readonly { readonly startMs: number; readonly sourceStartMs: number; readonly sourceEndMs: number }[];
@@ -96,6 +97,13 @@ function closerZoom(clip: DirectedClip, area: PanelArea | null, wide: boolean, b
 function pointFor(box: Box, seen: { readonly width: number; readonly height: number }): { readonly x: number; readonly y: number } {
   const headroom = seen.height * 0.08, tall = box.bottom - box.top + headroom;
   return { x: clamp((box.left + box.right) / 2, 0, 1), y: clamp(tall <= seen.height ? (box.top + box.bottom) / 2 : box.top - headroom + seen.height / 2, 0, 1) };
+}
+
+/** Where the face, or else the middle of the subject, is in the finished picture, as parts of it. */
+export function closeLookAt(picture: Pick<DirectedPicture, 'area' | 'point' | 'zoom'>, box: Box, clip: DirectedClip, wide: boolean): { readonly x: number; readonly y: number } {
+  const seen = seenPart(clip, picture.area, wide, picture.zoom), left = clamp(picture.point.x - seen.width / 2, 0, 1 - seen.width), top = clamp(picture.point.y - seen.height / 2, 0, 1 - seen.height);
+  const x = clamp(((box.left + box.right) / 2 - left) / seen.width, 0, 1), y = clamp((box.top + Math.min(0.2, (box.bottom - box.top) / 2) - top) / seen.height, 0, 1), area = picture.area ?? { x: 0, y: 0, width: 1, height: 1 };
+  return { x: area.x + x * area.width, y: area.y + y * area.height };
 }
 
 /** Beats before the high point are moved a little so that its great instant, `lead` beats into the shot, falls where the song gets louder. */
@@ -209,7 +217,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? (seconds < least ? least + 4 : most - 4)) * 1000 / beatMs)} beats).`);
   problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
   const fadeMs = Math.min(ENDING_MS, shots[last]!.endMs - shots[last]!.startMs);
-  return { problems, reel: { version: 1, approach: wanted.approach, idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [],
+  return { problems, reel: { version: 1, approach: wanted.approach, ...(wanted.signature ? { signature: wanted.signature } : {}), idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [],
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
 }
 
@@ -233,7 +241,8 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   if (close > 0 && approach.id !== 'flow') should(`Shots ${close} and ${close + 1} both come in with more than a cut. One after the other, neither is noticed.`);
   const panels = shots.filter(shot => shot.layout !== 'whole'), stopped = shots.filter(shot => shot.hold);
   if (stopped.length > 3) should(`The picture stops ${stopped.length} times. Once for each main person, or once in the reel, is enough.`);
-  if (approach.id !== 'quiet' && approach.id !== 'tableau' && !stopped.length && !panels.length && !shots.some(shot => shot.hear === 'alone' || shot.join && shot.join.type !== 'crossfade')) should('It is well made, but nothing in it is remembered: every shot fills the screen, follows with a cut and lies under the song. Choose one signature that suits the idea, such as several pictures that glide in together, a picture that stops on somebody at their best instant, or the song stopping for a real voice or sound.');
+  if (wanted.signature) for (const problem of signatureProblems(wanted.signature, { shots, momentsOf })) should(problem);
+  else if (approach.id !== 'quiet' && approach.id !== 'tableau' && !stopped.length && !panels.length && !shots.some(shot => shot.hear === 'alone' || shot.join && shot.join.type !== 'crossfade')) should('It is well made, but nothing in it is remembered: every shot fills the screen, follows with a cut and lies under the song. Choose one signature that suits the idea, such as several pictures that glide in together, a picture that stops on somebody at their best instant, or the song stopping for a real voice or sound.');
   if (panels.length > approach.panels) should(`Several pictures share the screen ${panels.length} times. In this approach ${approach.panels ? `${approach.panels} times at most` : 'never'}.`);
   const besides = shots.findIndex((shot, index) => index > 0 && shot.layout !== 'whole' && shots[index - 1]!.layout !== 'whole');
   if (besides > 0) should(`Shots ${besides} and ${besides + 1} both show several pictures. Put one that fills the screen between them.`);

@@ -11,6 +11,7 @@ import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTem
 import { isReelDraft, REEL_DIRECTED, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { isReelApproach, reelApproach } from '../shared/reelApproaches';
 import { compileDirection, type DirectedReel } from '../shared/reelDirection';
+import { isReelSignature, SIGNATURES_REMEMBERED, type ReelSignatureId } from '../shared/reelSignatures';
 import { pulse, songMap } from '../shared/songMap';
 import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
 import { quoted } from './askModel';
@@ -37,6 +38,8 @@ type Cast = { readonly people: ReadonlyMap<string, CastMember>; readonly words: 
 type Measured = { readonly motion: RepMotion; readonly flicker: number; /** Pictures a second in the file. */ readonly frameRate?: number; readonly soundRange?: number; /** Voices and knocks in its sound, in dB, ten values a second. */ readonly voice?: readonly number[] };
 type Progress = (stage: ReelTemplateStage, percent?: number) => void;
 /** The loudest of every tenth of a second, which is fine enough to place a shout and small enough to keep. */
+/** The bold ideas of the last saved reels, beside their plans. */
+const SIGNATURES_FILE = 'recent-signatures.json';
 const voiceLevels = (levels: readonly number[]): readonly number[] => {
   const per = VOICE_HOP_MS / LEVEL_HOP_MS;
   return Array.from({ length: Math.floor(levels.length / per) }, (_, index) => Math.round(Math.max(...levels.slice(index * per, (index + 1) * per)) * 10) / 10);
@@ -195,7 +198,7 @@ export class TemplateReelService {
       if (heard.kind === 'instagram') notes.push(heard.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       if (usable.length > clips.length) notes.push(`Only the ${REEL_DRAFT_CLIPS} longest parts of your videos were looked at.`);
       const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readVoice, readFrameRate, readFlicker, extractSheet, ...direct }, {
-        project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach),
+        project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach), recent: await this.recentSignatures(),
         onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
       }).catch((error: unknown) => { signal.throwIfAborted(); throw error instanceof VisualCueError ? new TemplateReelError(error.message) : error; });
       if (planned.songWhy) notes.push(`The song was chosen for your clips: ${quoted(planned.songWhy)}`);
@@ -815,6 +818,7 @@ export class TemplateReelService {
         }, { signal, reelPlanId: plan.id, name: [title, ...Array.from({ length: taken.size }, (_, index) => `${title} ${index + 2}`)].find(name => !taken.has(name))!, onProgress: percent => onProgress?.('copying-media', percent), ...(music || frozen.size ? { extraAssets: [...(music ? [music.asset] : []), ...[...frozen.values()].map(frame => frame.asset)].map(asset => ({ asset, sourceProjectId: plan.projectId, sourceAssetId: asset.id })) } : {}),
           beforeEdit: source => { if (footageOf(source, plan.kind === 'directed' ? directedAssets(plan.reel) : plan.story.shots.map(shot => shot.assetId), plan.music.kind === 'asset' ? plan.music.assetId : undefined) !== plan.revision) throw new TemplateReelError('A video of this reel was removed or changed after the plan was made. Plan the reel again.'); } });
         childId = child.id;
+        if (plan.kind === 'directed' && plan.reel.signature) await this.remember(plan.reel.signature);
         this.deps.onChildSaved?.(child.id);
       }
       const saved = await this.deps.projects.open(childId);
@@ -825,6 +829,15 @@ export class TemplateReelService {
       signal.throwIfAborted();
       return { success: false as const, error: say(error, 'The draft could not be saved.') };
     } finally { await Promise.all(discards.map(discard => discard())); if (directory) await rm(directory, { recursive: true, force: true }); }
+  }
+
+  /** The bold ideas of the reels that were saved last, in all projects, so that the next one is told differently. */
+  private async recentSignatures(): Promise<readonly ReelSignatureId[]> {
+    try { const kept = JSON.parse(await readFile(join(this.deps.directory, SIGNATURES_FILE), 'utf8')) as unknown; return Array.isArray(kept) ? kept.filter(isReelSignature).slice(-SIGNATURES_REMEMBERED) : []; } catch { return []; }
+  }
+  private async remember(signature: ReelSignatureId): Promise<void> {
+    // A reel that is saved is never lost over a note about it.
+    await writeFile(join(this.deps.directory, SIGNATURES_FILE), JSON.stringify([...await this.recentSignatures(), signature].slice(-SIGNATURES_REMEMBERED)), { mode: 0o600 }).catch(() => undefined);
   }
 
   /** The pictures at which a directed reel stands still, by shot. */

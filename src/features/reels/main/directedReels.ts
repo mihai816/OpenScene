@@ -10,7 +10,8 @@ import { touchesLeftOut } from '../../../shared/leftOut';
 import { sourceOfClip } from '../../../shared/usableFootage';
 import type { ReelApproachId } from '../shared/reelApproaches';
 import { reelApproach } from '../shared/reelApproaches';
-import { compileDirection, type DirectedClip, type DirectedReel } from '../shared/reelDirection';
+import { closeLookAt, compileDirection, type DirectedClip, type DirectedReel } from '../shared/reelDirection';
+import type { ReelSignatureId } from '../shared/reelSignatures';
 import type { SongMap } from '../shared/songMap';
 import { ask, DATA, kept, line, object, quoted, text } from './askModel';
 import { logFootage, type FootageLog } from './footageLog';
@@ -24,17 +25,17 @@ export type DirectedDependencies = {
   readonly extractSheet: typeof extractContactSheet;
   /** Pictures of an edit as the export draws them. */
   readonly drawEdit: (project: LocalProjectSnapshot, timestampsMs: readonly number[]) => Promise<readonly ExtractedFrame[] | null>;
-  readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean }) => Promise<ContactSheet | null>;
+  readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean; readonly cut?: { readonly sizePx: number; readonly at: readonly { readonly x: number; readonly y: number }[] }; readonly firstNumber?: number }) => Promise<ContactSheet | null>;
 };
 export type DirectedRequest = {
   readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
   /** One song, or several to choose from for these clips. */
-  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap }[]; readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[];
+  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap }[]; readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[]; readonly recent: readonly ReelSignatureId[];
   readonly onProgress: (stage: 'watching' | 'directing', fraction: number) => void;
 };
 export type DirectedPlanned = { /** The song that was used, by its file. */ readonly songId: string | null; readonly songWhy: string; readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const FACTS_VERSION = 1, INSTANTS = 5, SHOTS_PER_SHEET = 7, LISTEN_MS = 1_800_000;
+const FACTS_VERSION = 1, INSTANTS = 5, SHOTS_PER_SHEET = 7, CLOSE_LOOKS = 12, CLOSE_PX = 560, CLOSE_SHOWN_PX = 380, LISTEN_MS = 1_800_000;
 export const NEEDS_CLAUDE = 'A directed reel needs a Claude model, because it has to look at every clip closely and judge its own draft. Choose Claude Code in the model menu, or another format.';
 
 /** The shape in which most of the footage was filmed loses the least of it. */
@@ -88,9 +89,16 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
     const frames = await deps.drawEdit({ ...project, timeline: made.timeline }, times);
     if (!frames || frames.length !== times.length) return null;
     const sheets = await Promise.all(Array.from({ length: Math.ceil(reel.shots.length / SHOTS_PER_SHEET) }, (_, index) => deps.tile({ ffmpegPath, frames: frames.slice(index * SHOTS_PER_SHEET * INSTANTS, (index + 1) * SHOTS_PER_SHEET * INSTANTS), columns: INSTANTS, widthPx: wide ? 312 : 190, numbers: false })));
-    return sheets.filter(item => item !== null);
+    // A face that is out of focus looks fine in a small picture, so one part of each shot is shown as large as it is.
+    const looks = reel.shots.map((shot, index) => {
+      const part = shot.pictures.at(-1)!, moment = log.moments.find(item => item.id === part.moment)!, clip = measured.find(item => item.assetId === part.assetId)!;
+      const reached = (moment.keyMs - part.sourceStartMs) / Math.max(1, part.sourceEndMs - part.sourceStartMs), instant = Math.round(Math.min(1, Math.max(0, reached)) * (INSTANTS - 1));
+      return { frame: frames[index * INSTANTS + instant]!, at: closeLookAt(part, moment.box, clip, wide) };
+    });
+    const near = await Promise.all(Array.from({ length: Math.ceil(looks.length / CLOSE_LOOKS) }, (_, index) => { const some = looks.slice(index * CLOSE_LOOKS, (index + 1) * CLOSE_LOOKS); return deps.tile({ ffmpegPath, frames: some.map(look => look.frame), columns: 4, widthPx: CLOSE_SHOWN_PX, cut: { sizePx: CLOSE_PX, at: some.map(look => look.at) }, firstNumber: index * CLOSE_LOOKS + 1 }); }));
+    return [...sheets, ...near].filter(item => item !== null);
   };
-  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, draft, onProgress: fraction => onProgress('directing', fraction) });
+  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, draft, onProgress: fraction => onProgress('directing', fraction) });
   return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(made.reel) };
 }
 

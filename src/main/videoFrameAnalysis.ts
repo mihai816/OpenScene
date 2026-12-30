@@ -178,15 +178,17 @@ export async function extractContactSheet(input: ExtractFramesInput & { readonly
 }
 
 /** The same sheet from pictures that are already there. */
-export async function tileFrames(input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly keepTop?: number; readonly widthPx?: number; readonly numbers?: boolean }): Promise<ContactSheet | null> {
-  const { frames } = input;
+export async function tileFrames(input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly keepTop?: number; readonly widthPx?: number; readonly numbers?: boolean; readonly firstNumber?: number;
+  /** Only a square of each picture, at its full size, around a point given in parts of the picture. */
+  readonly cut?: { readonly sizePx: number; readonly at: readonly { readonly x: number; readonly y: number }[] } }): Promise<ContactSheet | null> {
+  const { frames, cut } = input, around = (axis: 'x' | 'y', side: string): string => `clip((${cut!.at.map((point, index) => `eq(n,${index})*${point[axis].toFixed(4)}`).join('+')})*${side}-${cut!.sizePx / 2},0,${side}-${cut!.sizePx})`;
   if (frames.length === 0) return null;
   const workDir = await mkdtemp(join(tmpdir(), 'openvideo-sheet-'));
   try {
     await Promise.all(frames.map((frame, index) => writeFile(join(workDir, `frame-${index}.jpg`), Buffer.from(frame.jpegBase64, 'base64'))));
     const columns = Math.min(input.columns, frames.length), outFile = join(workDir, 'sheet.jpg');
     await runFfmpeg(input.ffmpegPath, ['-start_number', '0', '-i', join(workDir, 'frame-%d.jpg'),
-      '-vf', [...(input.widthPx ? [`scale=${input.widthPx}:-2`] : []), ...(input.numbers === false ? [] : frames).flatMap((_, index) => numberBoxes(index + 1, index)), ...(input.keepTop ? [`crop=iw:trunc(ih*${input.keepTop}/2)*2:0:0`] : []), `tile=${columns}x${Math.ceil(frames.length / columns)}:padding=6:color=white`].join(','), '-frames:v', '1', '-q:v', '5', '-y', outFile], 'Contact sheet');
+      '-vf', [...(cut ? [`crop=${cut.sizePx}:${cut.sizePx}:'${around('x', 'iw')}':'${around('y', 'ih')}'`] : []), ...(input.widthPx ? [`scale=${input.widthPx}:-2`] : []), ...(input.numbers === false ? [] : frames).flatMap((_, index) => numberBoxes((input.firstNumber ?? 1) + index, index)), ...(input.keepTop ? [`crop=iw:trunc(ih*${input.keepTop}/2)*2:0:0`] : []), `tile=${columns}x${Math.ceil(frames.length / columns)}:padding=6:color=white`].join(','), '-frames:v', '1', '-q:v', '5', '-y', outFile], 'Contact sheet');
     return { jpegBase64: (await readFile(outFile)).toString('base64'), timesMs: frames.map(frame => frame.timeMs) };
   } finally { await rm(workDir, { recursive: true, force: true }); }
 }
