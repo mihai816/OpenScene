@@ -1032,7 +1032,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Make one reel from all my videos": { ko: "내 영상 전체로 릴스 하나 만들기", en: "Make one reel from all my videos" },
   "First draft from all my videos": { ko: "내 영상 전체로 초안 만들기", en: "First draft from all my videos" },
   "It looks at all your videos and decides the rest. Add what you want to the message if you like.": { ko: "모든 영상을 살펴보고 나머지를 정합니다. 원하는 것이 있으면 메시지에 덧붙이세요.", en: "It looks at all your videos and decides the rest. Add what you want to the message if you like." },
-  "Make a first draft from all my videos. You choose the moments, the order and the words.": { ko: "내 영상 전체로 초안을 만들어 줘. 순간, 순서, 문구는 알아서 골라 줘.", en: "Make a first draft from all my videos. You choose the moments, the order and the words." },
+  "Make an engaging reel with the best moments from all my videos. You choose the moments and the order.": { ko: "내 영상 전체에서 가장 좋은 순간으로 눈길을 끄는 릴을 만들어 줘. 순간과 순서는 알아서 골라 줘.", en: "Make an engaging reel with the best moments from all my videos. You choose the moments and the order." },
   "Feel-good reel": { ko: "기분 좋은 릴스", en: "Feel-good reel" },
   "An uplifting video in a warm voice: a person first, a real moment and a kind ending. No bait.": { ko: "따뜻한 말투의 기분 좋은 영상: 사람으로 시작하고, 진짜 순간을 담고, 다정하게 끝납니다. 낚시성 문구는 없습니다.", en: "An uplifting video in a warm voice: a person first, a real moment and a kind ending. No bait." },
   "Clips with people in them. It picks the format that carries the feeling.": { ko: "사람이 나오는 클립. 그 느낌을 살리는 형식을 골라 줍니다.", en: "Clips with people in them. It picks the format that carries the feeling." },

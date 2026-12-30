@@ -141,7 +141,7 @@ export function AgentChatPanel({ width = 360, inline = false, onOpenSettings, on
   const focusLabel = stepByStep ? t('Step by step') : [t(AGENT_FOCUS_CHOICE_LABELS[editFocus].label), ...(shownFocuses.length ? [shownFocuses.map(focus => t(AGENT_FOCUS_CHOICE_LABELS[focus].label)).join(', ')] : [])].join(' · ');
   const permissionOption = PERMISSIONS.find(option => option.id === permission)!;
   const draft = useMemo(() => readChatDraft(input), [input]);
-  const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make a first draft from all my videos. You choose the moments, the order and the words.'), feelGood = t('Make a feel-good reel from my videos. Follow the reel recipe.');
+  const ideaFor = (name: string): string => t('Make a "{name}" reel from my clips.', { name: t(name) }), bestMoments = t('Make an engaging reel with the best moments from all my videos. You choose the moments and the order.'), feelGood = t('Make a feel-good reel from my videos. Follow the reel recipe.');
   /** An idea takes the place of another idea, but never of what somebody wrote. */
   const addIdea = (idea: string): void => {
     const written = draft.text.trim(), own = written && written !== bestMoments && written !== feelGood && !REEL_TEMPLATES.some(template => ideaFor(template.name) === written);
