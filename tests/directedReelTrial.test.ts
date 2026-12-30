@@ -31,7 +31,7 @@ import { CLAUDE_CODE_CHAT_MODEL_ID } from '../src/shared/agentChat';
  * Reels with the same `set` share one project, so its clips are imported and watched once. OPENSCENE_DIRECT_ONLY: ids,
  * separated by commas. OPENSCENE_DIRECT_PLAN=1 plans without exporting.
  */
-type Wanted = { readonly id: string; readonly set: string; readonly files: readonly string[]; readonly song?: string; readonly wish?: string; readonly seconds?: number; readonly approach?: ReelApproachId; readonly shape?: 'wide' | 'tall'; readonly versions?: number };
+type Wanted = { readonly id: string; readonly set: string; readonly files: readonly string[]; readonly song?: string; readonly anySong?: boolean; readonly wish?: string; readonly seconds?: number; readonly approach?: ReelApproachId; readonly shape?: 'wide' | 'tall'; readonly versions?: number };
 const file = process.env.OPENSCENE_DIRECT, only = process.env.OPENSCENE_DIRECT_ONLY?.split(','), VIDEO = /\.(mp4|mov)$/iu, run = promisify(execFile);
 
 describe.skipIf(!file)('directed reels', () => {
@@ -78,7 +78,7 @@ describe.skipIf(!file)('directed reels', () => {
       const projectId = sets[wanted.set]!, songName = wanted.song?.split(/[\\/]/u).at(-1);
       let project = (await projects.open(projectId))!;
       if (songName && !project.assets.some(asset => asset.displayName === songName)) { await add(projectId, wanted.song!); project = (await projects.open(projectId))!; }
-      const started = Date.now(), job = service.start({ projectId, templateId: REEL_DIRECTED, ...(songName ? { musicAssetId: project.assets.find(asset => asset.displayName === songName)!.id } : { sound: 'none' }), ...(wanted.wish ? { wish: wanted.wish } : {}), ...(wanted.seconds ? { seconds: wanted.seconds } : {}), ...(wanted.approach ? { approach: wanted.approach } : {}), ...(wanted.shape ? { shape: wanted.shape } : {}), ...(wanted.versions ? { versions: wanted.versions } : {}) }, model);
+      const started = Date.now(), job = service.start({ projectId, templateId: REEL_DIRECTED, ...(songName ? { musicAssetId: project.assets.find(asset => asset.displayName === songName)!.id } : wanted.anySong ? {} : { sound: 'none' as const }), ...(wanted.wish ? { wish: wanted.wish } : {}), ...(wanted.seconds ? { seconds: wanted.seconds } : {}), ...(wanted.approach ? { approach: wanted.approach } : {}), ...(wanted.shape ? { shape: wanted.shape } : {}), ...(wanted.versions ? { versions: wanted.versions } : {}) }, model);
       for (let now = service.get(job.id)!; ; now = service.get(job.id)!) {
         if (now.state !== 'running') { if (now.state !== 'done') throw new Error(now.error ?? now.state); break; }
         await new Promise(resolve => setTimeout(resolve, 500));
