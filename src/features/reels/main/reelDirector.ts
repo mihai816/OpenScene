@@ -155,13 +155,13 @@ ${describeMoments(input)}`;
     let current = await settle(wrong => request + wrong, plan, ATTEMPTS, true);
     onProgress?.(0.45);
     if (!current) return null;
+    // From here on there is a reel. What goes wrong while it is improved never costs it.
+    const keep = (): null => { signal.throwIfAborted(); return null; };
     for (let round = 0; round < REVISIONS; round += 1) {
-      // From here on there is a reel. What goes wrong while it is improved never costs it.
-      const keep = (): null => { signal.throwIfAborted(); return null; };
-      const sheets = await input.draft(current.reel).catch(keep);
+      const sheets: readonly ContactSheet[] | null = await input.draft(current.reel).catch(keep);
       signal.throwIfAborted();
       if (!sheets?.length) break;
-      const { reel, answer, problems } = current, timing = reel.shots.map((item, index) => `${index + 1}. ${(item.startMs / 1000).toFixed(1)}-${(item.endMs / 1000).toFixed(1)} s, ${item.pictures.map(part => `${part.moment} from ${(part.sourceStartMs / 1000).toFixed(1)}`).join(' + ')}`).join('\n');
+      const { reel, answer, problems }: Built = current, timing = reel.shots.map((item, index) => `${index + 1}. ${(item.startMs / 1000).toFixed(1)}-${(item.endMs / 1000).toFixed(1)} s, ${item.pictures.map(part => `${part.moment} from ${(part.sourceStartMs / 1000).toFixed(1)}`).join(' + ')}`).join('\n');
       const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. The last sheets show one small part of every numbered shot at its full size, at the instant that matters: use them to see whether faces are sharp. Haze and dim light are fine. A face that is out of focus or smeared is not, least of all in a long or important shot. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3, round < REVISIONS - 1).catch(keep);
       onProgress?.(0.45 + 0.5 * (round + 1) / REVISIONS);
       if (!next) break;
