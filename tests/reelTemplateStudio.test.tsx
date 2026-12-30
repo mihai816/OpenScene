@@ -21,7 +21,7 @@ async function mount(assets: readonly unknown[], template = '', start = vi.fn())
   setLanguage('en');
   const done = { id: 'job', projectId: 'gym', state: 'done', results: [{ opening: 'WHO WINS?', projectId: 'reel', name: 'Who did it best?', durationMs: 11_500, summary: '11.5 seconds, upright.\nClips: 008-00.00.42.000_deflickered.mp4.\nSuggested post text: Vote below #gym', words: { hooks: ['WHO WINS?'], caption: 'Vote below', hashtags: ['#gym'] } }] };
   start.mockResolvedValue({ ok: true, value: { id: 'job', projectId: 'gym', state: 'running', stage: 'planning', results: [] } });
-  Object.assign(window, { videoTool: { reelTemplateStart: start, reelTemplateGet: vi.fn(async () => start.mock.calls.length ? { ok: true, value: done } : /* The page remembers the job of the test before. */ { ok: false, error: { message: 'Gone.' } }), reelTemplateCancel: vi.fn() } });
+  Object.assign(window, { videoTool: { reelTemplateStart: start, reelTemplateGet: vi.fn(async () => start.mock.calls.length ? { ok: true, value: done } : /* The page remembers the job of the test before. */ { ok: false, error: { message: 'Gone.' } }), reelTemplateCancel: vi.fn(), getClaudeFootageAllowed: vi.fn(async () => ({ ok: true, value: true })), getClaudeSongWordsAllowed: vi.fn(async () => ({ ok: true, value: false })) } });
   const importAssets = vi.fn().mockResolvedValue([]), onOpen = vi.fn();
   const editor = { project: { id: 'gym', assets }, isBusy: false, hasUnsavedTimeline: false, metadataProbeFailuresByAssetId: { broken: 'unreadable' }, importAssets, refreshProjects: vi.fn() } as unknown as TimelineEditorController;
   const host = document.createElement('div'); document.body.append(host);
@@ -394,4 +394,33 @@ it('makes the reel again from its own settings after somebody left the page and 
   await act(async () => second.button('WHO WINS?').click());
   expect(first.start).toHaveBeenCalledTimes(2);
   expect(first.start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'who-did-it-best', ending: 'The end', hook: 'WHO WINS?', seconds: 45 }));
+});
+
+it('starts with a reel directed by Claude when Claude Code is the model, and asks for little', async () => {
+  Object.assign(chat, { localChatRuntime: 'claude-code', localChatModel: { id: 'opus' }, selectedModel: { id: 'local-cli:claude-code', label: 'Claude Code' } });
+  try {
+    const { host, button, start, type } = await mount([video(1), video(2), video(3), { id: 'one', projectId: 'gym', kind: 'audio', displayName: 'one.mp3', metadata: { durationMs: 200_000 } }, { id: 'two', projectId: 'gym', kind: 'audio', displayName: 'two.mp3', metadata: { durationMs: 200_000 } }]);
+    expect(host.querySelector('.reel-template[aria-checked="true"]')!.textContent).toContain('Directed by Claude');
+    // Nothing about words on screen, looks or styles, which it does not use.
+    for (const label of ['Opening words', 'Closing words', 'Look', 'Picture', 'Style', 'Weight']) expect([...host.querySelectorAll('.reel-fields label')].some(item => item.textContent?.startsWith(label))).toBe(false);
+    expect(host.querySelector('.reel-fields')!.textContent).toContain('The one of your songs that fits');
+    await type(host.querySelector('textarea')!, 'I want an engaging reel with the best moments');
+    if (process.env.REEL_PAGE_SHOT) (await import('node:fs')).writeFileSync(process.env.REEL_PAGE_SHOT, host.innerHTML);
+    await act(async () => button('Make reel').click());
+    expect(start).toHaveBeenCalledWith({ projectId: 'gym', templateId: 'directed', wish: 'I want an engaging reel with the best moments', modelId: 'local-cli:claude-code/opus', ollamaBaseUrl: 'http://localhost:11434' });
+    await cleanup();
+    const again = await mount([video(1), video(2)]);
+    await act(async () => again.button('Quiet moments').click());
+    expect(again.host.querySelector('.reel-ways')!.textContent).toContain('Calm and warm.');
+    await act(async () => again.button('45 s').click());
+    again.start.mockClear();
+    await act(async () => again.button('Make reel').click());
+    expect(again.start).toHaveBeenCalledWith(expect.objectContaining({ approach: 'quiet', seconds: 45 }));
+  } finally { Object.assign(chat, { localChatRuntime: null, localChatModel: null, selectedModel: { id: 'local_ollama/qwen3.8:27b', label: 'qwen3.8' } }); }
+});
+
+it('says why a directed reel cannot be made with another model', async () => {
+  const { host, button } = await mount([video(1), video(2)], 'Directed by Claude');
+  expect(button('Make reel').disabled).toBe(true);
+  expect(host.textContent).toContain('A directed reel needs Claude Code.');
 });

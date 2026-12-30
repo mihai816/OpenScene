@@ -18,7 +18,7 @@ export type DirectInput = DirectionFacts & {
 };
 export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const VERSION = 3, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+const VERSION = 4, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
 
 const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
 
@@ -36,7 +36,8 @@ What every good edit has in common, whatever it is about:
 11. Clean pictures. A person's head is never cut off by the edge of the picture, not even for a moment while the camera moves, unless the shot is about hands or a detail. No picture is blurred, blocked or empty while it waits.
 12. People matter equally unless the person says otherwise. Whoever is a main person gets about the same time, and everybody gets a moment in which they look good.
 13. The ending leaves a feeling: people together, somebody walking away, a held look, or the first picture come back changed. It stays longer than you think.
-14. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
+14. People carry it. A view, a road or a building is a breath between two pictures of people, short and never two in a row. What moves with force, such as a car in a river or a wave, counts as somebody.
+15. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
 
 const LANGUAGE = (wide: boolean): string => `How you say what you want:
 - pictures: which moments, by their id, each with fromSeconds, the time in its clip at which the shot starts. Choose it so that the key instant of the moment falls well inside the shot, at a third or two thirds rather than at the edge. closer: true cuts into the picture so that the subject is larger. Use it for faces and feeling, or to make the same clip look different a second time.
@@ -110,7 +111,7 @@ ${describeMoments(input)}`;
   const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hold: enumOf(HOLDS), hear: enumOf(HEARD), why: text });
   const reelShape = { approach: enumOf(offered.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
   const plan = object({ signature: { ...text, description: 'The one bold idea of this reel that people will remember, in one sentence, and where it comes.' }, best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
-  const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
+  const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, a stretch in which nobody is seen, people who are tiny just when they matter, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
 
   const build = (answer: unknown): Built | { readonly problems: readonly DirectionProblem[] } => {
     const wanted = wantedFrom(answer);
@@ -119,20 +120,20 @@ ${describeMoments(input)}`;
     return reel ? { answer: answer as Answer, wanted, reel, problems } : { problems };
   };
   const musts = (built: { readonly problems: readonly DirectionProblem[] }): number => built.problems.filter(problem => problem.must).length;
-  /** Asks until it can be built, and once more when only its taste is in question. */
-  const settle = async (content: (wrong: string) => unknown, schema: Record<string, unknown>, tries: number): Promise<Built | null> => {
+  /** Asks until it can be built. What is only a matter of taste is told with the next look at the draft, and asked about once more when there is none. */
+  const settle = async (content: (wrong: string) => unknown, schema: Record<string, unknown>, tries: number, looksAgain: boolean): Promise<Built | null> => {
     let wrong = '', best: Built | null = null;
     for (let attempt = 0; attempt < tries; attempt += 1) {
       const answer = await ask<unknown>(model, system, content(wrong), schema, signal, THINK_MS).catch((error: unknown) => { signal.throwIfAborted(); if (attempt === tries - 1 && !best) throw error; return null; }), built = build(answer);
       if ('reel' in built && (!best || musts(built) < musts(best) || musts(built) === musts(best) && built.problems.length < best.problems.length)) best = built;
-      if (built.problems.length === 0 || best && musts(best) === 0 && attempt >= 1) break;
+      if (built.problems.length === 0 || best && musts(best) === 0 && (looksAgain || attempt >= 1)) break;
       wrong = `\n\nYour last answer was:\n${JSON.stringify(answer)}\nIt was built and checked:\n${told(built.problems)}\nChange what is needed for that, keep what was good, and answer with the whole reel again.`;
     }
     return best && musts(best) === 0 ? best : null;
   };
 
   const drafted = await kept(directory, 'direction', [VERSION, model.identity, system, request], async () => {
-    let current = await settle(wrong => request + wrong, plan, ATTEMPTS);
+    let current = await settle(wrong => request + wrong, plan, ATTEMPTS, true);
     onProgress?.(0.45);
     if (!current) return null;
     for (let round = 0; round < REVISIONS; round += 1) {
@@ -140,7 +141,7 @@ ${describeMoments(input)}`;
       signal.throwIfAborted();
       if (!sheets?.length) break;
       const { reel, answer, problems } = current, timing = reel.shots.map((item, index) => `${index + 1}. ${(item.startMs / 1000).toFixed(1)}-${(item.endMs / 1000).toFixed(1)} s, ${item.pictures.map(part => `${part.moment} from ${(part.sourceStartMs / 1000).toFixed(1)}`).join(' + ')}`).join('\n');
-      const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3);
+      const next: Built | null = await settle(wrong => [{ type: 'text', text: `${request}\n\nThis is your draft:\n${JSON.stringify(answer)}\n\nAs it was built, on the beats:\n${timing}\n${problems.length ? `\nWhat the check says about it:\n${told(problems)}\n` : ''}\nThe pictures show it as it really looks: five moments of every shot in a row, from its first to its last instant, one row for each shot in order${sheets.length > 1 ? ', continued on the next sheet' : ''}. Look at it as a stranger would, then as a master editor would. The first instant of a shot must already be good, and its last instant must not cut anything off. Be strict: replace what is weak with something better from the list, move the start of a shot when the best instant is missing, and change the order when it does not build. Do not change what is good, and do not add effects to improve it. Answer with the whole reel.${wrong}` }, ...sheets.map(picture)], review, 3, round < REVISIONS - 1);
       onProgress?.(0.45 + 0.5 * (round + 1) / REVISIONS);
       if (!next) break;
       const same = JSON.stringify(next.wanted.shots.map(({ why: _why, ...rest }) => rest)) === JSON.stringify(current.wanted.shots.map(({ why: _why, ...rest }) => rest));

@@ -244,6 +244,14 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   // With a rise in reach, the high point belongs on it.
   const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
   if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The great instant of the high point comes after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${lead ? `It is ${lead} beats into its shot, so make the shots before it add up to ${lead} less than one of these.` : 'Make the shots before it add up to one of these.'}`);
+  // Views without anybody are a breath between people. Several of them, or one as the last word, let the energy go.
+  const empty = shots.map(shot => momentsOf(shot).every(moment => moment.people.length === 0 && moment.energy <= 4)), peopled = facts.moments.filter(moment => moment.people.length > 0).length > facts.moments.length * 0.4;
+  if (peopled) {
+    const row = empty.findIndex((value, index) => value && empty[index + 1]), alone = empty.reduce((sum, value, index) => sum + (value ? long[index]! : 0), 0), total = long.reduce((sum, value) => sum + value, 0);
+    if (row >= 0) should(`Shots ${row + 1} and ${row + 2} both show a place with nobody in it. Keep the more beautiful one, short, and go back to people.`);
+    if (alone > total * 0.2) should(`Nobody is seen for ${Math.round(alone)} of ${Math.round(total)} s. People are why somebody watches: a fifth of the time is enough for places and things.`);
+    if (empty.at(-1)) should('The last picture has nobody in it. End on the people, best of all together, unless the empty place is the point of the idea.');
+  }
   // Every clip that is good has its turn before one comes back again and again.
   const turns = new Map<string, number>();
   for (const picture of shots.flatMap(shot => shot.pictures)) turns.set(picture.assetId, (turns.get(picture.assetId) ?? 0) + 1);

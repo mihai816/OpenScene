@@ -93,6 +93,13 @@ describe('a directed reel', () => {
     expect(said(good, { ...shared, uneven: true })).not.toContain('They matter equally');
   });
 
+  it('goes back to people after one empty view, and ends on them', () => {
+    const views = { ...facts, moments: moments.map((item, index) => [1, 2, 7].includes(index) ? { ...item, energy: 2 } : { ...item, people: ['one'] }) };
+    expect(said(good, views)).toMatch(/Shots 2 and 3 both show a place[\s\S]*Nobody is seen for[\s\S]*last picture has nobody/u);
+    // Something that moves with force is not an empty view.
+    expect(said(good, { ...views, moments: views.moments.map(item => ({ ...item, energy: 8 })) })).not.toContain('nobody');
+  });
+
   it('asks of every approach only what it can give', () => {
     for (const approach of REEL_APPROACHES) {
       expect(approach.usual[0]).toBeGreaterThanOrEqual(approach.shortest);

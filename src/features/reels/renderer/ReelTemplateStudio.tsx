@@ -359,13 +359,6 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
           <strong>{t(item.name)}</strong><span>{t(item.promise)}</span><small>{t('Best with')}: {t(item.footage)}</small>
         </button>)}
       </div>
-      {directed && <div className="reel-ways">
-        <strong id="reel-ways-title">{t('How to tell it')}</strong>
-        <div className="reel-studio__row" role="radiogroup" aria-labelledby="reel-ways-title">
-          {[{ id: '', name: 'Let Claude decide', hint: 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.' }, ...REEL_APPROACHES].map(item => <Button key={item.id} size="sm" role="radio" variant={approach === item.id ? 'primary' : 'default'} aria-checked={approach === item.id} disabled={busy} title={t(item.hint)} onClick={() => setApproach(item.id)}>{t(item.name)}</Button>)}
-        </div>
-        <span>{t(REEL_APPROACHES.find(item => item.id === approach)?.hint ?? 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.')}</span>
-      </div>}
       {feelGood && <details className="reel-film">
         <summary>{t('What to film for it')}: {t(FEEL_GOOD.name)}</summary>
         <ul>{FEEL_GOOD.film.map(tip => <li key={tip}>{t(tip)}</li>)}</ul>
@@ -398,6 +391,13 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
 
     <section aria-labelledby="reel-step-words">
       <h2 id="reel-step-words"><span aria-hidden="true">3</span>{t('Make it yours (optional)')}</h2>
+      {directed && <div className="reel-ways">
+        <strong id="reel-ways-title">{t('How to tell it')}</strong>
+        <div className="reel-studio__row" role="radiogroup" aria-labelledby="reel-ways-title">
+          {[{ id: '', name: 'Let Claude decide', hint: 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.' }, ...REEL_APPROACHES].map(item => <Button key={item.id} size="sm" role="radio" variant={approach === item.id ? 'primary' : 'default'} aria-checked={approach === item.id} disabled={busy} title={t(item.hint)} onClick={() => setApproach(item.id)}>{t(item.name)}</Button>)}
+        </div>
+        <span>{t(REEL_APPROACHES.find(item => item.id === approach)?.hint ?? 'Claude chooses the way that brings out the best in your clips. With several versions, each is told in another way.')}</span>
+      </div>}
       <div className="reel-fields">
         {!directed && <><label title={t(wordless ? noWords : 'The first words on screen. They decide whether someone keeps watching.')}>{t('Opening words')}
           <Textarea rows={2} value={wordless ? '' : hook} maxLength={REEL_TEXT_LIMIT} disabled={busy || wordless} placeholder={wordless ? t('None') : template ? filled(template.hooks[0]!) : t('Written for your video')} onChange={event => setHook(event.target.value)} /></label>

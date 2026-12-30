@@ -20,7 +20,7 @@
 .reel-template__beats { display: flex; gap: 2px; block-size: 8px; }
 .reel-template__beats i { border-radius: 2px; background: #5b6475; }
 .reel-template[aria-checked='true'] .reel-template__beats i { background: #ffd83d; }
-.reel-ways { display: grid; gap: var(--os-space-1); margin-block-start: var(--os-space-3); font-size: var(--type-control); }
+.reel-ways { display: grid; gap: var(--os-space-1); margin-block-end: var(--os-space-3); font-size: var(--type-control); }
 .reel-ways > span { color: var(--os-ui-fg-muted); }
 .reel-template__hooks { display: flex; flex-wrap: wrap; align-items: center; color: var(--os-ui-fg-muted); font-size: var(--type-control); gap: var(--os-space-1); }
 @media (prefers-reduced-motion: no-preference) {
