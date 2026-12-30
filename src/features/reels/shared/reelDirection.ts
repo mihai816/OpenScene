@@ -1,6 +1,6 @@
 import { applyEditorOperations } from '../../../shared/editorOperations';
 import { PANEL_SLIDE_MS, panelFocusForPoint, type PanelArea, type PanelSide } from '../../../shared/clipPanel';
-import type { MediaAsset, TimelineDocument, TransitionType } from '../../../shared/timelineTypes';
+import { CLIP_EFFECT_RANGES, type MediaAsset, type TimelineDocument, type TransitionType } from '../../../shared/timelineTypes';
 import { clipTimelineEndMs } from '../../../shared/timelineClipGeometry';
 import { reelApproach, type ReelApproach, type ReelApproachId } from './reelApproaches';
 import { signatureProblems, type ReelSignatureId } from './reelSignatures';
@@ -334,22 +334,22 @@ export function compileDirection(reel: DirectedReel, id: string, timeline: Timel
       // One of several pictures is enough to hear.
       const loud = place === 0 ? LEVEL[shot.hear].clip : 0;
       const trackId = `${prefix}-v${picture.area ? place + 1 : 0}`, steady = picture.flickers ? { deflicker: 0.5 } : {};
+      // Without the still, as in a draft that is only looked at, what comes after it is stretched over its place, as far as a clip can be slowed. The part before it takes the rest.
+      const restMs = hold ? picture.sourceEndMs - hold.sourceMs : 0, restFromMs = !hold ? shot.endMs : still ? hold.atMs + hold.ms : Math.max(hold.atMs, shot.endMs - Math.floor(restMs / CLIP_EFFECT_RANGES.speed.min)), pausesMs = hold && still ? hold.atMs : restFromMs;
       operations.push({ action: 'clip.add', id: clipId, assetId: picture.assetId, trackId, startMs: shot.startMs, sourceStartMs: picture.sourceStartMs, sourceEndMs },
-        { action: 'clip.effects', clipId, effects: { speed: shot.speed, volume: loud, ...steady } });
-      const parts: { readonly id: string; readonly fromMs: number; readonly toMs: number }[] = [{ id: clipId, fromMs: shot.startMs, toMs: hold ? hold.atMs : shot.endMs }];
+        { action: 'clip.effects', clipId, effects: { speed: hold && !still ? (hold.sourceMs - picture.sourceStartMs) / (restFromMs - shot.startMs) : shot.speed, volume: loud, ...steady } });
+      const parts: { readonly id: string; readonly fromMs: number; readonly toMs: number }[] = [{ id: clipId, fromMs: shot.startMs, toMs: pausesMs }];
       if (hold) {
         const stillId = `${clipId}-still`, restId = `${clipId}-rest`, goesOnMs = hold.atMs + hold.ms;
-        // Without the still, as in a draft that is only looked at, what comes after it is stretched over its place.
         if (still) operations.push({ action: 'clip.add', id: stillId, assetId: still, trackId, startMs: hold.atMs, sourceStartMs: 0, sourceEndMs: hold.ms }, { action: 'clip.effects', clipId: stillId, effects: { volume: 0 } });
-        const restMs = picture.sourceEndMs - hold.sourceMs, from = still ? goesOnMs : hold.atMs;
-        operations.push({ action: 'clip.add', id: restId, assetId: picture.assetId, trackId, startMs: from, sourceStartMs: hold.sourceMs, sourceEndMs: picture.sourceEndMs }, { action: 'clip.effects', clipId: restId, effects: { speed: still ? 1 : Math.max(0.1, restMs / (shot.endMs - from)), volume: loud, ...steady } });
+        operations.push({ action: 'clip.add', id: restId, assetId: picture.assetId, trackId, startMs: restFromMs, sourceStartMs: hold.sourceMs, sourceEndMs: picture.sourceEndMs }, { action: 'clip.effects', clipId: restId, effects: { speed: still ? 1 : restMs / (shot.endMs - restFromMs), volume: loud, ...steady } });
         for (const part of still ? [stillId, restId] : [restId]) operations.push({ action: 'clip.fit', clipId: part, mode: 'cover', pointX: picture.point.x, pointY: picture.point.y });
-        if (picture.zoom > 1.02) for (const [part, atMs, endMs] of still ? [[stillId, hold.atMs, goesOnMs], [restId, goesOnMs, shot.endMs]] as const : [[restId, hold.atMs, shot.endMs]] as const) operations.push({ action: 'clip.punch', clipId: part, atMs, endMs, zoom: picture.zoom, rampMs: 0, pointX: picture.point.x, pointY: picture.point.y });
-        parts.push({ id: restId, fromMs: from, toMs: shot.endMs });
+        if (picture.zoom > 1.02) for (const [part, atMs, endMs] of still ? [[stillId, hold.atMs, goesOnMs], [restId, goesOnMs, shot.endMs]] as const : [[restId, restFromMs, shot.endMs]] as const) operations.push({ action: 'clip.punch', clipId: part, atMs, endMs, zoom: picture.zoom, rampMs: 0, pointX: picture.point.x, pointY: picture.point.y });
+        parts.push({ id: restId, fromMs: restFromMs, toMs: shot.endMs });
       }
       if (picture.area) operations.push({ action: 'clip.panel', clipId, area: picture.area, ...(picture.enter ? { enter: picture.enter } : {}), zoom: picture.zoom, ...panelFocusForPoint({ row: 1, rows: 2, area: picture.area, zoom: picture.zoom }, { width: size.width, height: size.height }, picture.point, frame) });
       else {
-        const endMs = hold ? hold.atMs : shot.startMs + length + Math.max(0, under), punch = { action: 'clip.punch', clipId, atMs: shot.startMs, endMs, pointX: picture.point.x, pointY: picture.point.y };
+        const endMs = hold ? pausesMs : shot.startMs + length + Math.max(0, under), punch = { action: 'clip.punch', clipId, atMs: shot.startMs, endMs, pointX: picture.point.x, pointY: picture.point.y };
         operations.push({ action: 'clip.fit', clipId, mode: 'cover', pointX: picture.point.x, pointY: picture.point.y });
         if (picture.zoom > 1.02) operations.push({ ...punch, zoom: picture.zoom, rampMs: 0 });
         else if (shot.push === 'closer') operations.push({ ...punch, zoom: 1.1, rampMs: endMs - shot.startMs });

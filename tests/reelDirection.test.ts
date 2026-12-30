@@ -201,6 +201,12 @@ describe('a directed reel as an edit', () => {
     // A draft that is only looked at has no still yet, and no hole either.
     const draft = compileDirection(reel!, id, empty, assets, null);
     expect(draft.success && draft.timeline.tracks.find(track => track.name === 'Reel')!.clips.every((item, index, all) => index === 0 || Math.abs(clipTimelineEndMs(all[index - 1]!) - item.timelineStartMs) < 2)).toBe(true);
+    // Little is left after a long stop, less than a clip can be stretched over.
+    const [picture] = pictures, tight = { ...reel!, shots: reel!.shots.map(item => item.id === 's4' ? { ...item, hold: { ...hold!, ms: endMs - hold!.atMs - 300 }, pictures: [{ ...picture!, sourceEndMs: hold!.sourceMs + 300 }] } : item) };
+    for (const drawn of [compileDirection(tight, id, empty, assets, null), compileDirection(tight, id, empty, [...assets, image], null, false, new Map([['s4', 'still']]))]) {
+      if (!drawn.success) throw new Error(drawn.error);
+      expect(drawn.timeline.tracks.find(track => track.name === 'Reel')!.clips.every((item, index, all) => index === 0 || Math.abs(clipTimelineEndMs(all[index - 1]!) - item.timelineStartMs) < 2)).toBe(true);
+    }
   });
 
   it('asks for one thing that is remembered', () => {
