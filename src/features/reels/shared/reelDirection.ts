@@ -40,6 +40,8 @@ export type Join = (typeof JOINS)[number];
 export const HEARD = ['off', 'under', 'over', 'alone'] as const;
 export type Heard = (typeof HEARD)[number];
 export const PUSHES = ['none', 'closer'] as const;
+/** `stop`: the picture stands still for a moment at its key instant, and then goes on. */
+export const HOLDS = ['none', 'stop'] as const;
 const TRANSITION: Readonly<Record<Exclude<Join, 'cut'>, { readonly type: TransitionType; readonly ms: number }>> = {
   dissolve: { type: 'crossfade', ms: 900 }, defocus: { type: 'defocus', ms: 900 }, slideLeft: { type: 'slideLeft', ms: 900 }, slideRight: { type: 'slideRight', ms: 900 }, slideUp: { type: 'slideUp', ms: 900 }, slideDown: { type: 'slideDown', ms: 900 }
 };
@@ -47,12 +49,12 @@ const TRANSITION: Readonly<Record<Exclude<Join, 'cut'>, { readonly type: Transit
 /** What the director asks for. Times are as rough as somebody says them. */
 export type WantedShot = {
   readonly pictures: readonly { readonly moment: string; readonly fromSeconds: number; readonly closer: boolean }[];
-  readonly layout: LayoutId; readonly beats: number; readonly join: Join; readonly push: (typeof PUSHES)[number]; readonly slow: boolean; readonly hear: Heard; readonly why: string;
+  readonly layout: LayoutId; readonly beats: number; readonly join: Join; readonly push: (typeof PUSHES)[number]; readonly slow: boolean; readonly hold?: (typeof HOLDS)[number] | undefined; readonly hear: Heard; readonly why: string;
 };
 export type WantedReel = { readonly approach: ReelApproachId; readonly idea: string; readonly songFrom: string; readonly peakShot: number; readonly shots: readonly WantedShot[] };
 
 export type DirectedPicture = { readonly assetId: string; readonly moment: string; readonly sourceStartMs: number; readonly sourceEndMs: number; /** How much of the clip may still be shown after its end. */ readonly spareMs: number; readonly area: PanelArea | null; readonly enter?: PanelSide | undefined; /** The middle of what matters, as parts of the picture. */ readonly point: { readonly x: number; readonly y: number }; readonly zoom: number; readonly flickers?: boolean | undefined };
-export type DirectedShot = { readonly id: string; readonly startMs: number; readonly endMs: number; readonly layout: LayoutId; readonly pictures: readonly DirectedPicture[]; readonly join: { readonly type: TransitionType; readonly ms: number } | null; readonly push: (typeof PUSHES)[number]; readonly speed: number; readonly hear: Heard; readonly why: string };
+export type DirectedShot = { readonly id: string; readonly startMs: number; readonly endMs: number; readonly layout: LayoutId; readonly pictures: readonly DirectedPicture[]; readonly join: { readonly type: TransitionType; readonly ms: number } | null; readonly push: (typeof PUSHES)[number]; readonly speed: number; /** From when the picture stands still, how long, and what is shown. */ readonly hold?: { readonly atMs: number; readonly ms: number; readonly sourceMs: number } | undefined; readonly hear: Heard; readonly why: string };
 export type DirectedReel = {
   readonly version: 1; readonly approach: ReelApproachId; readonly idea: string; readonly wide: boolean; readonly durationMs: number; readonly peakMs: number;
   readonly shots: readonly DirectedShot[];
@@ -128,12 +130,13 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
     if (found.length !== cells.length) must(`${name} has the layout ${shot.layout}, which shows ${cells.length === 1 ? 'exactly one picture' : `exactly ${cells.length} pictures`}, but names ${shot.pictures.length}.`);
     const slow = shot.slow && found.every(({ clip }) => (clip.frameRate ?? 0) >= 48);
     if (shot.slow && !slow) should(`${name} cannot be slow: a clip in it has too few pictures a second, and it would stutter.`);
-    return { shot, name, cells, found, speed: slow ? 0.5 : 1 };
+    const holdMs = shot.hold === 'stop' && !slow && cells.length === 1 ? beatMs * (beatMs * 2 >= 1_000 ? 2 : beatMs * 3 >= 1_000 ? 3 : 4) : 0;
+    return { shot, name, cells, found, speed: slow ? 0.5 : 1, holdMs };
   });
   if (problems.some(problem => problem.must)) return { reel: null, problems };
 
   const room = (index: number): { readonly least: number; readonly most: number } => {
-    const { found, speed } = parts[index]!, longest = Math.min(...found.map(({ clip }) => clip.durationMs)) / speed;
+    const { found, speed, holdMs } = parts[index]!, longest = Math.min(...found.map(({ clip }) => clip.durationMs)) / speed + holdMs;
     return { least: Math.max(1, Math.ceil(approach.shortest * 1000 / beatMs - 0.25)), most: Math.max(1, Math.floor((longest - 100) / beatMs)) };
   };
   const asked = parts.map(({ shot, name }, index) => {
@@ -162,8 +165,10 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   const durationMs = at.at(-1)!;
 
   const used: { readonly shot: number; readonly assetId: string; readonly from: number; readonly to: number }[] = [];
-  const shots = parts.map(({ shot, name, cells, found, speed }, index): DirectedShot => {
-    const startMs = at[index]!, endMs = at[index + 1]!, sourceMs = (endMs - startMs) * speed, whole = shot.layout === 'whole', before = parts[index - 1];
+  const shots = parts.map(({ shot, name, cells, found, speed, holdMs: stopMs }, index): DirectedShot => {
+    const startMs = at[index]!, endMs = at[index + 1]!, { moment: held, picture: asks } = found[0]!, reach = Math.round((held.keyMs - asks.fromSeconds * 1000) / beatMs) * beatMs, stops = stopMs > 0 && reach >= 500 && endMs - startMs - reach - stopMs >= 400;
+    if (stopMs && !stops) should(`${name} cannot stop at the key instant: at least a second has to come before it, and the shot has to go on for a moment after it. Start it earlier or make it longer.`);
+    const holdMs = stops ? Math.round(stopMs) : 0, sourceMs = (endMs - startMs - holdMs) * speed, whole = shot.layout === 'whole', before = parts[index - 1];
     const joins = index > 0 && whole && before?.shot.layout === 'whole' && shot.join !== 'cut' ? TRANSITION[shot.join] : null, joinMs = joins ? Math.min(joins.ms, (endMs - startMs) * 0.6, (startMs - at[index - 1]!) * 0.6) : 0;
     const after = parts[index + 1], leaves = whole && after?.shot.layout === 'whole' && after.shot.join !== 'cut';
     const pictures = found.map(({ picture, moment, clip }, place): DirectedPicture => {
@@ -172,7 +177,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       if (from < moment.fromMs - 1_500 || from > moment.toMs) { should(`${name} starts ${moment.id} at ${said(from)}, but that moment lasts from ${said(moment.fromMs)} to ${said(moment.toMs)}.`); from = moment.fromMs; }
       // The instant that says most comes on a beat, when that is in the shot and close.
       const inside = (moment.keyMs - from) / speed;
-      if (inside > 400 && inside < endMs - startMs - 300) { const off = inside - Math.round(inside / beatMs) * beatMs; from += off * speed; }
+      if (inside > 400 && inside < endMs - startMs - holdMs - 300) { const off = inside - Math.round(inside / beatMs) * beatMs; from += off * speed; }
       const latest = clip.durationMs - sourceMs - tail - 40;
       from = Math.round(clamp(from, Math.min(lead, Math.max(0, latest)), Math.max(0, latest)));
       const to = Math.round(from + sourceMs), outside = Math.max(0, moment.fromMs - from) + Math.max(0, to - moment.toMs);
@@ -189,8 +194,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
     // Several pictures come in one after the other, from the sides they stand on.
     const comeIn = !whole && shot.join !== 'cut' && index > 0 && endMs - startMs > PANEL_SLIDE_MS * 2;
     const sides = (cell: PanelArea, place: number): PanelSide => cell.height >= 0.99 ? (place % 2 ? 'bottom' : 'top') : cell.width >= 0.99 ? (place % 2 ? 'right' : 'left') : cell.x > 0.4 ? 'right' : cell.x < 0.01 && cell.width < 0.6 ? 'left' : cell.y < 0.4 ? 'top' : 'bottom';
-    return { id: `s${index + 1}`, startMs, endMs, layout: shot.layout, pictures: comeIn ? pictures.map((picture, place) => ({ ...picture, enter: sides(picture.area!, place) })) : pictures,
-      join: joins && joinMs >= 300 ? { type: joins.type, ms: Math.round(joinMs) } : null, push: whole ? shot.push : 'none', speed, hear: facts.mute ? 'off' : shot.hear, why: shot.why };
+    const first = pictures[0]!, stopAt = first.sourceStartMs + (held.keyMs > first.sourceStartMs + 400 && held.keyMs < first.sourceEndMs - 300 ? held.keyMs - first.sourceStartMs : reach);
+    return { id: `s${index + 1}`, startMs, endMs, ...(stops ? { hold: { atMs: Math.round(startMs + stopAt - first.sourceStartMs), ms: holdMs, sourceMs: Math.round(stopAt) } } : {}), layout: shot.layout, pictures: comeIn ? pictures.map((picture, place) => ({ ...picture, enter: sides(picture.area!, place) })) : pictures,
+      join: joins && joinMs >= 300 ? { type: joins.type, ms: Math.round(joinMs) } : null, push: whole && !stops ? shot.push : 'none', speed, hear: facts.mute ? 'off' : shot.hear, why: shot.why };
   });
 
   // Both pictures of a soft change need footage beyond their shot. It never comes from outside the part of the clip that may be used.
@@ -225,7 +231,9 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   if (joins.length > approach.softJoins) should(`${joins.length} changes are more than a cut. Keep the ${approach.softJoins || 'plain cuts only'}${approach.softJoins ? ' that mark a new place, a new time or a new chapter, and make the others cuts' : ''}.`);
   const close = shots.findIndex((shot, index) => index > 0 && shot.join && shots[index - 1]!.join);
   if (close > 0 && approach.id !== 'flow') should(`Shots ${close} and ${close + 1} both come in with more than a cut. One after the other, neither is noticed.`);
-  const panels = shots.filter(shot => shot.layout !== 'whole');
+  const panels = shots.filter(shot => shot.layout !== 'whole'), stopped = shots.filter(shot => shot.hold);
+  if (stopped.length > 3) should(`The picture stops ${stopped.length} times. Once for each main person, or once in the reel, is enough.`);
+  if (approach.id !== 'quiet' && approach.id !== 'tableau' && !stopped.length && !panels.length && !shots.some(shot => shot.hear === 'alone' || shot.join && shot.join.type !== 'crossfade')) should('It is well made, but nothing in it is remembered: every shot fills the screen, follows with a cut and lies under the song. Choose one signature that suits the idea, such as several pictures that glide in together, a picture that stops on somebody at their best instant, or the song stopping for a real voice or sound.');
   if (panels.length > approach.panels) should(`Several pictures share the screen ${panels.length} times. In this approach ${approach.panels ? `${approach.panels} times at most` : 'never'}.`);
   const besides = shots.findIndex((shot, index) => index > 0 && shot.layout !== 'whole' && shots[index - 1]!.layout !== 'whole');
   if (besides > 0) should(`Shots ${besides} and ${besides + 1} both show several pictures. Put one that fills the screen between them.`);
@@ -259,7 +267,7 @@ const BATCH = 60, EDGE_MS = 180;
 const LEVEL: Readonly<Record<Heard, { readonly clip: number; readonly song: number }>> = { off: { clip: 0, song: 1 }, under: { clip: 0.22, song: 1 }, over: { clip: 1, song: 0.3 }, alone: { clip: 1, song: 0 } };
 
 /** The same direction always gives the same timeline. The version it is made from is not touched. */
-export function compileDirection(reel: DirectedReel, id: string, timeline: TimelineDocument, assets: readonly MediaAsset[], music: { readonly assetId: string } | null, beat = false): CompiledDirection {
+export function compileDirection(reel: DirectedReel, id: string, timeline: TimelineDocument, assets: readonly MediaAsset[], music: { readonly assetId: string } | null, beat = false, stills?: ReadonlyMap<string, string>): CompiledDirection {
   const prefix = `reel-${id.slice(0, 8)}`, operations: Record<string, unknown>[] = [], most = Math.max(1, ...reel.shots.map(shot => shot.layout === 'whole' ? 1 : shot.pictures.length + 1));
   // The first video track lies on top. Whole pictures run along the lowest one.
   for (let layer = most - 1; layer >= 0; layer -= 1) operations.push({ action: 'track.add', id: `${prefix}-v${layer}`, kind: 'video', name: layer === 0 ? 'Reel' : `Panel ${layer}` });
@@ -279,21 +287,33 @@ export function compileDirection(reel: DirectedReel, id: string, timeline: Timel
       if (!asset || !size?.width || !size.height) return { success: false, error: 'The size of a chosen video is not known yet. Open it in the editor once.' };
       const clipId = `${prefix}-${shot.id}${place ? `-${place + 1}` : ''}`, length = shot.endMs - shot.startMs;
       // Panels that slide in need the last picture below them until they have arrived.
-      const under = slidesOver ? Math.min(PANEL_SLIDE_MS, Math.floor(picture.spareMs / shot.speed) - 1) : 0, sourceEndMs = picture.sourceStartMs + (length + Math.max(0, under)) * shot.speed;
+      const hold = shot.hold, still = hold && stills?.get(shot.id), under = slidesOver && !hold ? Math.min(PANEL_SLIDE_MS, Math.floor(picture.spareMs / shot.speed) - 1) : 0, sourceEndMs = hold ? hold.sourceMs : picture.sourceStartMs + (length + Math.max(0, under)) * shot.speed;
       // One of several pictures is enough to hear.
       const loud = place === 0 ? LEVEL[shot.hear].clip : 0;
-      operations.push({ action: 'clip.add', id: clipId, assetId: picture.assetId, trackId: `${prefix}-v${picture.area ? place + 1 : 0}`, startMs: shot.startMs, sourceStartMs: picture.sourceStartMs, sourceEndMs },
-        { action: 'clip.effects', clipId, effects: { speed: shot.speed, volume: loud, ...(picture.flickers ? { deflicker: 0.5 } : {}) } });
+      const trackId = `${prefix}-v${picture.area ? place + 1 : 0}`, steady = picture.flickers ? { deflicker: 0.5 } : {};
+      operations.push({ action: 'clip.add', id: clipId, assetId: picture.assetId, trackId, startMs: shot.startMs, sourceStartMs: picture.sourceStartMs, sourceEndMs },
+        { action: 'clip.effects', clipId, effects: { speed: shot.speed, volume: loud, ...steady } });
+      const parts: { readonly id: string; readonly fromMs: number; readonly toMs: number }[] = [{ id: clipId, fromMs: shot.startMs, toMs: hold ? hold.atMs : shot.endMs }];
+      if (hold) {
+        const stillId = `${clipId}-still`, restId = `${clipId}-rest`, goesOnMs = hold.atMs + hold.ms;
+        // Without the still, as in a draft that is only looked at, what comes after it is stretched over its place.
+        if (still) operations.push({ action: 'clip.add', id: stillId, assetId: still, trackId, startMs: hold.atMs, sourceStartMs: 0, sourceEndMs: hold.ms }, { action: 'clip.effects', clipId: stillId, effects: { volume: 0 } });
+        const restMs = picture.sourceEndMs - hold.sourceMs, from = still ? goesOnMs : hold.atMs;
+        operations.push({ action: 'clip.add', id: restId, assetId: picture.assetId, trackId, startMs: from, sourceStartMs: hold.sourceMs, sourceEndMs: picture.sourceEndMs }, { action: 'clip.effects', clipId: restId, effects: { speed: still ? 1 : Math.max(0.1, restMs / (shot.endMs - from)), volume: loud, ...steady } });
+        for (const part of still ? [stillId, restId] : [restId]) operations.push({ action: 'clip.fit', clipId: part, mode: 'cover', pointX: picture.point.x, pointY: picture.point.y });
+        if (picture.zoom > 1.02) for (const [part, atMs, endMs] of still ? [[stillId, hold.atMs, goesOnMs], [restId, goesOnMs, shot.endMs]] as const : [[restId, hold.atMs, shot.endMs]] as const) operations.push({ action: 'clip.punch', clipId: part, atMs, endMs, zoom: picture.zoom, rampMs: 0, pointX: picture.point.x, pointY: picture.point.y });
+        parts.push({ id: restId, fromMs: from, toMs: shot.endMs });
+      }
       if (picture.area) operations.push({ action: 'clip.panel', clipId, area: picture.area, ...(picture.enter ? { enter: picture.enter } : {}), zoom: picture.zoom, ...panelFocusForPoint({ row: 1, rows: 2, area: picture.area, zoom: picture.zoom }, { width: size.width, height: size.height }, picture.point, frame) });
       else {
-        const endMs = shot.startMs + length + Math.max(0, under), punch = { action: 'clip.punch', clipId, atMs: shot.startMs, endMs, pointX: picture.point.x, pointY: picture.point.y };
+        const endMs = hold ? hold.atMs : shot.startMs + length + Math.max(0, under), punch = { action: 'clip.punch', clipId, atMs: shot.startMs, endMs, pointX: picture.point.x, pointY: picture.point.y };
         operations.push({ action: 'clip.fit', clipId, mode: 'cover', pointX: picture.point.x, pointY: picture.point.y });
         if (picture.zoom > 1.02) operations.push({ ...punch, zoom: picture.zoom, rampMs: 0 });
         else if (shot.push === 'closer') operations.push({ ...punch, zoom: 1.1, rampMs: endMs - shot.startMs });
       }
       // A sound that starts or stops at once clicks.
-      if (loud > 0) for (const [atMs, value] of [[shot.startMs, 0], [shot.startMs + EDGE_MS, loud], [shot.endMs - EDGE_MS, loud], [shot.endMs - 1, 0]] as const) operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } });
-      if (index === reel.shots.length - 1 && reel.fadeMs) operations.push({ action: 'clip.effects', clipId, effects: { fadeOutMs: Math.min(reel.fadeMs, length) } });
+      if (loud > 0) for (const { id: part, fromMs, toMs } of parts) for (const [atMs, value] of [[fromMs, 0], [fromMs + EDGE_MS, loud], [toMs - EDGE_MS, loud], [toMs - 1, 0]] as const) operations.push({ action: 'clip.keyframe.add', clipId: part, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } });
+      if (index === reel.shots.length - 1 && reel.fadeMs) operations.push({ action: 'clip.effects', clipId: parts.at(-1)!.id, effects: { fadeOutMs: Math.min(reel.fadeMs, parts.at(-1)!.toMs - parts.at(-1)!.fromMs) } });
     }
     if (shot.join) joins.push({ action: 'transition.set', atMs: shot.startMs, type: shot.join.type, durationMs: shot.join.ms });
   }

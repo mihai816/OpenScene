@@ -12,6 +12,7 @@ import { isReelDraft, REEL_DIRECTED, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type
 import { isReelApproach, reelApproach } from '../shared/reelApproaches';
 import { compileDirection, type DirectedReel } from '../shared/reelDirection';
 import { pulse, songMap } from '../shared/songMap';
+import { captureSourceFrame, type FrozenFrame } from '../../../main/freezeFrame';
 import { quoted } from './askModel';
 import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
@@ -214,8 +215,8 @@ export class TemplateReelService {
   }
 
   /** The same plan always gives the same timeline. */
-  private compile(plan: Plan, timeline: LocalProjectSnapshot['timeline'], assets: readonly MediaAsset[], beatId: string): { readonly success: true; readonly timeline: LocalProjectSnapshot['timeline'] } | { readonly success: false; readonly error: string } {
-    return plan.kind === 'directed' ? compileDirection(plan.reel, plan.id, timeline, assets, plan.music.kind === 'none' ? null : { assetId: plan.music.kind === 'beat' ? beatId : plan.music.assetId }, plan.music.kind === 'beat')
+  private compile(plan: Plan, timeline: LocalProjectSnapshot['timeline'], assets: readonly MediaAsset[], beatId: string, stills?: ReadonlyMap<string, string>): { readonly success: true; readonly timeline: LocalProjectSnapshot['timeline'] } | { readonly success: false; readonly error: string } {
+    return plan.kind === 'directed' ? compileDirection(plan.reel, plan.id, timeline, assets, plan.music.kind === 'none' ? null : { assetId: plan.music.kind === 'beat' ? beatId : plan.music.assetId }, plan.music.kind === 'beat', stills)
       : compileStoryboard(plan.story, plan.id, timeline, assets, this.soundFor(plan, beatId));
   }
 
@@ -789,6 +790,7 @@ export class TemplateReelService {
   /** Save the plan as one new version. Repeating it returns the version that already exists. */
   async create(input: { readonly projectId: string; readonly planId: string }, signal: AbortSignal, onProgress?: Progress) {
     let directory: string | undefined;
+    const discards: (() => Promise<void>)[] = [];
     try {
       signal.throwIfAborted();
       const plan = await this.load(input.projectId, input.planId);
@@ -804,11 +806,13 @@ export class TemplateReelService {
           await writeFile(path, bytes, { mode: 0o600 });
           music = { asset: beatAsset(plan, randomUUID(), bytes.byteLength), path };
         }
-        const child = await this.deps.projects.createEditVersion(plan.projectId, async (projectId, assetId) => assetId === music?.asset.id ? open(music.path, 'r') : (await this.deps.openAsset(projectId, assetId))?.file ?? null, new Date(), source => {
-          const compiled = this.compile(plan, source.timeline, source.assets, music?.asset.id ?? '');
+        const frozen = plan.kind === 'directed' ? await this.stills(plan, signal) : new Map<string, FrozenFrame>();
+        for (const { discard } of frozen.values()) discards.push(discard);
+        const child = await this.deps.projects.createEditVersion(plan.projectId, async (projectId, assetId) => assetId === music?.asset.id ? open(music.path, 'r') : [...frozen.values()].find(frame => frame.asset.id === assetId)?.open() ?? (await this.deps.openAsset(projectId, assetId))?.file ?? null, new Date(), source => {
+          const compiled = this.compile(plan, source.timeline, source.assets, music?.asset.id ?? '', new Map([...frozen].map(([shot, frame]) => [shot, frame.asset.id])));
           if (!compiled.success) throw new TemplateReelError(compiled.error);
           return compiled.timeline;
-        }, { signal, reelPlanId: plan.id, name: [title, ...Array.from({ length: taken.size }, (_, index) => `${title} ${index + 2}`)].find(name => !taken.has(name))!, onProgress: percent => onProgress?.('copying-media', percent), ...(music ? { extraAssets: [{ asset: music.asset, sourceProjectId: plan.projectId, sourceAssetId: music.asset.id }] } : {}),
+        }, { signal, reelPlanId: plan.id, name: [title, ...Array.from({ length: taken.size }, (_, index) => `${title} ${index + 2}`)].find(name => !taken.has(name))!, onProgress: percent => onProgress?.('copying-media', percent), ...(music || frozen.size ? { extraAssets: [...(music ? [music.asset] : []), ...[...frozen.values()].map(frame => frame.asset)].map(asset => ({ asset, sourceProjectId: plan.projectId, sourceAssetId: asset.id })) } : {}),
           beforeEdit: source => { if (footageOf(source, plan.kind === 'directed' ? directedAssets(plan.reel) : plan.story.shots.map(shot => shot.assetId), plan.music.kind === 'asset' ? plan.music.assetId : undefined) !== plan.revision) throw new TemplateReelError('A video of this reel was removed or changed after the plan was made. Plan the reel again.'); } });
         childId = child.id;
         this.deps.onChildSaved?.(child.id);
@@ -820,7 +824,20 @@ export class TemplateReelService {
     } catch (error) {
       signal.throwIfAborted();
       return { success: false as const, error: say(error, 'The draft could not be saved.') };
-    } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
+    } finally { await Promise.all(discards.map(discard => discard())); if (directory) await rm(directory, { recursive: true, force: true }); }
+  }
+
+  /** The pictures at which a directed reel stands still, by shot. */
+  private async stills(plan: DirectedPlan, signal: AbortSignal): Promise<ReadonlyMap<string, FrozenFrame>> {
+    const frames = new Map<string, FrozenFrame>(), project = await this.deps.projects.open(plan.projectId);
+    try {
+      for (const { id, hold, pictures } of plan.reel.shots) if (hold && project) {
+        const opened = await this.openClip(project, pictures[0]!.assetId);
+        if (!opened) throw new TemplateReelError('A video of this reel could not be opened. Plan the reel again.');
+        try { frames.set(id, await captureSourceFrame({ ffmpegPath: await this.deps.ffmpegPath(), filePath: opened.filePath, sourceMs: hold.sourceMs, name: `Still ${frames.size + 1}`, signal })); } finally { await opened.file.close(); }
+      }
+      return frames;
+    } catch (error) { await Promise.all([...frames.values()].map(frame => frame.discard())); throw error; }
   }
 
   /** The button in the app: plan and save in one go, watched by its job id. Several versions follow each other, and the looking is done once for all of them. */

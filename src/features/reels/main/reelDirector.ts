@@ -2,7 +2,7 @@ import { isPlainRecord } from '../../../shared/timelineValidationPrimitives';
 import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
-import { directReel, HEARD, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
+import { directReel, HEARD, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
 import { describeSong } from '../shared/songMap';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
 import type { FootageLog } from './footageLog';
@@ -18,7 +18,7 @@ export type DirectInput = DirectionFacts & {
 };
 export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const VERSION = 2, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+const VERSION = 3, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
 
 const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
 
@@ -31,11 +31,12 @@ What every good edit has in common, whatever it is about:
 6. Contrast. Neighbouring shots differ clearly in one thing, such as size, place, speed or number of people, while something carries over: a direction, a colour, a shape, a person. A face after a wide view, stillness after movement. When everything changes it feels random. When nothing changes it feels like a mistake.
 7. Rhythm has breath. Most shots have a length at which one can take them in. A few are quicker where energy rises. One or two stay much longer, because they deserve it. Equal lengths in a row are what a machine does.
 8. The viewer's eye. A close and simple picture is read quickly and can be short. A wide or full one needs longer. Faces need at least a second and a half.
-9. Restraint. A plain cut is the best change nearly always. Anything more marks a new chapter and is worth noticing because it is rare. No effect is used to rescue a weak shot. The colours stay as they were filmed.
-10. Clean pictures. A person's head is never cut off by the edge of the picture, not even for a moment while the camera moves, unless the shot is about hands or a detail. No picture is blurred, blocked or empty while it waits.
-11. People matter equally unless the person says otherwise. Whoever is a main person gets about the same time, and everybody gets a moment in which they look good.
-12. The ending leaves a feeling: people together, somebody walking away, a held look, or the first picture come back changed. It stays longer than you think.
-13. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
+9. One signature. A clean edit is respected, and one bold idea in it is remembered. Give the reel one, the one that its idea asks for: several pictures that glide in together and answer each other, a picture that stops on each person, the song that stops for a real voice, a movement that carries from one place into another, somebody who walks past the camera and the next place is there. Plan it before the shot list and give it its best place. One, or two that are quite different. Never the same one all the time.
+10. Restraint in everything else. A plain cut is the best change nearly always. Anything more marks a new chapter and is worth noticing because it is rare. No effect is used to rescue a weak shot. The colours stay as they were filmed.
+11. Clean pictures. A person's head is never cut off by the edge of the picture, not even for a moment while the camera moves, unless the shot is about hands or a detail. No picture is blurred, blocked or empty while it waits.
+12. People matter equally unless the person says otherwise. Whoever is a main person gets about the same time, and everybody gets a moment in which they look good.
+13. The ending leaves a feeling: people together, somebody walking away, a held look, or the first picture come back changed. It stays longer than you think.
+14. Variety without tricks. Use different clips, sizes and places. Do not show the same kind of picture three times, and never use a clip only because it is there.`;
 
 const LANGUAGE = (wide: boolean): string => `How you say what you want:
 - pictures: which moments, by their id, each with fromSeconds, the time in its clip at which the shot starts. Choose it so that the key instant of the moment falls well inside the shot, at a third or two thirds rather than at the edge. closer: true cuts into the picture so that the subject is larger. Use it for faces and feeling, or to make the same clip look different a second time.
@@ -44,6 +45,7 @@ const LANGUAGE = (wide: boolean): string => `How you say what you want:
 - join: how the shot comes in. cut nearly always. dissolve for time that passes or two calm pictures that melt together, defocus for a dreamy change of place, a slide when the movement in both pictures goes that way. For a layout with several pictures, anything but cut lets the pictures glide in one after the other.
 - push: closer moves in very slowly over the whole shot. It suits a still picture with a face or a view, once or twice in a reel. Otherwise none.
 - slow: half speed. Only where the list says a clip allows it, once or twice, for one beautiful instant.
+- hold: stop lets the picture stand still for about a second at its key instant, on the beat, and then go on. It presents somebody: a face or a whole person at their best instant, sharp and well lit, with some room beside them. Once for each main person, or once in the reel. Never on an awkward face or in the middle of a hard effort. The shot needs a second before the key instant and half a second after the stop, and beats includes the stop. Otherwise none.
 - hear: the clip's own sound. off is silence under the song. under lets it live quietly under the song, which makes pictures feel real: use it often where there is sound that belongs to the picture. over brings it up and the song steps back, for a laugh or a shout. alone stops the song for this shot, so that only the real sound is left, and the song comes back with the next shot. That is the strongest thing you can do with sound: use it once at most, for 5 to 9 beats, just before or on the high point, and only where the list says that something is heard.
 - why: in a few words, what this shot does for the reel and how it follows from the last one.`;
 
@@ -73,7 +75,7 @@ function wantedFrom(value: unknown): WantedReel | null {
   const shots = value.shots.flatMap((shot: unknown) => {
     if (!isPlainRecord(shot) || !Array.isArray(shot.pictures) || !Object.hasOwn(LAYOUTS, String(shot.layout)) || typeof shot.beats !== 'number') return [];
     const pictures = shot.pictures.flatMap((item: unknown) => isPlainRecord(item) && typeof item.moment === 'string' && typeof item.fromSeconds === 'number' ? [{ moment: item.moment, fromSeconds: item.fromSeconds, closer: item.closer === true }] : []);
-    return [{ pictures, layout: shot.layout as LayoutId, beats: shot.beats, join: JOINS.includes(shot.join as Join) ? shot.join as Join : 'cut' as const, push: shot.push === 'closer' ? 'closer' as const : 'none' as const, slow: shot.slow === true, hear: HEARD.includes(shot.hear as Heard) ? shot.hear as Heard : 'off' as const, why: line(shot.why, 200) }];
+    return [{ pictures, layout: shot.layout as LayoutId, beats: shot.beats, join: JOINS.includes(shot.join as Join) ? shot.join as Join : 'cut' as const, push: shot.push === 'closer' ? 'closer' as const : 'none' as const, slow: shot.slow === true, hold: shot.hold === 'stop' ? 'stop' as const : 'none' as const, hear: HEARD.includes(shot.hear as Heard) ? shot.hear as Heard : 'off' as const, why: line(shot.why, 200) }];
   });
   return shots.length === value.shots.length ? { approach: value.approach, idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: value.peakShot, shots } : null;
 }
@@ -105,9 +107,9 @@ The reel lasts ${seconds === undefined ? `as long as the clips are good for, bet
 The moments:
 ${describeMoments(input)}`;
   const ids = input.moments.map(moment => moment.id), enumOf = (values: readonly string[]): Record<string, unknown> => ({ type: 'string', enum: values });
-  const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hear: enumOf(HEARD), why: text });
+  const shot = object({ pictures: list(object({ moment: enumOf(ids), fromSeconds: { type: 'number' }, closer: { type: 'boolean' } })), layout: enumOf(Object.keys(LAYOUTS)), beats: { type: 'integer', minimum: 1, maximum: 40 }, join: enumOf(JOINS), push: enumOf(PUSHES), slow: { type: 'boolean' }, hold: enumOf(HOLDS), hear: enumOf(HEARD), why: text });
   const reelShape = { approach: enumOf(offered.map(item => item.id)), idea: text, songFrom: enumOf(song.entries.map(entry => entry.id)), shots: list(shot), peakShot: whole };
-  const plan = object({ best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
+  const plan = object({ signature: { ...text, description: 'The one bold idea of this reel that people will remember, in one sentence, and where it comes.' }, best: { ...text, description: 'The five to eight strongest moments in these clips, by id, and what makes each strong.' }, story: { ...text, description: 'How the reel goes, in three to six sentences: opening, how it grows, the high point, how it lets go.' }, ...reelShape, caption: { ...text, description: 'One short, natural sentence to post with it.' }, hashtags: list(text) });
   const review = object({ seen: { ...text, description: 'What a demanding viewer who has never met these people would say about the draft, shot by shot where something is off: weak or repeated pictures, cuts that come too early or too late, heads cut off, people too small, soft or dark pictures, a dull opening, a high point that does not stand out, an ending that just stops.' }, keep: { ...text, description: 'What is good and stays.' }, ...reelShape, caption: text, hashtags: list(text), score: { type: 'integer', minimum: 1, maximum: 10, description: 'How good the draft was that you were shown, before your changes. 5 is an ordinary automatic edit, 8 is the work of somebody with taste.' } });
 
   const build = (answer: unknown): Built | { readonly problems: readonly DirectionProblem[] } => {

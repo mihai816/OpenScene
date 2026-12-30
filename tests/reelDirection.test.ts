@@ -122,6 +122,27 @@ describe('a directed reel as an edit', () => {
     expect(JSON.stringify(compileDirection(reel!, id, empty, assets, { assetId: 'song' }))).toBe(JSON.stringify(made));
   });
 
+  it('lets a picture stand still on somebody and go on from there', () => {
+    const shots = good.shots.map((item, index) => index === 3 ? { ...item, hold: 'stop' as const } : item), { reel, problems } = directReel({ ...good, shots }, facts), { hold, startMs, endMs, pictures } = reel!.shots[3]!;
+    expect(problems.map(problem => problem.text).join()).not.toContain('nothing in it is remembered');
+    expect(hold).toMatchObject({ ms: 1_000, sourceMs: 5_000 });
+    expect(hold!.atMs % 500).toBe(0);
+    expect(pictures[0]!.sourceEndMs - pictures[0]!.sourceStartMs).toBe(endMs - startMs - 1_000);
+    const image: MediaAsset = { id: 'still', displayName: 'Still 1', projectRelativePath: 'assets/still/original.png', kind: 'image', mimeType: 'image/png', byteLength: 1, metadata: { durationMs: 4_000, width: 1920, height: 1080 }, createdAt: at, updatedAt: at };
+    const made = compileDirection(reel!, id, empty, [...assets, image], { assetId: 'song' }, false, new Map([['s4', 'still']]));
+    if (!made.success) throw new Error(made.error);
+    const parts = made.timeline.tracks.find(track => track.name === 'Reel')!.clips.filter(item => item.timelineStartMs >= startMs && item.timelineStartMs < endMs);
+    expect(parts.map(item => [item.assetId, item.timelineStartMs, clipTimelineEndMs(item)])).toEqual([['c4', startMs, hold!.atMs], ['still', hold!.atMs, hold!.atMs + 1_000], ['c4', hold!.atMs + 1_000, endMs]]);
+    // A draft that is only looked at has no still yet, and no hole either.
+    const draft = compileDirection(reel!, id, empty, assets, null);
+    expect(draft.success && draft.timeline.tracks.find(track => track.name === 'Reel')!.clips.every((item, index, all) => index === 0 || Math.abs(clipTimelineEndMs(all[index - 1]!) - item.timelineStartMs) < 2)).toBe(true);
+  });
+
+  it('asks for one thing that is remembered', () => {
+    expect(said(good)).toContain('nothing in it is remembered');
+    expect(said({ ...good, approach: 'quiet' })).not.toContain('nothing in it is remembered');
+  });
+
   it('fills every layout without a gap in both shapes', () => {
     for (const layout of Object.values(LAYOUTS)) for (const cells of [layout.wide, layout.tall]) expect(cells.reduce((sum, [, , width, height]) => sum + width! * height!, 0)).toBeCloseTo(1);
   });

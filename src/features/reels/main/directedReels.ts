@@ -78,7 +78,7 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
   onProgress('directing', 0);
   const chosen = request.songs.length > 1 ? await chooseSong(request, log) : { song: request.songs[0]!, why: '' };
   const wide = (request.shape ?? shapeOf(measured)) === 'wide';
-  const inFiles = (reel: DirectedReel): DirectedReel => ({ ...reel, shots: reel.shots.map(shot => ({ ...shot, pictures: shot.pictures.map(picture => { const { assetId, fromMs } = sourceOfClip(picture.assetId); return { ...picture, assetId, sourceStartMs: picture.sourceStartMs + fromMs, sourceEndMs: picture.sourceEndMs + fromMs }; }) })) });
+  const inFiles = (reel: DirectedReel): DirectedReel => ({ ...reel, shots: reel.shots.map(shot => ({ ...shot, ...(shot.hold ? { hold: { ...shot.hold, sourceMs: shot.hold.sourceMs + sourceOfClip(shot.pictures[0]!.assetId).fromMs } } : {}), pictures: shot.pictures.map(picture => { const { assetId, fromMs } = sourceOfClip(picture.assetId); return { ...picture, assetId, sourceStartMs: picture.sourceStartMs + fromMs, sourceEndMs: picture.sourceEndMs + fromMs }; }) })) });
   const draft = async (reel: DirectedReel): Promise<readonly ContactSheet[] | null> => {
     const made = compileDirection(inFiles(reel), randomUUID(), project.timeline, project.assets, null);
     // What was left out is never drawn for a model to see.
