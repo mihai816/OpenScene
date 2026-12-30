@@ -230,6 +230,10 @@ describe('what makes a clean cut more than a row of shots', () => {
     expect(story.dropMs).toBe(two[0]!.startMs);
     expect(story.warnings.some(note => note.startsWith('Two clips of the same exercise are shown at once at 0:'))).toBe(true);
     built(story, gym);
+    // Getting on and off the machine moves too. However much of that there is, a repetition that looks like the others is shown.
+    const messy = lifting(1), fuss = [19_500, 21_500, 23_500, 25_500, 27_500].map(startMs => ({ startMs, turnMs: startMs + 600, endMs: startMs + 1_800, swing: 0.8, usual: 0 }));
+    const fussy = clean([gym[0]!, clip(1, 7, { ...messy, reps: [...messy.reps.slice(0, 5), ...fuss] }), ...gym.slice(2)]).shots.filter(shot => shot.together);
+    expect(17_500 - fussy[0]!.sourceStartMs).toBe(20_500 - fussy[1]!.sourceStartMs);
     // Clips from different places, or without repetitions, are never put together.
     expect(clean([clip(0, 4, still(0)), clip(1, 7, lifting(1)), clip(2, 6, lifting(4)), clip(3, 5, still(2))]).shots.some(shot => shot.together)).toBe(false);
   });

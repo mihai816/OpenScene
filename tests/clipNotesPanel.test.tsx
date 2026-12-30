@@ -21,7 +21,7 @@ const click = (name: string) => act(async () => [...host.querySelectorAll('butto
 it('offers Claude models and the local ones that can see, and saves the choice', async () => {
   const save = vi.fn(async (value: unknown) => ({ ok: true, value }));
   Object.assign(window, { videoTool: { getClipNotesSettings: async () => ({ ok: true, value: { enabled: true, modelId: 'local-cli:claude-code/haiku' } }), saveClipNotesSettings: save,
-    localChatModels: async () => ({ ok: true, value: [{ id: 'sonnet', label: 'Sonnet 5.6' }, { id: 'haiku', label: 'Haiku 5.5' }] }), getClaudeFootageAllowed: async () => ({ ok: true, value: false }) } });
+    localChatModels: async () => ({ ok: true, value: [{ id: 'sonnet', label: 'Sonnet 5.6' }, { id: 'haiku', label: 'Haiku 5.5' }] }), getClaudeFootageAllowed: async () => ({ ok: true, value: false }), getClaudeSongWordsAllowed: async () => ({ ok: true, value: false }) } });
   await show(createElement(ClipNotesSettings));
   const select = host.querySelector('select')!;
   expect([...select.options].map(option => option.textContent)).toEqual(['Sonnet 5.6', 'Haiku 5.5', 'qwen3.5:9b']);

@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { findBeats, LEVEL_HOP_MS, songStart, soundRangeDb } from '../shared/audioRhythm';
+import { findBeats, LEVEL_HOP_MS, songStart, songStartAt, soundRangeDb } from '../shared/audioRhythm';
 import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
-import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard } from '../shared/reelTemplates';
+import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard, type TemplateChoices } from '../shared/reelTemplates';
 import { isReelDraft, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
@@ -19,6 +19,7 @@ import { levelsDb, readSoundEnergy } from './audioAnalysis';
 import type { FootageModel } from './footageIndex';
 import type { SongTempo } from './instagramSongTempo';
 import type { ProjectStore } from './projectStore';
+import type { Arranged, ArrangeInput, MeasuredSong } from './reelArranger';
 import { chooseDraft, noteClips, type DraftChoice, type DraftClip, type DraftNote } from './reelDraft';
 import { replaceFile } from './replaceFile';
 import { VisualCueError } from './visualCueFinder';
@@ -52,6 +53,11 @@ type Dependencies = {
   readonly extractFrames: (input: ExtractFramesInput) => Promise<readonly ExtractedFrame[]>;
   readonly extractSheet: typeof extractContactSheet;
   readonly onChildSaved?: (projectId: string) => void;
+  /**
+   * Puts the moments of a clean cut in the order that fits its song, and says where in the song its hit is. The reel in
+   * the order it was filmed is there to start from, and stays when there is no better one.
+   */
+  readonly arrange?: (input: ArrangeInput) => Promise<Arranged>;
   /** The tempo of a song on Instagram, or null when it cannot be measured. */
   readonly songTempo?: (songId: string, signal: AbortSignal) => Promise<SongTempo | null>;
 };
@@ -283,10 +289,21 @@ export class TemplateReelService {
       if (words && input.voice) words = { ...words, hooks: kindHooks(words.hooks) };
       onProgress?.('planning');
       const turn = input.made?.filter(id => id === template.id).length ?? 0, beat = input.sound ?? (music.kind !== 'beat' ? undefined : input.voice ? gentleSound(template.sound, turn) : turn ? turnedSound(template.sound, turn) : undefined);
-      const planned = planReelTemplate(template.id, clips, { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', ...(template.styles && input.style ? { style: input.style } : {}), picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) });
+      const choices: TemplateChoices = { turn, hook: input.hook?.trim() || undefined, suggested: words?.hooks[turn], about: turn || words?.hooks[0] !== told ? undefined : words?.about, ending: input.ending === undefined ? input.voice && kindEnding(template.ending) : input.ending.trim(), weight: input.weight, look: input.look, seconds: input.seconds, stacked: framing === 'stack', ...(template.styles && input.style ? { style: input.style } : {}), picked: input.assetIds !== undefined, sound: beat === 'none' ? undefined : beat, ...(music.kind === 'asset' ? { bpm: music.bpm } : music.kind === 'instagram' && music.tempo ? { bpm: music.tempo.bpm } : {}) };
+      let planned = planReelTemplate(template.id, clips, choices), hitAtMs: number | undefined;
       if (!planned.success) throw new TemplateReelError(planned.error);
+      // The other styles have an order of their own.
+      if (this.deps.arrange && model && template.id === 'clean-cut' && music.kind === 'asset' && (input.style ?? 'calm') === 'calm') {
+        const chosen = await this.deps.arrange({ projectId: project.id, directory: join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), clips, filmed: planned.story, song: music.song, model, wish: input.wish?.trim() ?? '', seconds: input.seconds, stacked: framing === 'stack', turn, sheet: (clip, timesMs) => this.sheet(project, clip, timesMs, ffmpegPath, signal), signal });
+        signal.throwIfAborted();
+        const again = chosen.arrangement && planReelTemplate(template.id, clips, { ...choices, arranged: chosen.arrangement });
+        // An order that cannot be built is no reason to lose the reel.
+        if (again && !again.success) warnings.push(`The clips are in the order you filmed them, because the order for the song could not be built: ${again.error}`);
+        else warnings.push(...chosen.notes);
+        if (chosen.arrangement && again?.success) { planned = again; hitAtMs = chosen.hitAtMs; }
+      }
       if (words) words = { ...words, caption: numbered(words.caption, planned.story) };
-      const found = music.kind === 'asset' ? music.start(planned.story) : null;
+      const found = music.kind === 'asset' ? music.start(planned.story, hitAtMs) : null;
       // A lift that comes early in the reel comes on a cut: the last one before it, or else the first one after.
       const cuts = [...new Set(planned.story.shots.map(shot => shot.startMs))].filter(at => at >= 1_500).sort((left, right) => left - right);
       const landing = found?.landsMs === undefined ? undefined : cuts.filter(at => at <= found.landsMs! + 500).at(-1) ?? cuts[0];
@@ -320,7 +337,7 @@ export class TemplateReelService {
     return plan.music.kind === 'none' ? null : plan.music.kind === 'beat' ? { assetId: beatId } : { assetId: plan.music.assetId, startMs: plan.music.startMs };
   }
 
-  private async music(project: LocalProjectSnapshot, input: TemplateReelInput, ffmpegPath: string, signal: AbortSignal): Promise<{ readonly kind: 'none' | 'beat' } | { readonly kind: 'instagram'; readonly tempo: SongTempo | null } | { readonly kind: 'asset'; readonly assetId: string; readonly bpm: number; readonly lengthMs: number; readonly beatsMs: readonly number[]; readonly start: (story: Storyboard) => ReturnType<typeof songStart> }> {
+  private async music(project: LocalProjectSnapshot, input: TemplateReelInput, ffmpegPath: string, signal: AbortSignal): Promise<{ readonly kind: 'none' | 'beat' } | { readonly kind: 'instagram'; readonly tempo: SongTempo | null } | { readonly kind: 'asset'; readonly assetId: string; readonly bpm: number; readonly lengthMs: number; readonly beatsMs: readonly number[]; readonly song: MeasuredSong; readonly start: (story: Storyboard, hitAtMs?: number) => ReturnType<typeof songStart> }> {
     if (input.instagramSongId) {
       const tempo = await this.deps.songTempo?.(input.instagramSongId, signal).catch(() => null) ?? null;
       signal.throwIfAborted();
@@ -338,7 +355,10 @@ export class TemplateReelService {
       if (!beats) throw new TemplateReelError('No steady beat was found in that song. Choose another one, or use a built-in beat.');
       // Half and double time read the same to a listener, and a middle tempo cuts best.
       const bpm = beats.bpm < 85 ? beats.bpm * 2 : beats.bpm > 170 ? beats.bpm / 2 : beats.bpm;
-      return { kind: 'asset', assetId: asset.id, bpm, lengthMs, beatsMs: beats.beatsMs, start: story => songStart(energy!, beats.beatsMs.filter(at => at < SONG_START_MS), { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }) };
+      // Where a reel starts is looked for in the part whose loudness is kept.
+      const early = beats.beatsMs.filter(at => at < SONG_START_MS);
+      return { kind: 'asset', assetId: asset.id, bpm, lengthMs, beatsMs: beats.beatsMs, song: { assetId: asset.id, name: asset.displayName, bpm, songMs: lengthMs, beatsMs: beats.beatsMs, energy: energy! },
+        start: (story, hitAtMs) => { const picture = { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }; return (hitAtMs === undefined ? null : songStartAt(energy!, early, hitAtMs, picture)) ?? songStart(energy!, early, picture); } };
     } finally { await opened.file.close(); }
   }
 
