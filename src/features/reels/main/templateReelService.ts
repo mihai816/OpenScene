@@ -12,6 +12,7 @@ import { isReelDraft, REEL_DIRECTED, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type
 import { isReelApproach, reelApproach } from '../shared/reelApproaches';
 import { compileDirection, type DirectedReel } from '../shared/reelDirection';
 import { pulse, songMap } from '../shared/songMap';
+import { quoted } from './askModel';
 import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
@@ -196,7 +197,7 @@ export class TemplateReelService {
         project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach),
         onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
       }).catch((error: unknown) => { signal.throwIfAborted(); throw error instanceof VisualCueError ? new TemplateReelError(error.message) : error; });
-      if (planned.songWhy) notes.push(`The song was chosen for your clips: ${planned.songWhy}`);
+      if (planned.songWhy) notes.push(`The song was chosen for your clips: ${quoted(planned.songWhy)}`);
       const reel: DirectedReel = { ...planned.reel, notes }, songId = planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
       const plan: DirectedPlan = { version: 1, kind: 'directed', id: randomUUID(), projectId: project.id, revision: footageOf(project, directedAssets(reel), songId ?? undefined), createdAt: new Date().toISOString(), reel, words,
         music: songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };

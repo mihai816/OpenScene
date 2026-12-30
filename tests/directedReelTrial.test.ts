@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, stat, writeFile, rmdir } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -88,10 +88,14 @@ describe.skipIf(!file)('directed reels', () => {
         await copyFile(join(root, 'plans', `template-${plan}.json`), join(out, 'reels', `${name}.json`));
         console.log(`DIRECT ${name} in ${Math.round((Date.now() - started) / 1000)} s\n${result.summary}`);
         if (process.env.OPENSCENE_DIRECT_PLAN) continue;
+        // An export of large files needs several gigabytes, so runs side by side take turns.
+        const turn = join(out, 'exporting');
+        while (!await mkdir(turn).then(() => true, () => false)) await new Promise(resolve => setTimeout(resolve, 1_000));
         const made = await exports.startExportJob({ projectId: result.projectId });
-        if (!made.ok) throw new Error(made.error.message);
+        if (!made.ok) { await rmdir(turn); throw new Error(made.error.message); }
         while (!exports.isSettled(made.value.id)) await new Promise(resolve => setTimeout(resolve, 500));
         const done = await exports.getExportJob({ jobId: made.value.id });
+        await rmdir(turn);
         if (!done.ok || done.value.state.kind !== 'completed') throw new Error(`The export did not finish: ${JSON.stringify(done).slice(0, 400)}`);
         await copyFile(join(root, 'exports', done.value.state.fileName), join(out, 'reels', `${name}.mp4`));
         console.log(`DIRECT exported ${name} after ${Math.round((Date.now() - started) / 1000)} s`);

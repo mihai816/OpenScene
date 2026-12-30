@@ -5,12 +5,13 @@ import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet, ExtractedFrame, extractContactSheet } from '../../../main/videoFrameAnalysis';
 import type { LocalProjectSnapshot } from '../../../shared/timelineTypes';
 import { VISIBLE_FLICKER } from '../../../shared/clipFlicker';
+import { touchesLeftOut } from '../../../shared/leftOut';
 import { sourceOfClip } from '../../../shared/usableFootage';
 import type { ReelApproachId } from '../shared/reelApproaches';
 import { reelApproach } from '../shared/reelApproaches';
 import { compileDirection, type DirectedClip, type DirectedReel } from '../shared/reelDirection';
 import type { SongMap } from '../shared/songMap';
-import { ask, DATA, kept, line, object, text } from './askModel';
+import { ask, DATA, kept, line, object, quoted, text } from './askModel';
 import { logFootage, type FootageLog } from './footageLog';
 import { direct } from './reelDirector';
 
@@ -80,14 +81,15 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
   const inFiles = (reel: DirectedReel): DirectedReel => ({ ...reel, shots: reel.shots.map(shot => ({ ...shot, pictures: shot.pictures.map(picture => { const { assetId, fromMs } = sourceOfClip(picture.assetId); return { ...picture, assetId, sourceStartMs: picture.sourceStartMs + fromMs, sourceEndMs: picture.sourceEndMs + fromMs }; }) })) });
   const draft = async (reel: DirectedReel): Promise<readonly ContactSheet[] | null> => {
     const made = compileDirection(inFiles(reel), randomUUID(), project.timeline, project.assets, null);
-    if (!made.success) return null;
+    // What was left out is never drawn for a model to see.
+    if (!made.success || made.timeline.tracks.some(track => track.clips.some(clip => touchesLeftOut(project.assets.find(asset => asset.id === clip.assetId), clip.sourceStartMs, clip.sourceEndMs)))) return null;
     const times = reel.shots.flatMap(shot => Array.from({ length: INSTANTS }, (_, index) => Math.round(shot.startMs + 60 + (shot.endMs - shot.startMs - 160) * index / (INSTANTS - 1))));
     const frames = await deps.drawEdit({ ...project, timeline: made.timeline }, times);
     if (!frames || frames.length !== times.length) return null;
     const sheets = await Promise.all(Array.from({ length: Math.ceil(reel.shots.length / SHOTS_PER_SHEET) }, (_, index) => deps.tile({ ffmpegPath, frames: frames.slice(index * SHOTS_PER_SHEET * INSTANTS, (index + 1) * SHOTS_PER_SHEET * INSTANTS), columns: INSTANTS, widthPx: wide ? 312 : 190, numbers: false })));
     return sheets.filter(item => item !== null);
   };
-  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, uneven: request.wish !== '', log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, draft, onProgress: fraction => onProgress('directing', fraction) });
+  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, draft, onProgress: fraction => onProgress('directing', fraction) });
   return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(made.reel) };
 }
 
@@ -104,8 +106,8 @@ async function chooseSong({ songs, model, directory, signal, wish }: DirectedReq
 /** What a directed reel is made of, for the approval card and the page. */
 export function describeDirected(reel: DirectedReel, project: Pick<LocalProjectSnapshot, 'assets'>, words: { readonly caption: string; readonly hashtags: readonly string[] } | null): string {
   const names = new Map(project.assets.map(asset => [asset.id, asset.displayName])), used = [...new Set(reel.shots.flatMap(shot => shot.pictures.map(picture => picture.assetId)))];
-  return [`Directed by Claude, "${reelApproach(reel.approach)?.name ?? 'its own way'}": ${(reel.durationMs / 1000).toFixed(1)} seconds, ${reel.wide ? 'wide' : 'upright'}, ${reel.shots.length} shots.`, `The idea: ${reel.idea}`,
-    `Clips: ${used.map(id => names.get(id) ?? 'Unknown video').join(', ')}.`, ...(words?.caption ? [`Suggested post text: ${words.caption} ${words.hashtags.join(' ')}`.trim()] : []), ...reel.notes.map(note => `Note: ${note}`)].join('\n');
+  return [`Directed by Claude, "${reelApproach(reel.approach)?.name ?? 'its own way'}": ${(reel.durationMs / 1000).toFixed(1)} seconds, ${reel.wide ? 'wide' : 'upright'}, ${reel.shots.length} shots.`, `The idea: ${quoted(reel.idea)}`,
+    `Clips: ${used.map(id => names.get(id) ?? 'Unknown video').join(', ')}.`, ...(words?.caption ? [`Suggested post text: ${quoted(`${words.caption} ${words.hashtags.join(' ')}`.trim())}`] : []), ...reel.notes.map(note => `Note: ${note}`)].join('\n');
 }
 export const directedAssets = (reel: DirectedReel): readonly string[] => reel.shots.flatMap(shot => shot.pictures.map(picture => picture.assetId));
 export const directedKey = (reel: DirectedReel): string => createHash('sha256').update(JSON.stringify(reel.shots.map(({ why: _why, ...shot }) => shot))).digest('hex');

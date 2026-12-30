@@ -5,7 +5,7 @@ import { calmStays, livelyPart, type ClipFacts, type ReelLook, type Storyboard }
 import { isClaudeCodeModel } from '../../../main/claudeFootageModel';
 import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
-import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
+import { ask, DATA, kept, line, list, object, picture, quoted, text, whole } from './askModel';
 
 /** A song of the user's as it was measured: the power of its sound every ten milliseconds, and its beats. */
 export type MeasuredSong = { readonly assetId: string; readonly name: string; readonly bpm: number; readonly songMs: number; readonly beatsMs: readonly number[]; readonly energy: { readonly bass: readonly number[]; readonly full: readonly number[] } };
@@ -35,7 +35,6 @@ const PHASES = ['before or resting', 'working', 'hardest point', 'just after', '
 type Seen = { readonly does: string; readonly phase: string } & { readonly [Score in typeof SCORES[number]]: number };
 type Order = { readonly filmedOrder: boolean; readonly song: string; readonly idea: string; readonly warning: string; readonly hitAtSeconds: number; readonly hitShot: number; readonly shots: readonly { readonly moment: string; readonly stay: ArrangedTurn['stay']; readonly why: string }[] };
 
-const quoted = (value: string): string => `“${value.replace(/[“”"]/gu, "'")}”`;
 /** The user no longer lets the words of a song go to Claude. */
 class WordsWithdrawn extends Error {}
 /** An answer has the shape that was asked for, or it is not used. */

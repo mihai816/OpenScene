@@ -13,9 +13,9 @@ export type LogInput = {
 };
 export type FootageLog = { readonly people: readonly string[]; readonly moments: readonly FootageMoment[]; /** What the clips have in common, in a few sentences. */ readonly about: string };
 
-const VERSION = 3, AT_ONCE = 4, SHEETS_PER_QUESTION = 3;
+const VERSION = 4, AT_ONCE = 4, SHEETS_PER_QUESTION = 3;
 /** Pictures closer together than this say the same thing, and further apart a moment falls between them. */
-const EVERY_MS = 1_400, SPARSE_MS = 3_200;
+const EVERY_MS = 1_000, SPARSE_MS = 3_200;
 /** A longer clip is looked over first, and only its best stretches are watched closely. */
 const LONG_MS = 150_000, STRETCH_MS = 40_000, STRETCHES = 5;
 const SIZES = ['detail', 'close', 'medium', 'wide'] as const;
@@ -34,7 +34,7 @@ export function watchTimes(clip: DirectedClip, fromMs = 0, toMs = clip.durationM
 }
 
 type Page = { readonly clip: DirectedClip; readonly number: number; readonly timesMs: readonly number[] };
-type Logged = { readonly page: number; readonly from: number; readonly to: number; readonly key: number; readonly does: string; readonly people: readonly string[]; readonly size: string; readonly role: string; readonly energy: number; readonly beauty: number; readonly feeling: number; readonly camera: string; readonly moves: string; readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly flaw: string };
+type Logged = { readonly page: number; readonly from: number; readonly to: number; readonly key: number; readonly does: string; readonly people: readonly string[]; readonly size: string; readonly role: string; readonly energy: number; readonly beauty: number; readonly feeling: number; readonly camera: string; readonly moves: string; readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly flaw: string; readonly bad: readonly number[] };
 
 const inParallel = async <Item, Answer>(items: readonly Item[], work: (item: Item, index: number) => Promise<Answer>): Promise<readonly Answer[]> => {
   const answers: Answer[] = [], waiting = [...items.entries()];
@@ -88,7 +88,7 @@ export async function logFootage(input: LogInput): Promise<FootageLog> {
   const questions: Page[][] = [];
   for (const page of pages) { const open = questions.at(-1); if (open && open.length < SHEETS_PER_QUESTION) open.push(page); else questions.push([page]); }
   const percent = { type: 'integer', minimum: 0, maximum: 100 }, points = { type: 'integer', minimum: 0, maximum: 10 };
-  const schema = object({ moments: list(object({ page: whole, from: whole, to: whole, key: whole, does: text, people: list(names.length ? { type: 'string', enum: names } : text), size: { type: 'string', enum: SIZES }, role: { type: 'string', enum: ROLES }, energy: points, beauty: points, feeling: points, camera: { type: 'string', enum: CAMERAS }, moves: { type: 'string', enum: MOVES }, left: percent, top: percent, right: percent, bottom: percent, flaw: text })) });
+  const schema = object({ moments: list(object({ page: whole, from: whole, to: whole, key: whole, does: text, people: list(names.length ? { type: 'string', enum: names } : text), size: { type: 'string', enum: SIZES }, role: { type: 'string', enum: ROLES }, energy: points, beauty: points, feeling: points, camera: { type: 'string', enum: CAMERAS }, moves: { type: 'string', enum: MOVES }, left: percent, top: percent, right: percent, bottom: percent, flaw: text, bad: list(whole) })) });
   const system = `You are the assistant of a film editor. You watch raw clips and write down what is in them, so that the editor, who cannot see them, can choose. Every page is a sheet of numbered pictures from one clip in time order.
 Divide each page into its moments: stretches in which one thing happens. Most clips have one to four. A moment starts where something starts and ends where it is over. Leave out only stretches that nobody would ever use, such as the camera being picked up or put down, or a black picture.
 For each moment:
@@ -100,6 +100,7 @@ For each moment:
 - camera and moves: how the camera moves, or else which way the subject travels across the picture.
 - left, top, right, bottom: the edges of what has to stay visible, in percent of the picture at key. Include whole heads. For people take all the people who matter, for a view what the eye goes to.
 - flaw: what is wrong with it in a few words, such as "head cut off", "blurred", "somebody blocks the view", "very dark", or empty.
+- bad: the numbers of the pictures between from and to that an editor could not show: a head is cut off by the edge of the picture although the moment is about the person, the picture is blurred or out of focus, the camera swings to the ground, or something blocks the view. Go through the pictures one by one for this. When the bad ones are at the start or the end, make the moment shorter instead.
 ${DATA}`;
   let answered = 0;
   const found = (await inParallel(questions, async question => {
@@ -122,7 +123,7 @@ ${DATA}`;
       const step = page.timesMs[1]! - page.timesMs[0]!, fromMs = Math.max(0, Math.round(first - step * 0.35)), toMs = Math.min(page.clip.durationMs, Math.round(end + step * 0.35)), key = page.timesMs[item.key - 1] ?? (first + end) / 2;
       const box = { left: item.left / 100, top: item.top / 100, right: item.right / 100, bottom: item.bottom / 100 }, sound = Object.values(box).every(Number.isFinite) && box.right - box.left > 0.02 && box.bottom - box.top > 0.02;
       return [{ assetId: page.clip.assetId, clip: page.number, fromMs, toMs, keyMs: Math.round(Math.min(toMs, Math.max(fromMs, key))), does: line(item.does, 200), people: Array.isArray(item.people) ? item.people.filter(name => names.includes(name)) : [], size: inWords(item.size, SIZES, 'medium') as FootageMoment['size'], role: inWords(item.role, ROLES, 'doing'),
-        energy: score(item.energy), beauty: score(item.beauty), feeling: score(item.feeling), camera: inWords(item.camera, CAMERAS, 'still'), moves: inWords(item.moves, MOVES, 'none'), flaw: line(item.flaw, 80), box: sound ? box : { left: 0.3, top: 0.15, right: 0.7, bottom: 0.85 } }];
+        energy: score(item.energy), beauty: score(item.beauty), feeling: score(item.feeling), camera: inWords(item.camera, CAMERAS, 'still'), moves: inWords(item.moves, MOVES, 'none'), flaw: line(item.flaw, 80), badMs: Array.isArray(item.bad) ? item.bad.flatMap(number => { const at = page.timesMs[number - 1]; return at !== undefined && at >= fromMs && at <= toMs ? [at] : []; }) : [], box: sound ? box : { left: 0.3, top: 0.15, right: 0.7, bottom: 0.85 } }];
     });
   })).flat();
   const moments = found.filter(moment => moment.role !== 'nothing' && moment.toMs - moment.fromMs >= 500).sort((left, right) => left.clip - right.clip || left.fromMs - right.fromMs).map((moment, index) => ({ id: `M${index + 1}`, ...moment }));

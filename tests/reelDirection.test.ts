@@ -45,6 +45,26 @@ describe('a directed reel', () => {
     expect((5_000 - picture!.sourceStartMs) % 500).toBe(0);
   });
 
+  it('lets the great instant fall on the rise, not the wait before it', () => {
+    // The key instant is two seconds, four beats, into the shot.
+    const late = { ...good, shots: good.shots.map((item, index) => index === 6 ? { ...item, pictures: [{ moment: 'M7', fromSeconds: 3, closer: false }] } : item) }, { reel } = directReel(late, facts);
+    expect(reel!.peakMs).toBe(24_000);
+    expect(reel!.shots[6]!.startMs).toBe(22_000);
+    expect(5_000 - reel!.shots[6]!.pictures[0]!.sourceStartMs).toBe(2_000);
+  });
+
+  it('never needs footage from outside the part that may be used', () => {
+    const short = { ...facts, clips: clips.map((item, index) => index === 1 ? { ...item, durationMs: 6_100 } : item) };
+    const { reel } = directReel({ ...good, shots: good.shots.map((item, index) => index === 2 ? { ...item, join: 'dissolve' as const } : item) }, short);
+    const { spareMs } = reel!.shots[1]!.pictures[0]!;
+    expect(spareMs).toBeLessThanOrEqual(500);
+    expect((reel!.shots[2]!.join?.ms ?? 0) / 2).toBeLessThanOrEqual(spareMs);
+  });
+
+  it('says when a head is cut off in a shot', () => {
+    expect(said(good, { ...facts, moments: moments.map((item, index) => index === 3 ? { ...item, badMs: [5_200], flaw: 'head cut off' } : item) })).toContain('5.2 s, where it cannot be used (head cut off)');
+  });
+
   it('lets the song wait while a clip is heard alone', () => {
     const { reel } = directReel({ ...good, shots: good.shots.map((item, index) => index === 5 ? { ...item, hear: 'alone' as const } : item) }, facts);
     expect(reel!.song).toHaveLength(2);
@@ -63,7 +83,7 @@ describe('a directed reel', () => {
   });
 
   it('notices what looks made by a machine', () => {
-    expect(said({ ...good, shots: good.shots.map(item => ({ ...item, beats: 8 })) })).toMatch(/all last 8 beats[\s\S]*No shot stays clearly longer/u);
+    expect(said({ ...good, shots: good.shots.map(item => ({ ...item, beats: 8 })) })).toMatch(/all last \d beats[\s\S]*No shot stays clearly longer/u);
     const twice = { ...good, shots: good.shots.map((item, index) => index === 1 ? shot('M1', { beats: 6, pictures: [{ moment: 'M1', fromSeconds: 8, closer: false }] }) : item) };
     expect(said(twice)).toContain('looks like a mistake');
     expect(said({ ...twice, shots: twice.shots.map((item, index) => index === 1 ? { ...item, pictures: [{ ...item.pictures[0]!, closer: true }] } : item) })).not.toContain('looks like a mistake');

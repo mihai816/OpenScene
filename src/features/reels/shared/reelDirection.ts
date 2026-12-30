@@ -20,6 +20,8 @@ export type FootageMoment = {
   readonly does: string; readonly people: readonly string[]; readonly size: 'detail' | 'close' | 'medium' | 'wide';
   readonly role: string; readonly energy: number; readonly beauty: number; readonly feeling: number;
   readonly camera: string; readonly moves: string; readonly flaw: string;
+  /** Instants at which it cannot be used: a head cut off, a blur, somebody in front of the camera. */
+  readonly badMs?: readonly number[] | undefined;
   /** Around the people or the thing it is about, as parts of the picture. */
   readonly box: Box;
 };
@@ -49,7 +51,7 @@ export type WantedShot = {
 };
 export type WantedReel = { readonly approach: ReelApproachId; readonly idea: string; readonly songFrom: string; readonly peakShot: number; readonly shots: readonly WantedShot[] };
 
-export type DirectedPicture = { readonly assetId: string; readonly moment: string; readonly sourceStartMs: number; readonly sourceEndMs: number; readonly area: PanelArea | null; readonly enter?: PanelSide | undefined; /** The middle of what matters, as parts of the picture. */ readonly point: { readonly x: number; readonly y: number }; readonly zoom: number; readonly flickers?: boolean | undefined };
+export type DirectedPicture = { readonly assetId: string; readonly moment: string; readonly sourceStartMs: number; readonly sourceEndMs: number; /** How much of the clip may still be shown after its end. */ readonly spareMs: number; readonly area: PanelArea | null; readonly enter?: PanelSide | undefined; /** The middle of what matters, as parts of the picture. */ readonly point: { readonly x: number; readonly y: number }; readonly zoom: number; readonly flickers?: boolean | undefined };
 export type DirectedShot = { readonly id: string; readonly startMs: number; readonly endMs: number; readonly layout: LayoutId; readonly pictures: readonly DirectedPicture[]; readonly join: { readonly type: TransitionType; readonly ms: number } | null; readonly push: (typeof PUSHES)[number]; readonly speed: number; readonly hear: Heard; readonly why: string };
 export type DirectedReel = {
   readonly version: 1; readonly approach: ReelApproachId; readonly idea: string; readonly wide: boolean; readonly durationMs: number; readonly peakMs: number;
@@ -94,9 +96,9 @@ function pointFor(box: Box, seen: { readonly width: number; readonly height: num
   return { x: clamp((box.left + box.right) / 2, 0, 1), y: clamp(tall <= seen.height ? (box.top + box.bottom) / 2 : box.top - headroom + seen.height / 2, 0, 1) };
 }
 
-/** Beats before the high point are moved a little so that it stands where the song gets louder. */
-function onTheRise(beats: readonly number[], peak: number, entry: SongEntry, room: (index: number) => { readonly least: number; readonly most: number }): readonly number[] {
-  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0), rises = entry.turns.filter(turn => turn.db > 0);
+/** Beats before the high point are moved a little so that its great instant, `lead` beats into the shot, falls where the song gets louder. */
+function onTheRise(beats: readonly number[], peak: number, lead: number, entry: SongEntry, room: (index: number) => { readonly least: number; readonly most: number }): readonly number[] {
+  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0);
   const rise = rises.reduce<typeof rises[number] | undefined>((best, turn) => !best || Math.abs(turn.afterBeats - before) < Math.abs(best.afterBeats - before) ? turn : best, undefined);
   if (!rise || Math.abs(rise.afterBeats - before) > Math.max(6, before * 0.15)) return beats;
   const moved = [...beats];
@@ -139,7 +141,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
     if (Math.abs(beats - shot.beats) > 1) should(shot.beats > most ? `${name} is ${shot.beats} beats, but its clip only lasts ${said(most * beatMs)}. It was shortened.` : `${name} is too short to be seen. In this approach a shot stays at least ${approach.shortest} s.`);
     return beats;
   });
-  const beats = onTheRise(asked, peak, entry, room);
+  // The splash falls on the rise, not the moment before it. After a pause of the song, the song itself comes back with the shot.
+  const top = parts[peak]!, great = top.found[0]!, reached = Math.round((great.moment.keyMs - great.picture.fromSeconds * 1000) / top.speed / beatMs), lead = top.cells.length === 1 && reached > 0 && reached <= Math.min(12, asked[peak]! - 2) && parts[peak - 1]?.shot.hear !== 'alone' ? reached : 0;
+  const beats = onTheRise(asked, peak, lead, entry, room);
 
   // The song waits while a clip is heard alone, and goes on from the same beat.
   const at: number[] = [0], stretches: Stretch[] = [];
@@ -173,12 +177,14 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       from = Math.round(clamp(from, Math.min(lead, Math.max(0, latest)), Math.max(0, latest)));
       const to = Math.round(from + sourceMs), outside = Math.max(0, moment.fromMs - from) + Math.max(0, to - moment.toMs);
       if (outside > Math.max(700, sourceMs * 0.3)) should(`${name} shows ${said(sourceMs)} of ${moment.id}, but only ${said(moment.toMs - moment.fromMs)} of it are good. Make the shot shorter, start it at ${said(moment.fromMs)}, or choose another moment.`);
+      const bad = moment.badMs?.filter(at => at > from + 120 && at < to - 120) ?? [];
+      if (bad.length) should(`${name} shows ${moment.id} at ${bad.map(said).join(', ')}, where it cannot be used${moment.flaw ? ` (${moment.flaw})` : ''}. Start or end it so that this is outside, or choose another moment.`);
       const again = used.find(part => part.assetId === moment.assetId && Math.min(part.to, to) - Math.max(part.from, from) > 250);
       if (again) must(`${name} shows seconds of clip ${moment.clip} that shot ${again.shot + 1} shows already.`);
       used.push({ shot: index, assetId: moment.assetId, from, to });
       const zoom = picture.closer ? closerZoom(clip, area, wide) : 1, seen = seenPart(clip, area, wide, zoom), box = moment.box, wideBox = box.right - box.left;
       if (wideBox > seen.width * 1.25 && moment.people.length > 0) should(`${name}: ${moment.id} loses its sides in this place (${Math.round(seen.width * 100)}% of its width is seen, and what it is about takes ${Math.round(wideBox * 100)}%). Use another layout or another moment.`);
-      return { assetId: moment.assetId, moment: moment.id, sourceStartMs: from, sourceEndMs: to, area, point: pointFor(box, seen), zoom, flickers: clip.flickers };
+      return { assetId: moment.assetId, moment: moment.id, sourceStartMs: from, sourceEndMs: to, spareMs: Math.max(0, clip.durationMs - to), area, point: pointFor(box, seen), zoom, flickers: clip.flickers };
     });
     // Several pictures come in one after the other, from the sides they stand on.
     const comeIn = !whole && shot.join !== 'cut' && index > 0 && endMs - startMs > PANEL_SLIDE_MS * 2;
@@ -187,16 +193,22 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       join: joins && joinMs >= 300 ? { type: joins.type, ms: Math.round(joinMs) } : null, push: whole ? shot.push : 'none', speed, hear: facts.mute ? 'off' : shot.hear, why: shot.why };
   });
 
+  // Both pictures of a soft change need footage beyond their shot. It never comes from outside the part of the clip that may be used.
+  for (const [index, shot] of shots.entries()) if (shot.join) {
+    const before = shots[index - 1]!, ms = Math.floor(Math.min(shot.join.ms, before.pictures[0]!.spareMs * 2 / before.speed, shot.pictures[0]!.sourceStartMs * 2 / shot.speed));
+    shots[index] = { ...shot, join: ms >= 300 ? { ...shot.join, ms } : null };
+  }
+
   const seconds = durationMs / 1000, [least, most] = facts.seconds === undefined ? [FREE_SECONDS.least, FREE_SECONDS.most] : [facts.seconds * 0.88, facts.seconds * 1.12];
   if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? (seconds < least ? least + 4 : most - 4)) * 1000 / beatMs)} beats).`);
-  problems.push(...tasteProblems(shots, wanted, facts, approach, peak, entry, beats));
+  problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
   const fadeMs = Math.min(ENDING_MS, shots[last]!.endMs - shots[last]!.startMs);
-  return { problems, reel: { version: 1, approach: wanted.approach, idea: wanted.idea, wide, durationMs, peakMs: at[peak]!, shots, bpm: song.bpm, fadeMs, notes: [],
+  return { problems, reel: { version: 1, approach: wanted.approach, idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [],
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
 }
 
 /** What makes an edit look made by a machine, whatever it is about. */
-function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, entry: SongEntry, beats: readonly number[]): readonly DirectionProblem[] {
+function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, lead: number, entry: SongEntry, beats: readonly number[]): readonly DirectionProblem[] {
   const problems: DirectionProblem[] = [], should = (text: string): void => { problems.push({ must: false, text }); }, moments = new Map(facts.moments.map(moment => [moment.id, moment]));
   const long = shots.map(shot => (shot.endMs - shot.startMs) / 1000), middle = [...long].sort((left, right) => left - right)[Math.floor(long.length / 2)]!;
   const momentsOf = (shot: DirectedShot): readonly FootageMoment[] => shot.pictures.map(picture => moments.get(picture.moment)!);
@@ -222,8 +234,8 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   if (long[peak]! < middle * 0.95) should('The high point is shorter than most shots. Give it room.');
   if (long.at(-1)! < middle) should('The last shot is shorter than most. Let it stay, so that it feels like an ending.');
   // With a rise in reach, the high point belongs on it.
-  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0), rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
-  if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The high point starts after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. Make the shots before it add up to one of these.`);
+  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
+  if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The great instant of the high point comes after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${lead ? `It is ${lead} beats into its shot, so make the shots before it add up to ${lead} less than one of these.` : 'Make the shots before it add up to one of these.'}`);
   // Every clip that is good has its turn before one comes back again and again.
   const turns = new Map<string, number>();
   for (const picture of shots.flatMap(shot => shot.pictures)) turns.set(picture.assetId, (turns.get(picture.assetId) ?? 0) + 1);
@@ -236,7 +248,7 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
     const clipCount = new Set(facts.moments.map(moment => moment.assetId)).size, main = [...seenIn].filter(([, seen]) => seen.size >= Math.max(2, clipCount * 0.3)).map(([person]) => person);
     if (main.length >= 2 && main.length <= 4) {
       const times = main.map(person => ({ person, seconds: time.get(person) ?? 0 })).sort((left, right) => right.seconds - left.seconds), [top] = times, low = times.at(-1)!;
-      if (top!.seconds > Math.max(low.seconds * 1.6, low.seconds + 5)) should(`${top!.person} is on screen for ${Math.round(top!.seconds)} s and ${low.person} for ${Math.round(low.seconds)} s. They matter equally, so give them about the same.`);
+      if (top!.seconds > Math.max(low.seconds * 1.6, low.seconds + 5)) should(`${top!.person} is on screen for ${Math.round(top!.seconds)} s and ${low.person} for ${Math.round(low.seconds)} s. They matter equally, so give them about the same, unless the person asked for one of them.`);
     }
   }
   return problems;
@@ -267,7 +279,7 @@ export function compileDirection(reel: DirectedReel, id: string, timeline: Timel
       if (!asset || !size?.width || !size.height) return { success: false, error: 'The size of a chosen video is not known yet. Open it in the editor once.' };
       const clipId = `${prefix}-${shot.id}${place ? `-${place + 1}` : ''}`, length = shot.endMs - shot.startMs;
       // Panels that slide in need the last picture below them until they have arrived.
-      const under = slidesOver ? Math.min(PANEL_SLIDE_MS, Math.floor(((size.durationMs ?? picture.sourceEndMs) - picture.sourceEndMs) / shot.speed) - 1) : 0, sourceEndMs = picture.sourceStartMs + (length + Math.max(0, under)) * shot.speed;
+      const under = slidesOver ? Math.min(PANEL_SLIDE_MS, Math.floor(picture.spareMs / shot.speed) - 1) : 0, sourceEndMs = picture.sourceStartMs + (length + Math.max(0, under)) * shot.speed;
       // One of several pictures is enough to hear.
       const loud = place === 0 ? LEVEL[shot.hear].clip : 0;
       operations.push({ action: 'clip.add', id: clipId, assetId: picture.assetId, trackId: `${prefix}-v${picture.area ? place + 1 : 0}`, startMs: shot.startMs, sourceStartMs: picture.sourceStartMs, sourceEndMs },
