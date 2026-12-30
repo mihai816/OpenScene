@@ -32,6 +32,15 @@ The result is an ordinary edit. A frozen instant is a still picture on the timel
 
 It needs Claude Code, because the clips have to be looked at closely. It takes several minutes the first time, longer with many or large clips. What was seen in the clips is kept, so another version or another sentence is quicker. Small pictures of your clips are sent to Claude, as the page says. Parts you left out with Remove people are never sent or shown.
 
+When a plan still has a mistake after it was sent back twice, the shot that is wrong is left out. If the review of the draft fails, the first plan is kept.
+
+**How this was checked**, on 31 December 2026, branch `feat/reel-director` at `51dc304`:
+
+- Automated tests with a stand-in model cover planning, corrections, the draft it looks at, saving, left-out parts and the messages.
+- Real reels were directed by Claude Opus through the same service as the app, without its window, from five kinds of footage: a car trip, snow, a city trip, a night out and a gym. Each had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
+- Planning took three to twelve minutes, with other work running on the computer.
+- **Not checked:** the page in the app window, a reel heard and scored by the person who asked for it, and other computers.
+
 The reasons behind it, and what is not built, are in [Directed reels](planning/2026-12-31-directed-reels.md).
 
 ## Your own words
