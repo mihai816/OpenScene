@@ -102,6 +102,12 @@ describe('a reel directed by Claude', () => {
     expect(offered.at(-1)).toContain('portrait');
   });
 
+  it('keeps the first plan when the review cannot be had', async () => {
+    const asked: string[] = [], able = director(asked), handle = able.handle as unknown as { invoke: (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => Promise<unknown> };
+    const busy = { ...able, handle: { invoke: async (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => { if (options.localOllamaJsonSchema.required.includes('seen')) throw new Error('Claude is busy.'); return handle.invoke(messages, options); } } } as unknown as FootageModel;
+    expect(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, busy, live())).toMatchObject({ success: true });
+  });
+
   it('never looks at a part that was left out', async () => {
     await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, [{ startMs: 0, endMs: 1_000 }]])));
     const reels = service(), plan = ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([]), live())), made = ok(await reels.create({ projectId: project.id, planId: plan.planId }, live()));
