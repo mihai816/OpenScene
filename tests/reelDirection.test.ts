@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, placeholderStills, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
 import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
 import { freshSignatures, REEL_SIGNATURES, type ReelSignatureId } from '../src/features/reels/shared/reelSignatures';
 import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
@@ -60,6 +60,23 @@ describe('a directed reel', () => {
     const { spareMs } = reel!.shots[1]!.pictures[0]!;
     expect(spareMs).toBeLessThanOrEqual(500);
     expect((reel!.shots[2]!.join?.ms ?? 0) / 2).toBeLessThanOrEqual(spareMs);
+  });
+
+  it('can be built with a soft change on both sides of a short shot, and beside a shot that stops', () => {
+    const project: MediaAsset[] = clips.map(item => ({ id: item.assetId, displayName: item.assetId, projectRelativePath: `assets/${item.assetId}/original.mp4`, kind: 'video', mimeType: 'video/mp4', byteLength: 1, metadata: { durationMs: 30_000, width: 1920, height: 1080 }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }));
+    const built = (change: (item: WantedShot, index: number) => WantedShot): ReturnType<typeof compileDirection> => { const reel = directReel({ ...good, approach: 'flow', shots: good.shots.map(change) }, facts).reel!, { assets, stills } = placeholderStills(reel); return compileDirection(reel, '12345678-0000-4000-8000-000000000000', { schemaVersion: 3, tracks: [], transitions: [] }, [...project, ...assets], null, false, stills); };
+    const both = built((item, index) => index === 2 ? { ...item, beats: 3, join: 'dissolve' } : index === 3 ? { ...item, join: 'slideLeft' } : item);
+    expect(both.success && both.timeline.transitions).toHaveLength(2);
+    // The stop leaves half a second of its shot before the next one dissolves in, or half a second before it.
+    for (const [fromSeconds, soft] of [[1.5, 4], [4.5, 3]] as const) expect(built((item, index) => index === 3 ? { ...item, hold: 'stop', pictures: [{ moment: 'M4', fromSeconds, closer: false }], ...(soft === 3 ? { join: 'dissolve' } : {}) } : index === soft ? { ...item, join: 'dissolve' } : item), String(fromSeconds)).toMatchObject({ success: true });
+  });
+
+  it('lets a built-in beat go quiet for a sound that is heard alone', () => {
+    const beat = pulse('beat', 120, 60_000), reel = directReel({ ...good, songFrom: 'S1', shots: good.shots.map((item, index) => index === 5 ? { ...item, hear: 'alone' as const } : item) }, { ...facts, song: beat }).reel!;
+    const assets: MediaAsset[] = [...clips.map(item => ({ id: item.assetId, kind: 'video' as const })), { id: 'beat', kind: 'audio' as const }].map(item => ({ ...item, displayName: item.id, projectRelativePath: `assets/${item.id}/original.mp4`, mimeType: 'video/mp4', byteLength: 1, metadata: { durationMs: 60_000, width: 1920, height: 1080 }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }));
+    const made = compileDirection(reel, '12345678-0000-4000-8000-000000000000', { schemaVersion: 3, tracks: [], transitions: [] }, assets, { assetId: 'beat' }, true);
+    const { startMs, endMs } = reel.shots[5]!, sound = made.success ? made.timeline.tracks.flatMap(track => track.clips).find(item => item.assetId === 'beat')! : null;
+    expect(sound!.keyframes!.filter(key => key.value === 0 && key.timelineTimeMs > startMs && key.timelineTimeMs < endMs)).toHaveLength(2);
   });
 
   it('says when a head is cut off in a shot', () => {

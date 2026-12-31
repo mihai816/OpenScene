@@ -8,9 +8,9 @@ import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../../../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
 import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard, type TemplateChoices } from '../shared/reelTemplates';
-import { isReelDraft, REEL_DIRECTED, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
+import { isReelDraft, REEL_DIRECTED, SHORTEST_SONG_MS, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
 import { isReelApproach, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
-import { compileDirection, type DirectedReel } from '../shared/reelDirection';
+import { compileDirection, placeholderStills, type DirectedReel } from '../shared/reelDirection';
 import { isReelSignature, SIGNATURES_REMEMBERED, type ReelSignatureId } from '../shared/reelSignatures';
 import { pulse, songMap } from '../shared/songMap';
 import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
@@ -191,9 +191,11 @@ export class TemplateReelService {
       onProgress?.('analyzing-footage', 0);
       const ffmpegPath = await this.deps.ffmpegPath(), directory = join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), notes: string[] = [];
       // With songs in the project and none chosen, the one that belongs to the clips is found.
-      const own = input.musicAssetId || input.instagramSongId || input.sound ? [] : project.assets.filter(asset => asset.kind === 'audio' && (asset.metadata?.durationMs ?? 0) > 30_000).slice(0, REEL_SONGS), found = [];
+      const own = input.musicAssetId || input.instagramSongId || input.sound ? [] : project.assets.filter(asset => asset.kind === 'audio' && (asset.metadata?.durationMs ?? 0) > SHORTEST_SONG_MS).slice(0, REEL_SONGS), found = [];
       for (const asset of own) { const song = await this.music(project, { ...input, musicAssetId: asset.id }, ffmpegPath, signal).catch((error: unknown) => { if (error instanceof TemplateReelError) return null; throw error; }); if (song?.kind === 'asset') found.push(song); }
       const heard = found[0] ?? await this.music(project, input, ffmpegPath, signal);
+      const unused = heard.kind === 'beat' && !input.musicAssetId && !input.sound ? project.assets.filter(asset => asset.kind === 'audio') : [];
+      if (unused.length) notes.push(`${unused.length === 1 ? `Your song ${quoted(unused[0]!.displayName)}` : 'None of your songs'} could${unused.length === 1 ? ' not' : ''} be used, because a reel needs more than ${SHORTEST_SONG_MS / 1000} seconds of music with a steady beat. It was cut to a built-in beat instead.`);
       const sound = input.sound && input.sound !== 'none' ? input.sound : 'sunny', longestMs = (input.seconds ?? 60) * 1_300;
       const song = heard.kind === 'asset' ? songMap(heard.song) : heard.kind === 'instagram' ? pulse('none', heard.tempo?.bpm ?? 110, longestMs) : heard.kind === 'beat' ? pulse('beat', REEL_SOUNDS.find(item => item.id === sound)!.bpm, longestMs) : pulse('none', 110, longestMs);
       if (heard.kind === 'instagram') notes.push(heard.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
@@ -206,7 +208,7 @@ export class TemplateReelService {
       const reel: DirectedReel = { ...planned.reel, notes: [...notes, ...planned.reel.notes] }, songId = planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
       const plan: DirectedPlan = { version: 1, kind: 'directed', id: randomUUID(), projectId: project.id, revision: footageOf(project, directedAssets(reel), songId ?? undefined), createdAt: new Date().toISOString(), reel, words,
         music: songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };
-      const checked = this.compile(plan, project.timeline, [...project.assets, beatAsset(plan, 'check', 0)], 'check');
+      const { assets: held, stills } = placeholderStills(reel), checked = this.compile(plan, project.timeline, [...project.assets, beatAsset(plan, 'check', 0), ...held], 'check', stills);
       if (!checked.success) throw new TemplateReelError(checked.error);
       signal.throwIfAborted();
       await this.save(plan);

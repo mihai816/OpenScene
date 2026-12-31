@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
@@ -12,7 +12,7 @@ import type { DirectedReel } from '../src/features/reels/shared/reelDirection';
 import { REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
 
-let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, ids: string[], drawn: number, looked: number, numbered: (readonly number[])[], requests: string[], watched: number[];
+let root: string, projects: ProjectStore, library: AssetLibraryStore, project: LocalProjectSnapshot, ids: string[], drawn: number, looked: number, numbered: (readonly number[])[], requests: string[], watched: number[], broken: string, picturesEndMs: number, onListen: () => void;
 const live = (): AbortSignal => new AbortController().signal, CLAUDE = 'local-cli:claude-code/opus';
 const ok = <T extends { readonly success: boolean }>(value: T): Extract<T, { success: true }> => { if (!value.success) throw new Error(JSON.stringify(value)); return value as Extract<T, { success: true }>; };
 
@@ -21,7 +21,7 @@ beforeEach(async () => {
   projects = new ProjectStore(join(root, 'projects'));
   library = new AssetLibraryStore(join(root, 'projects'), projects);
   const { id } = await projects.create({ name: 'Footage' });
-  ids = []; drawn = 0; looked = 0; numbered = []; requests = []; watched = [];
+  ids = []; drawn = 0; looked = 0; numbered = []; requests = []; watched = []; broken = ''; picturesEndMs = Infinity; onListen = () => undefined;
   for (let index = 0; index < 9; index += 1) {
     const path = join(root, `clip-${index}.mp4`), file = await open(path, 'w');
     await file.write(Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x32, index])); await file.close();
@@ -34,8 +34,12 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 const service = (): TemplateReelService => new TemplateReelService({ directory: join(root, 'plans'), cacheDirectory: join(root, 'cache'), projects, openAsset: (projectId, assetId) => library.openPlaybackSource(projectId, assetId),
-  ffmpegPath: async () => 'ffmpeg', readFrames: async () => new Uint8Array(), readFlicker: async () => 0, readSound: async () => null, readSharpness: async () => ({ fromMs: 0, values: [1] }), extractFrames: async () => [],
-  extractSheet: async input => { watched.push(...input.timestampsMs); return { jpegBase64: 'AA==', timesMs: input.timestampsMs }; },
+  ffmpegPath: async () => 'ffmpeg', readFrames: async () => new Uint8Array(), readFlicker: async () => 0, readSound: async () => null, readVoice: async () => { onListen(); return null; }, readSharpness: async () => ({ fromMs: 0, values: [1] }), extractFrames: async () => [],
+  extractSheet: async input => {
+    if (broken) { const source = await library.openPlaybackSource(project.id, ids[Number(/\d/u.exec(broken)![0])]!); await source?.file.close(); if (source?.filePath === input.filePath) throw new Error('FFmpeg could not.'); }
+    if (input.timestampsMs.some(at => at > picturesEndMs)) throw new Error('FFmpeg could not.');
+    watched.push(...input.timestampsMs); return { jpegBase64: 'AA==', timesMs: input.timestampsMs };
+  },
   direct: {
     drawEdit: async (_project, times) => { drawn += 1; return times.map(timeMs => ({ timeMs, jpegBase64: 'AA==' })); },
     // The reel does not depend on a close look.
@@ -108,6 +112,42 @@ describe('a reel directed by Claude', () => {
     const asked: string[] = [], able = director(asked), handle = able.handle as unknown as { invoke: (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => Promise<unknown> };
     const busy = { ...able, handle: { invoke: async (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => { if (options.localOllamaJsonSchema.required.includes('seen')) throw new Error('Claude is busy.'); return handle.invoke(messages, options); } } } as unknown as FootageModel;
     expect(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, busy, live())).toMatchObject({ success: true });
+  });
+
+  it('makes the reel without a file that cannot be read, and says which one', async () => {
+    broken = 'clip-8.mp4';
+    const plan = ok(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([]), live()));
+    expect(plan.summary).toContain('“clip-8.mp4” could not be read, so the reel was made without it.');
+  });
+
+  it('never asks for a picture after the last one of a file', async () => {
+    picturesEndMs = 13_400;
+    ok(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([]), live()));
+    expect(Math.max(...watched)).toBeLessThanOrEqual(13_400);
+  });
+
+  it('keeps nothing about a clip when it is stopped while listening', async () => {
+    const abort = new AbortController();
+    onListen = () => abort.abort();
+    await expect(service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, director([]), abort.signal)).rejects.toThrow();
+    const kept = await readdir(join(root, 'cache', project.id)).catch(() => []);
+    expect(kept.filter(name => name.startsWith('heard'))).toEqual([]);
+  });
+
+  it('asks a failed question once more, and stops asking when it fails again', async () => {
+    const asked: string[] = [], able = director(asked), handle = able.handle as unknown as { invoke: (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => Promise<unknown> };
+    let logs = 0;
+    const shaky = (fails: number): FootageModel => ({ ...able, handle: { invoke: async (messages: unknown, options: { localOllamaJsonSchema: { required: string[] } }) => { if (options.localOllamaJsonSchema.required.includes('moments') && (logs += 1) <= fails) throw new Error('Claude is busy.'); return handle.invoke(messages, options); } } }) as unknown as FootageModel;
+    ok(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED, sound: 'none' }, shaky(1), live()));
+    expect(asked).toContain('plan');
+  });
+
+  it('says when a song of the project could not be used', async () => {
+    const path = join(root, 'song.mp3'), file = await open(path, 'w'); await file.write(Buffer.from('ID3\u0003song')); await file.close();
+    const song = await library.import({ projectId: project.id, sourcePath: path, displayName: 'Short song.mp3', kind: 'audio', mimeType: 'audio/mpeg' });
+    await library.updateMetadata({ projectId: project.id, assetId: song.id, durationMs: 20_000 });
+    const plan = ok(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED }, director([]), live()));
+    expect(plan.summary).toContain('Your song “Short song.mp3” could not be used');
   });
 
   it('never looks at a part that was left out', async () => {

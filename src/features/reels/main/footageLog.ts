@@ -38,20 +38,25 @@ type Logged = { readonly page: number; readonly from: number; readonly to: numbe
 
 const inParallel = async <Item, Answer>(items: readonly Item[], work: (item: Item, index: number) => Promise<Answer>): Promise<readonly Answer[]> => {
   const answers: Answer[] = [], waiting = [...items.entries()];
-  const run = async (): Promise<void> => { for (let next = waiting.shift(); next; next = waiting.shift()) answers[next[0]] = await work(next[1], next[0]); };
+  // After one has failed for good, the others do not go on behind somebody's back.
+  const run = async (): Promise<void> => { for (let next = waiting.shift(); next; next = waiting.shift()) try { answers[next[0]] = await work(next[1], next[0]); } catch (error) { waiting.length = 0; throw error; } };
   await Promise.all(Array.from({ length: AT_ONCE }, run));
   return answers;
 };
 
+/** One of many questions may fail by chance, and is asked once more. */
+const askTwice = async <Answer>(...question: Parameters<typeof ask>): Promise<Answer> => ask<Answer>(...question).catch((error: unknown) => { question[4].throwIfAborted(); console.warn('[OpenScene][Reels] A question about the clips is asked again:', error instanceof Error ? error.message : 'unknown error'); return ask<Answer>(...question); });
+
 /** Which stretches of a long recording are worth watching closely. */
 async function bestStretches({ model, sheet, signal, directory }: LogInput, clip: DirectedClip): Promise<readonly (readonly [number, number])[]> {
   const { columns, widthPx } = layoutFor(clip), times = even(0, clip.durationMs, isTall(clip) ? 48 : 40), half = STRETCH_MS / 2;
-  const { picked } = await kept(directory, 'stretches', [VERSION, model.identity, clip.assetId, clip.durationMs], async () => {
+  const found = await kept<{ readonly picked: readonly number[] } | null>(directory, 'stretches', [VERSION, model.identity, clip.assetId, clip.durationMs], async () => {
     const made = await sheet(clip, times, { columns, widthPx: Math.round(widthPx * 0.8) });
-    if (!made) return { picked: [] };
-    return ask<{ picked: readonly number[] }>(model, `These numbered pictures are spread evenly over one long recording of ${Math.round(clip.durationMs / 60_000)} minutes. Somebody wants the best few seconds of it for a short video. Name the up to ${STRETCHES} pictures around which it is most worth watching closely: where something happens, where a face shows something, where light or view are beautiful, and where they differ from each other. ${DATA}`, [picture(made)], object({ picked: list(whole) }), signal);
+    if (!made) return null;
+    const { picked } = await askTwice<{ picked?: unknown }>(model, `These numbered pictures are spread evenly over one long recording of ${Math.round(clip.durationMs / 60_000)} minutes. Somebody wants the best few seconds of it for a short video. Name the up to ${STRETCHES} pictures around which it is most worth watching closely: where something happens, where a face shows something, where light or view are beautiful, and where they differ from each other. ${DATA}`, [picture(made)], object({ picked: list(whole) }), signal);
+    return { picked: Array.isArray(picked) ? picked : [] };
   });
-  const middles = [...new Set(picked)].map(number => times[number - 1]).filter(at => at !== undefined).slice(0, STRETCHES).sort((left, right) => left - right), stretches: [number, number][] = [];
+  const middles = [...new Set(found?.picked)].map(number => times[number - 1]).filter(at => at !== undefined).slice(0, STRETCHES).sort((left, right) => left - right), stretches: [number, number][] = [];
   for (const middle of middles) {
     const from = Math.max(0, middle - half), to = Math.min(clip.durationMs, middle + half), before = stretches.at(-1);
     if (before && from < before[1]) before[1] = to; else stretches.push([from, to]);
@@ -80,7 +85,8 @@ export async function logFootage(input: LogInput): Promise<FootageLog> {
   const { people, about } = await kept(directory, 'people', [VERSION, model.identity, clips.map(clip => [clip.assetId, clip.durationMs])], async () => {
     const shown = clips.length <= 24 ? clips : clips.filter((_, index) => index % Math.ceil(clips.length / 24) === 0);
     const faces = (await inParallel(shown, clip => { const own = pages.filter(page => page.clip === clip).flatMap(page => page.timesMs); return sheet(clip, [0.2, 0.5, 0.8].map(share => own[Math.floor(own.length * share)]!), { columns: 3, widthPx: isTall(clip) ? 170 : 280 }); })).flatMap(item => item ? [picture(item)] : []);
-    return ask<{ people: readonly string[]; about: string }>(model, `Each picture shows three moments of one clip. All clips belong together. people: name everybody who matters, in two to five words each, by what stays the same about them, such as "man in red tank top". When somebody changes clothes between clips, name them by hair, beard or glasses. One name for each person, however many clips they are in, and nobody who only passes in the background. about: what these clips are, in two or three plain sentences: where, when, who with whom, what for, and what the light and the mood are like. ${DATA}`, faces, object({ people: list(text), about: text }), signal);
+    const said = await askTwice<{ people?: unknown; about?: unknown }>(model, `Each picture shows three moments of one clip. All clips belong together. people: name everybody who matters, in two to five words each, by what stays the same about them, such as "man in red tank top". When somebody changes clothes between clips, name them by hair, beard or glasses. One name for each person, however many clips they are in, and nobody who only passes in the background. about: what these clips are, in two or three plain sentences: where, when, who with whom, what for, and what the light and the mood are like. ${DATA}`, faces, object({ people: list(text), about: text }), signal);
+    return { people: Array.isArray(said.people) ? said.people as readonly unknown[] : [], about: said.about };
   });
   tell(0.05);
   const names = people.slice(0, 14).map(name => line(name, 60)).filter(Boolean);
@@ -104,19 +110,19 @@ For each moment:
 ${DATA}`;
   let answered = 0;
   const found = (await inParallel(questions, async question => {
-    const answer = await kept(directory, 'log', [VERSION, model.identity, names, question.map(page => [page.clip.assetId, page.clip.durationMs, page.timesMs])], async () => {
+    const answer = await kept<{ readonly moments: readonly unknown[] } | null>(directory, 'log', [VERSION, model.identity, names, question.map(page => [page.clip.assetId, page.clip.durationMs, page.timesMs])], async () => {
       const parts: unknown[] = [];
       for (const [index, page] of question.entries()) {
         const { columns, widthPx } = layoutFor(page.clip), made = await sheet(page.clip, page.timesMs, { columns, widthPx });
         if (made) parts.push({ type: 'text', text: `Page ${index + 1}: clip ${page.number}, ${made.timesMs.length} pictures from ${Math.round(page.timesMs[0]! / 1000)} s to ${Math.round(page.timesMs.at(-1)! / 1000)} s, one every ${((page.timesMs[1]! - page.timesMs[0]!) / 1000).toFixed(1)} s.` }, picture(made));
       }
-      if (parts.length === 0) return { moments: [] };
-      const reply = await ask<{ moments?: unknown }>(model, system, parts, schema, signal);
+      if (parts.length === 0) return null;
+      const reply = await askTwice<{ moments?: unknown }>(model, system, parts, schema, signal);
       return { moments: Array.isArray(reply.moments) ? reply.moments : [] };
     });
     answered += 1;
     tell(0.8 / questions.length);
-    return (answer.moments as readonly unknown[]).flatMap((value): Omit<FootageMoment, 'id'>[] => {
+    return (answer?.moments ?? []).flatMap((value): Omit<FootageMoment, 'id'>[] => {
       if (!isPlainRecord(value)) return [];
       const item = value as unknown as Logged, page = question[item.page - 1], first = page?.timesMs[item.from - 1], end = page?.timesMs[item.to - 1];
       if (!page || first === undefined || end === undefined || end < first) return [];

@@ -303,9 +303,9 @@ function videoFilter(
     ...chromaKeyFfmpegFilters(clip.effects),
     ...(clip.effects.blur ? [`gblur=sigma=${clip.effects.blur}:planes=7`, 'format=rgba'] : []),
     ...blurs.flatMap((blur) => [`gblur=sigma=${blur.sigma}:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']),
-    // `gblur` takes no expression either, so it is sent a new value each frame.
+    // `gblur` takes no expression either, so it is sent a new value each frame. A clip that is scaled later needs more of it now.
     ...defocus.flatMap((blur, index) => { const name = `gblur@defocus${inputIndex}x${index}`; return [
-      `sendcmd=c='${seconds(Math.max(0, blur.startMs))}-${seconds(blur.endMs)} [expr] ${name} sigma '\\''${blur.sigma.replaceAll(',', '\\,')}'\\'''`,
+      `sendcmd=c='${seconds(Math.max(0, blur.startMs))}-${seconds(blur.endMs)} [expr] ${name} sigma '\\''${(motion.scaleExpr ? `(${blur.sigma})/${clip.effects.scale}` : blur.sigma).replaceAll(',', '\\,')}'\\'''`,
       `${name}=sigma=0:planes=7:enable='between(t,${seconds(blur.startMs)},${seconds(blur.endMs)})'`, 'format=rgba']; }),
     // An animated clip is still at its own size here; it is scaled at the very end.
     ...clipDetailFfmpegFilters(clip.effects, pictureShortSide(clip.effects, source, frame, motion.scaleExpr ? 1 : clip.effects.scale), `video-detail-${inputIndex}`,

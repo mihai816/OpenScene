@@ -207,8 +207,11 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   });
 
   // Both pictures of a soft change need footage beyond their shot. It never comes from outside the part of the clip that may be used.
+  // A clip is never longer in a change than it is seen on its own. Where a shot stands still, only the part next to the change counts.
+  const joined = shots.map(shot => shot.join !== null), share = (index: number, own: number): number => own * (!shots[index]!.hold && joined[index] && joined[index + 1] ? 0.42 : 0.6);
   for (const [index, shot] of shots.entries()) if (shot.join) {
-    const before = shots[index - 1]!, ms = Math.floor(Math.min(shot.join.ms, before.pictures[0]!.spareMs * 2 / before.speed, shot.pictures[0]!.sourceStartMs * 2 / shot.speed));
+    const before = shots[index - 1]!, leaving = before.hold ? before.endMs - before.hold.atMs - before.hold.ms : before.endMs - before.startMs, coming = (shot.hold?.atMs ?? shot.endMs) - shot.startMs;
+    const ms = Math.floor(Math.min(shot.join.ms, share(index - 1, leaving), share(index, coming), before.pictures[0]!.spareMs * 2 / before.speed, shot.pictures[0]!.sourceStartMs * 2 / shot.speed));
     shots[index] = { ...shot, join: ms >= 300 ? { ...shot.join, ms } : null };
   }
 
@@ -219,6 +222,12 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   const fadeMs = Math.round(Math.min(ENDING_MS, (shots[last]!.endMs - shots[last]!.startMs) * 0.3));
   return { problems, reel: { version: 1, approach: wanted.approach, ...(wanted.signature ? { signature: wanted.signature } : {}), idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [],
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
+}
+
+/** Stand-ins for the pictures at which a reel stands still, so that a plan is checked as it will be saved. */
+export function placeholderStills(reel: DirectedReel): { readonly assets: readonly MediaAsset[]; readonly stills: ReadonlyMap<string, string> } {
+  const held = reel.shots.filter(shot => shot.hold), now = new Date(0).toISOString();
+  return { stills: new Map(held.map(({ id }) => [id, `check-still-${id}`])), assets: held.map(({ id, hold }) => ({ id: `check-still-${id}`, displayName: 'Still', projectRelativePath: 'assets/check/original.png', kind: 'image', mimeType: 'image/png', byteLength: 1, metadata: { durationMs: Math.max(4_000, hold!.ms), width: 1920, height: 1080 }, createdAt: now, updatedAt: now })) };
 }
 
 const FEWEST_SHOTS = 5;
@@ -370,7 +379,8 @@ export function compileDirection(reel: DirectedReel, id: string, timeline: Timel
     operations.push({ action: 'clip.add', id: clipId, assetId: music.assetId, trackId: `${prefix}-music`, startMs: part.startMs, sourceStartMs: part.sourceStartMs, sourceEndMs: part.sourceEndMs });
     // It steps back for a voice, and comes back after it.
     const turns: (readonly [number, number])[] = [[part.startMs, 1]];
-    for (const shot of reel.shots.filter(item => item.hear === 'over' && item.startMs >= part.startMs - 1 && item.endMs <= endMs + 1)) turns.push([shot.startMs - 60, 1], [shot.startMs + 240, LEVEL.over.song], [shot.endMs - 300, LEVEL.over.song], [shot.endMs, 1]);
+    // A song stops for a sound that is heard alone. A beat has no place to go on from, so it goes quiet instead.
+    for (const shot of reel.shots.filter(item => (item.hear === 'over' || beat && item.hear === 'alone') && item.startMs >= part.startMs - 1 && item.endMs <= endMs + 1)) turns.push([shot.startMs - 60, 1], [shot.startMs + 240, LEVEL[shot.hear].song], [shot.endMs - 300, LEVEL[shot.hear].song], [shot.endMs, 1]);
     let before = part.startMs - 1;
     if (turns.length > 1) for (const [atMs, value] of turns) { if (atMs <= before || atMs >= endMs) continue; operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } }); before = atMs; }
     operations.push({ action: 'clip.effects', clipId, effects: { fadeOutMs: last ? Math.min(reel.fadeMs + 700, endMs - part.startMs) : Math.min(220, endMs - part.startMs) } });

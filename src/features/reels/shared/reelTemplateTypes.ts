@@ -55,6 +55,8 @@ export type ReelTemplateJob = {
 export type ReelResult = { readonly projectId: string; readonly name: string; readonly durationMs: number; readonly summary: string; readonly words: ReelWords | null; /** The opening words on screen, on one line. */ readonly opening: string };
 export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-media';
 
+/** A directed reel chooses among the person's songs that are longer than this. */
+export const SHORTEST_SONG_MS = 30_000;
 export const REEL_TEMPLATE_CLIPS = 20, REEL_VERSIONS = 4;
 /** Not a template: the app looks at all the footage and chooses the template, the clips and their order. */
 export const REEL_DRAFT = 'auto', REEL_DRAFT_CLIPS = 60;

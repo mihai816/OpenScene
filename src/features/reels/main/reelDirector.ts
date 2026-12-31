@@ -18,12 +18,14 @@ export type DirectInput = DirectionFacts & {
   /** How they were told. Another way is better when the clips are just as good for it. */
   readonly lately: readonly ReelApproachId[];
   /** Five moments of every shot as the export would draw them, a row for each shot, or null when they cannot be drawn. */
+  /** Whether a reel can be built and saved, or what is in the way. */
+  readonly builds: (reel: DirectedReel) => string | null;
   readonly draft: (reel: DirectedReel) => Promise<readonly ContactSheet[] | null>;
   readonly onProgress?: (fraction: number) => void;
 };
 export type Directed = { readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const VERSION = 7, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
+const VERSION = 8, ATTEMPTS = 4, REVISIONS = 2, THINK_MS = 290_000;
 
 const CRAFT = `You are a film editor with taste, and you direct a short reel from somebody's own clips. It has no words on screen and no narrator: pictures, the order of pictures, and sound carry it. A stranger should want to stay, and the people in it should be moved to see themselves like this. The spirit is warm, alive and honest. Never bait, never mock anybody.
 
@@ -77,13 +79,13 @@ function describeMoments(facts: DirectionFacts): string {
 }
 
 function wantedFrom(value: unknown): WantedReel | null {
-  if (!isPlainRecord(value) || !isReelApproach(value.approach) || typeof value.songFrom !== 'string' || typeof value.peakShot !== 'number' || !Array.isArray(value.shots)) return null;
+  if (!isPlainRecord(value) || !isReelApproach(value.approach) || typeof value.songFrom !== 'string' || !Number.isFinite(value.peakShot) || !Array.isArray(value.shots)) return null;
   const shots = value.shots.flatMap((shot: unknown) => {
     if (!isPlainRecord(shot) || !Array.isArray(shot.pictures) || !Object.hasOwn(LAYOUTS, String(shot.layout)) || typeof shot.beats !== 'number') return [];
     const pictures = shot.pictures.flatMap((item: unknown) => isPlainRecord(item) && typeof item.moment === 'string' && typeof item.fromSeconds === 'number' ? [{ moment: item.moment, fromSeconds: item.fromSeconds, closer: item.closer === true }] : []);
     return [{ pictures, layout: shot.layout as LayoutId, beats: shot.beats, join: JOINS.includes(shot.join as Join) ? shot.join as Join : 'cut' as const, push: shot.push === 'closer' ? 'closer' as const : 'none' as const, slow: shot.slow === true, hold: shot.hold === 'stop' ? 'stop' as const : 'none' as const, hear: HEARD.includes(shot.hear as Heard) ? shot.hear as Heard : 'off' as const, why: line(shot.why, 200) }];
   });
-  return shots.length === value.shots.length ? { approach: value.approach, ...(isReelSignature(value.signature) ? { signature: value.signature } : {}), idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: value.peakShot, shots } : null;
+  return shots.length === value.shots.length ? { approach: value.approach, ...(isReelSignature(value.signature) ? { signature: value.signature } : {}), idea: line(value.idea, 300), songFrom: value.songFrom, peakShot: Math.round(value.peakShot as number), shots } : null;
 }
 
 type Answer = Record<string, unknown>;
@@ -126,7 +128,8 @@ ${describeMoments(input)}`;
   const build = (answer: unknown): Built | { readonly problems: readonly DirectionProblem[] } => {
     const wanted = wantedFrom(answer);
     if (!wanted) return { problems: [{ must: true, text: 'It does not have the shape that was asked for.' }] };
-    const { reel, problems } = directReel(wanted, input);
+    const { reel, problems } = directReel(wanted, input), wrong = reel && input.builds(reel);
+    if (wrong) return { problems: [...problems, { must: true, text: `The edit cannot be built like this (${wrong}). Use plain cuts around short shots and around the shot that stops.` }] };
     return reel ? { answer: answer as Answer, wanted, reel, problems } : { problems };
   };
   let refused: readonly string[] = [];

@@ -3,7 +3,7 @@ import { LOCAL_CHAT_MODEL_IDS } from '../../../shared/agentChat';
 import { beatWav } from '../shared/beatSynth';
 import { CLIP_SOUNDS, needsModel, REEL_SOUNDS, REEL_STYLES, REEL_TEMPLATES, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplate, type ReelTemplateId } from '../shared/reelTemplates';
 import { REEL_APPROACHES, type ReelApproachId } from '../shared/reelApproaches';
-import { isReelDraft, REEL_DIRECTED, REEL_DRAFT, REEL_DRAFT_CLIPS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelShape, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../shared/reelTemplateTypes';
+import { isReelDraft, REEL_DIRECTED, REEL_DRAFT, REEL_DRAFT_CLIPS, SHORTEST_SONG_MS, REEL_SECONDS, REEL_TEMPLATE_CLIPS, REEL_TEXT_LIMIT, REEL_VERSIONS, REEL_WISH_LIMIT, REEL_WEIGHT_LIMIT, type ReelResult, type ReelShape, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput } from '../shared/reelTemplateTypes';
 import { FEEL_GOOD, REEL_FEEL_GOOD } from '../shared/reelVoice';
 import type { MediaAsset } from '../../../shared/timelineTypes';
 import { REEL_FRAMINGS, type ReelFraming } from '../shared/reelFraming';
@@ -146,6 +146,8 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const videos = useMemo(() => (project?.assets ?? []).filter(asset => asset.kind === 'video'), [project?.assets]);
   const labels = useMemo(() => shortNames(videos.map(video => video.displayName)), [videos]);
   const songs = (project?.assets ?? []).filter(asset => asset.kind === 'audio');
+  /** Those a directed reel can choose from. */
+  const fitting = songs.filter(song => (song.metadata?.durationMs ?? 0) > SHORTEST_SONG_MS);
   const [templateId, setTemplateId] = useReelChoice(projectId, 'templateId', localChatRuntime === 'claude-code' ? REEL_DIRECTED : REEL_DRAFT), directed = templateId === REEL_DIRECTED, own = directed || isReelDraft(templateId), feelGood = templateId === REEL_FEEL_GOOD;
   const template = REEL_TEMPLATES.find(item => item.id === templateId) as ReelTemplate | undefined;
   const [leftOut, setLeftOut] = useReelChoice(projectId, 'leftOut', NONE), [onlyClip, setOnlyClip] = useReelChoice(projectId, 'onlyClip', '');
@@ -409,7 +411,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
         <label title={t('The cuts follow the beat. With your own song, they follow its tempo.')}>{t('Sound')}
           <select className="os-ui-input" value={sound} disabled={busy} onChange={event => { preview.stop(); setSound(event.target.value); }}>
             {song && <option value="">{t('Instagram song')}: {song.title}</option>}
-            {!song && <option value="">{directed && songs.length > 1 ? t('The one of your songs that fits') : directed && songs[0] ? songs[0].displayName : template?.ownMusic ? t('The sound of your clips') : template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
+            {!song && <option value="">{directed && fitting.length > 1 ? t('The one of your songs that fits') : directed && fitting[0] ? fitting[0].displayName : template?.ownMusic ? t('The sound of your clips') : template ? `${t('Match the template')} (${t(REEL_SOUNDS.find(item => item.id === template.sound)!.label)})` : t('Match the video')}</option>}
             {REEL_SOUNDS.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
             {songs.map(song => <option key={song.id} value={`song:${song.id}`}>{song.displayName}</option>)}
             <option value="none">{t('No music')}</option>

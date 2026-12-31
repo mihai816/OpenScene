@@ -1,5 +1,5 @@
 import { isPlainRecord, hasAllowedKeys } from './timelineValidationPrimitives';
-import type { TimelineDocument } from './timelineTypes';
+import type { ClipEffects, TimelineDocument } from './timelineTypes';
 
 /**
  * One row of a frame split into equal horizontal rows.
@@ -108,6 +108,13 @@ type PanelSlide = { readonly from: { readonly x: number; readonly y: number }; r
 function panelSlides(panel: ClipPanel, frame: Frame, clipMs: number): readonly PanelSlide[] {
   const rect = clipPanelRect(panel, frame), ms = Math.min(PANEL_SLIDE_MS, clipMs / 2);
   return ms <= 0 ? [] : [...(panel.enter ? [{ from: outside(panel.enter, rect, frame), startMs: 0, ms, leaving: false }] : []), ...(panel.leave ? [{ from: outside(panel.leave, rect, frame), startMs: clipMs - ms, ms, leaving: true }] : [])];
+}
+
+/** A piece of a clip comes in only where the clip began, and goes out only where it ended. */
+export function panelOfPiece(effects: ClipEffects, begins: boolean, ends: boolean): ClipEffects {
+  if (!effects.panel || (begins || !effects.panel.enter) && (ends || !effects.panel.leave)) return effects;
+  const { enter, leave, ...panel } = effects.panel;
+  return { ...effects, panel: { ...panel, ...(begins && enter ? { enter } : {}), ...(ends && leave ? { leave } : {}) } };
 }
 
 /** Where a panel is against its place, `elapsedMs` into its clip. It arrives softly and leaves gathering speed. */
