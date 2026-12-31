@@ -16,7 +16,7 @@ import { pulse, songMap } from '../shared/songMap';
 import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
 import { quoted } from './askModel';
 import type { HearClip } from './clipHearing';
-import { shortlistSongs, type FolderSongs } from './folderSongs';
+import { folderSongName, shortlistSongs, type FolderSongs } from './folderSongs';
 import { supportedAssetFormatForExtension } from '../../../main/assetLibrarySupport';
 import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies, type DirectedRequest } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
@@ -438,7 +438,7 @@ export class TemplateReelService {
   /** The beats of a song, and where a reel can start in it. Without its length, that is as far as it was listened to. */
   private async listen(filePath: string, assetId: string, name: string, knownMs: number | undefined, ffmpegPath: string, signal: AbortSignal) {
       // The beats of the whole song, because a reel may run past the part in which its start is looked for.
-      const whole = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(knownMs ?? Infinity, SONG_READ_MS), signal }), lengthMs = knownMs ?? (whole?.full.length ?? 0) * LEVEL_HOP_MS;
+      const whole = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(knownMs ?? Infinity, SONG_READ_MS), signal, songOnly: assetId.startsWith(FOLDER_SONG) }), lengthMs = knownMs ?? (whole?.full.length ?? 0) * LEVEL_HOP_MS;
       const beats = whole && findBeats(whole.bass, whole.full), hops = SONG_START_MS / LEVEL_HOP_MS, energy = whole && { bass: whole.bass.slice(0, hops), full: whole.full.slice(0, hops) };
       if (!beats) throw new TemplateReelError('No steady beat was found in that song. Choose another one, or use a built-in beat.');
       // Half and double time read the same to a listener, and a middle tempo cuts best.
@@ -881,7 +881,7 @@ export class TemplateReelService {
       const song = songs.find(item => item.id === id)!, file = await folder.fileFor(id, signal).catch(() => null);
       signal.throwIfAborted();
       if (!file) return [];
-      try { const heard = await this.listen(file.path, `${FOLDER_SONG}${id}`, song.by ? `${song.by} - ${song.title}` : song.title, undefined, ffmpegPath, signal); return heard.lengthMs > SHORTEST_SONG_MS ? [{ assetId: `${FOLDER_SONG}${id}`, name: heard.song.name, map: songMap(heard.song), songMs: heard.lengthMs }] : []; }
+      try { const heard = await this.listen(file.path, `${FOLDER_SONG}${id}`, folderSongName(song), undefined, ffmpegPath, signal); return heard.lengthMs > SHORTEST_SONG_MS ? [{ assetId: `${FOLDER_SONG}${id}`, name: heard.song.name, map: songMap(heard.song), songMs: heard.lengthMs }] : []; }
       catch { signal.throwIfAborted(); return []; } finally { await file.discard(); }
     }))).flat();
   }

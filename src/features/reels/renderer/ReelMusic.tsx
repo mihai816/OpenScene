@@ -23,7 +23,7 @@ export function ReelMusic({ editor, directed, sound, instagram, other, usual, in
     </div>
     {automatic && !directed && <p>{usual}</p>}
     {automatic && directed && (inProject.length > 0 ? <p>{inProject.length === 1 ? t('Uses the song in this project: {name}', { name: songFileTitle(inProject[0]!) }) : t('Claude takes the one of the {count} songs in this project that fits best.', { count: inProject.length })}</p>
-      : <MusicFolderRow onChange={() => undefined} empty="Choose the folder with your songs once. Claude then finds the one that fits each reel. Without it, a simple beat is made." />)}
+      : <><MusicFolderRow onChange={() => undefined} empty="Choose the folder with your songs once. Claude then finds the one that fits each reel. Without it, a simple beat is made." /><p>{t('Claude gets the names of these songs to choose one. The songs themselves stay on this computer.')}</p></>)}
     {open && <OwnSongsDialog editor={editor} onClose={() => setOpen(false)} chosenId={songId} onChoose={id => onChoose(id ? `song:${id}` : '')} />}
   </div>;
 }
