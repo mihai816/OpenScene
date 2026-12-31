@@ -137,10 +137,10 @@ const PHRASE = 8;
  * Songs go in phrases of eight beats. A reel that stops in the middle of one sounds cut off, however good its last picture
  * is, so the last shot is made a little longer or shorter until the phrase is over.
  */
-export function toPhraseEnd(beats: readonly number[], played: number, room: { readonly least: number; readonly most: number }): readonly number[] {
+export function toPhraseEnd(beats: readonly number[], played: number, room: { readonly least: number; readonly most: number }, /** How many beats it may move. */ reach = 3): readonly number[] {
   const over = played % PHRASE, last = beats.at(-1)!, longer = PHRASE - over, shorter = over - 1;
   if (over <= 1) return beats;
-  const fits = (value: number): boolean => value >= room.least && value <= room.most, ways = [longer <= 3 ? last + longer : 0, shorter <= 3 ? last - shorter : 0].filter(fits);
+  const fits = (value: number): boolean => value >= room.least && value <= room.most, ways = [longer <= reach ? last + longer : 0, shorter <= reach ? last - shorter : 0].filter(fits);
   return ways.length ? [...beats.slice(0, -1), ways[0]!] : beats;
 }
 
@@ -185,7 +185,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   const free = freeSeconds(facts.moments), [least, most] = facts.seconds === undefined ? [free.least, free.most] : [facts.seconds * 0.88, facts.seconds * 1.12], others = risen.slice(0, -1).reduce((sum, count) => sum + count, 0);
   // Longer only as far as the moment is good, and never so short that the ending has no time.
   const ending = parts[last]!, good = Math.min(...ending.found.map(({ picture, moment }) => (moment.toMs + 600 - Math.max(moment.fromMs, picture.fromSeconds * 1000)) / ending.speed)) + ending.holdMs;
-  const beats = song.kind === 'song' && peak !== last ? toPhraseEnd(risen, played, { least: Math.max(room(last).least, Math.ceil(2_600 / beatMs), Math.ceil((least + 0.3) * 1_000 / beatMs) - others), most: Math.min(room(last).most, Math.floor((most - 0.3) * 1_000 / beatMs) - others, Math.max(risen[last]!, Math.floor(good / beatMs))) }) : risen;
+  const beats = song.kind === 'song' && peak !== last ? toPhraseEnd(risen, played, { least: Math.max(room(last).least, Math.ceil(2_600 / beatMs), Math.ceil((least + 0.3) * 1_000 / beatMs) - others), most: Math.min(room(last).most, Math.floor((most - 0.3) * 1_000 / beatMs) - others, Math.max(risen[last]!, Math.floor(good / beatMs))) }, Math.max(3, Math.floor(2_000 / beatMs))) : risen;
+  const left = song.kind === 'song' && peak !== last ? (played + beats[last]! - risen[last]!) % PHRASE : 0;
+  if (left > 2) should(`The song is ${left} beats into a phrase of ${PHRASE} when the reel stops, so it breaks off. Make the shots ${PHRASE - left} beats longer in all, or ${left} beats shorter, and leave the high point where it is.`);
 
   // The song waits while a clip is heard alone, and goes on from the same beat.
   const at: number[] = [0], stretches: Stretch[] = [];

@@ -199,10 +199,18 @@ describe('a directed reel', () => {
     expect(toPhraseEnd([20, 38, 8], 66, room)).toEqual([20, 38, 7]);
     expect(toPhraseEnd([20, 41, 8], 69, room)).toEqual([20, 41, 11]);
     expect(toPhraseEnd([20, 36, 8], 64, room)).toEqual([20, 36, 8]);
+    // In a fast song four beats are no longer than two in a slow one.
+    expect(toPhraseEnd([20, 47, 9], 76, { least: 7, most: 20 })).toEqual([20, 47, 9]);
+    expect(toPhraseEnd([20, 47, 9], 76, { least: 7, most: 20 }, 4)).toEqual([20, 47, 13]);
     // Neither longer than its footage nor too short for an ending.
     expect(toPhraseEnd([20, 41, 8], 69, { least: 5, most: 9 })).toEqual([20, 41, 8]);
     const { reel } = directReel({ ...good, shots: good.shots.map((item, index) => index === 7 ? { ...item, beats: 7 } : item) }, facts), beats = (reel!.durationMs / 500) % 8;
     expect(beats).toBeLessThanOrEqual(1);
+    // When the clip does not allow it, the director is told.
+    const brief = { ...facts, clips: clips.map((item, index) => index === 7 ? { ...item, durationMs: 3_100 } : item), moments: moments.map((item, index) => index === 7 ? { ...item, fromMs: 0, toMs: 3_000, keyMs: 1_500 } : item) };
+    const told = said({ ...good, shots: good.shots.map((item, index) => index === 7 ? { ...item, beats: 6, pictures: [{ moment: 'M8', fromSeconds: 0, closer: false }] } : index === 6 ? { ...item, beats: 12 } : item) }, brief);
+    expect(told).toContain('so it breaks off');
+    expect(said(good)).not.toContain('so it breaks off');
   });
 
   it('wants an opening that is understood at once, and a camera that rests', () => {
