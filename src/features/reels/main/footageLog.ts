@@ -3,6 +3,7 @@ import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import type { DirectedClip, FootageMoment } from '../shared/reelDirection';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
+import { forStep } from './tokenLedger';
 
 export type LogInput = {
   readonly clips: readonly DirectedClip[]; readonly model: FootageModel; readonly signal: AbortSignal;
@@ -53,7 +54,7 @@ async function bestStretches({ model, sheet, signal, directory }: LogInput, clip
   const found = await kept<{ readonly picked: readonly number[] } | null>(directory, 'stretches', [VERSION, model.identity, clip.assetId, clip.durationMs], async () => {
     const made = await sheet(clip, times, { columns, widthPx: Math.round(widthPx * 0.8) });
     if (!made) return null;
-    const { picked } = await askTwice<{ picked?: unknown }>(model, `These numbered pictures are spread evenly over one long recording of ${Math.round(clip.durationMs / 60_000)} minutes. Somebody wants the best few seconds of it for a short video. Name the up to ${STRETCHES} pictures around which it is most worth watching closely: where something happens, where a face shows something, where light or view are beautiful, and where they differ from each other. ${DATA}`, [picture(made)], object({ picked: list(whole) }), signal);
+    const { picked } = await askTwice<{ picked?: unknown }>(forStep(model, 'stretches'), `These numbered pictures are spread evenly over one long recording of ${Math.round(clip.durationMs / 60_000)} minutes. Somebody wants the best few seconds of it for a short video. Name the up to ${STRETCHES} pictures around which it is most worth watching closely: where something happens, where a face shows something, where light or view are beautiful, and where they differ from each other. ${DATA}`, [picture(made)], object({ picked: list(whole) }), signal);
     return { picked: Array.isArray(picked) ? picked : [] };
   });
   const middles = [...new Set(found?.picked)].map(number => times[number - 1]).filter(at => at !== undefined).slice(0, STRETCHES).sort((left, right) => left - right), stretches: [number, number][] = [];
@@ -85,7 +86,7 @@ export async function logFootage(input: LogInput): Promise<FootageLog> {
   const { people, about } = await kept(directory, 'people', [VERSION, model.identity, clips.map(clip => [clip.assetId, clip.durationMs])], async () => {
     const shown = clips.length <= 24 ? clips : clips.filter((_, index) => index % Math.ceil(clips.length / 24) === 0);
     const faces = (await inParallel(shown, clip => { const own = pages.filter(page => page.clip === clip).flatMap(page => page.timesMs); return sheet(clip, [0.2, 0.5, 0.8].map(share => own[Math.floor(own.length * share)]!), { columns: 3, widthPx: isTall(clip) ? 170 : 280 }); })).flatMap(item => item ? [picture(item)] : []);
-    const said = await askTwice<{ people?: unknown; about?: unknown }>(model, `Each picture shows three moments of one clip. All clips belong together. people: name everybody who matters, in two to five words each, by what stays the same about them, such as "man in red tank top". When somebody changes clothes between clips, name them by hair, beard or glasses. One name for each person, however many clips they are in, and nobody who only passes in the background. about: what these clips are, in two or three plain sentences: where, when, who with whom, what for, and what the light and the mood are like. ${DATA}`, faces, object({ people: list(text), about: text }), signal);
+    const said = await askTwice<{ people?: unknown; about?: unknown }>(forStep(model, 'people'), `Each picture shows three moments of one clip. All clips belong together. people: name everybody who matters, in two to five words each, by what stays the same about them, such as "man in red tank top". When somebody changes clothes between clips, name them by hair, beard or glasses. One name for each person, however many clips they are in, and nobody who only passes in the background. about: what these clips are, in two or three plain sentences: where, when, who with whom, what for, and what the light and the mood are like. ${DATA}`, faces, object({ people: list(text), about: text }), signal);
     return { people: Array.isArray(said.people) ? said.people as readonly unknown[] : [], about: said.about };
   });
   tell(0.05);
@@ -117,7 +118,7 @@ ${DATA}`;
         if (made) parts.push({ type: 'text', text: `Page ${index + 1}: clip ${page.number}, ${made.timesMs.length} pictures from ${Math.round(page.timesMs[0]! / 1000)} s to ${Math.round(page.timesMs.at(-1)! / 1000)} s, one every ${((page.timesMs[1]! - page.timesMs[0]!) / 1000).toFixed(1)} s.` }, picture(made));
       }
       if (parts.length === 0) return null;
-      const reply = await askTwice<{ moments?: unknown }>(model, system, parts, schema, signal);
+      const reply = await askTwice<{ moments?: unknown }>(forStep(model, 'clips'), system, parts, schema, signal);
       return { moments: Array.isArray(reply.moments) ? reply.moments : [] };
     });
     answered += 1;

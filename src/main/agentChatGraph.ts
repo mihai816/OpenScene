@@ -1,3 +1,4 @@
+import type { TokenUse } from '../shared/tokenUse';
 import { randomUUID } from 'node:crypto';
 import { readRestoredEditResult } from './agentChatRestoredEdits';
 import type { ProjectEditFamily } from '../shared/projectEditFamily';
@@ -241,6 +242,8 @@ export interface AgentChatModelOptions {
   readonly localOllamaJsonSchema?: Readonly<Record<string, unknown>>;
   /** The likeliest answer instead of a varied one, for judgements that should come out the same each time. */
   readonly localOllamaSteady?: boolean;
+  /** Claude Code only: what was used, also by a question that failed or was stopped. */
+  readonly onTokens?: (use: TokenUse) => void;
 }
 
 export interface AgentChatModelHandle {

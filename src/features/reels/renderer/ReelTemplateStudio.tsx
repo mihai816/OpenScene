@@ -20,6 +20,7 @@ import { REEL_GUIDE, type ReelGuide } from '../shared/reelGuide';
 import { useReelChoice } from './reelChoices';
 import { ReelGuidePanel } from './ReelGuidePanel';
 import { ReelMusic } from './ReelMusic';
+import { ReelTokens } from './ReelTokens';
 import { ReelReviewCard } from './ReelReviewCard';
 import { VideoResultActions, type OpenVideoResult } from '../../../renderer/src/VideoResultActions';
 import { ClipStill, useClipUrlWhenNear } from '../../../renderer/src/editor/clipPicture';
@@ -335,6 +336,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
               <div className="reel-studio__row">{result.words.hooks.map(line => <Button key={line} size="sm" disabled={busy} title={t('Makes the reel again with these words.')} onClick={() => { const { versions: _versions, ...same } = madeFrom.get(job!.id) ?? request(); setHook(line); void make({ ...same, hook: line }); }}>{line.replaceAll('\n', ' ')}</Button>)}</div></>}
           </div>}
         </article>}
+        {job?.tokens && !running && <ReelTokens tokens={job.tokens} />}
       </div>
       {(error || job?.state === 'failed') && <p role="alert">{t(error || job?.error || 'The reel could not be made.')}</p>}
   </>;

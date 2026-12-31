@@ -2,6 +2,7 @@ import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import type { DirectedClip, DirectedReel, FootageMoment } from '../shared/reelDirection';
 import { ask, DATA, kept, list, object, picture, text, whole } from './askModel';
+import { forStep } from './tokenLedger';
 
 type EdgesInput = {
   readonly reel: DirectedReel; readonly clips: readonly DirectedClip[]; readonly moments: readonly FootageMoment[]; readonly model: FootageModel; readonly signal: AbortSignal; readonly directory: string;
@@ -50,7 +51,7 @@ export async function cleanEdges({ reel, clips, moments, model, signal, director
     await Promise.all(Array.from({ length: AT_ONCE }, work));
     if (!strips.length) return { moves: [] };
     strips.sort((left, right) => left.item.number - right.item.number);
-    return ask<{ moves: readonly { readonly strip: number; readonly column: number; readonly why: string }[] }>(model, `You check the first and the last picture of every shot of a finished video. Each strip shows one shot, or one of the pictures that share the screen in a shot. The upper row is around the instant at which the shot begins, the lower row around the instant at which it ends, ${STEP_MS / 1000} seconds from column to column. Now it begins and ends with column ${MIDDLE}, the middle one. Another column moves the whole shot: with column 6 it begins with the 6th picture of the upper row and ends with the 6th of the lower row, and everything to the left of it in the upper row is no longer seen.
+    return ask<{ moves: readonly { readonly strip: number; readonly column: number; readonly why: string }[] }>(forStep(model, 'edges'), `You check the first and the last picture of every shot of a finished video. Each strip shows one shot, or one of the pictures that share the screen in a shot. The upper row is around the instant at which the shot begins, the lower row around the instant at which it ends, ${STEP_MS / 1000} seconds from column to column. Now it begins and ends with column ${MIDDLE}, the middle one. Another column moves the whole shot: with column 6 it begins with the 6th picture of the upper row and ends with the 6th of the lower row, and everything to the left of it in the upper row is no longer seen.
 Name a strip only when its first or last picture, or one that is seen right after the first or right before the last, is bad: nearly black, a head cut off by the edge although the shot is about that person, somebody or something in front of the camera, the camera swinging to the ground or away, or a smear. Then give the column nearest to the middle with which both ends are good. When no column makes it better, leave the strip out. A dark night, haze, a person seen from behind and movement in an action are fine. Most shots are fine. ${DATA}`,
       strips.flatMap(({ item: { number, index, part, steps }, made }) => [{ type: 'text', text: `Strip ${number}, from shot ${index + 1}${reel.shots[index]!.pictures.length > 1 ? ', which shows several pictures at once' : ''}. ${moments.find(moment => moment.id === part.moment)?.does ?? ''} Columns that can be chosen: ${steps.map(step => step + MIDDLE).join(', ')}.` }, picture(made)]),
       object({ moves: list(object({ strip: whole, column: whole, why: text })) }), signal, 240_000);

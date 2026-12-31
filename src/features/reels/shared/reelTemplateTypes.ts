@@ -1,3 +1,4 @@
+import type { ReelTokens } from './reelTokens';
 import { isClipSound, isReelStyle, REEL_SOUNDS, reelTemplate, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplateId } from './reelTemplates';
 import { isReelFraming, type ReelFraming } from './reelFraming';
 import { isReelApproach, type ReelApproachId } from './reelApproaches';
@@ -51,6 +52,8 @@ export type ReelTemplateJob = {
   readonly results: readonly ReelResult[];
   /** Why there are fewer versions than asked for. */
   readonly note?: string;
+  /** What the model used so far, for all versions together, also when no reel came of it. */
+  readonly tokens?: ReelTokens;
 };
 export type ReelResult = { readonly projectId: string; readonly name: string; readonly durationMs: number; readonly summary: string; readonly words: ReelWords | null; /** The opening words on screen, on one line. */ readonly opening: string };
 export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-media';

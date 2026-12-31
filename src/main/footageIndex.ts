@@ -46,7 +46,7 @@ export type FootageSource = {
   readonly hasSoundTrack: boolean;
 };
 
-export type FootageModel = { readonly handle: AgentChatModelHandle; readonly identity: string };
+export type FootageModel = { readonly handle: AgentChatModelHandle; readonly identity: string; /** The same model, with what it uses counted under another step. Only where somebody counts. */ readonly forStep?: (step: string) => FootageModel };
 
 type Dependencies = {
   readonly directory: string;

@@ -90,7 +90,8 @@ describe.skipIf(!file)('directed reels', () => {
         if (now.state !== 'running') { if (now.state !== 'done') throw new Error(now.error ?? now.state); break; }
         await new Promise(resolve => setTimeout(resolve, 500));
       }
-      const { results } = service.get(job.id)!;
+      const { results, tokens } = service.get(job.id)!;
+      if (tokens) console.log(`DIRECT tokens ${wanted.id} ${JSON.stringify(tokens)}`);
       for (const [index, result] of results.entries()) {
         const name = `${wanted.id}${index ? `-v${index + 1}` : ''}`, plan = (await projects.open(result.projectId))!.editVersion?.reelPlanId;
         await copyFile(join(root, 'plans', `template-${plan}.json`), join(out, 'reels', `${name}.json`));

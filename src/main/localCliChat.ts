@@ -10,6 +10,8 @@ import { buildCliEditorRequest, parseCliEditorResponse } from './localCliEditorP
 import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { AGY_CHAT_UNAVAILABLE, OPENCODE_CHAT_UNAVAILABLE, LOCAL_CHAT_MODEL_IDS, LOCAL_CHAT_MODEL_NAME, localReasoningLevels, type LocalChatModel, type LocalChatRuntime } from '../shared/agentChat';
 import { localProcesses } from './localProcesses';
+import { claudeTokenUse } from './claudeTokenUse';
+import type { TokenUse } from '../shared/tokenUse';
 import { localCliTokenTotal, providerRequestUsage } from './providerUsage';
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -134,7 +136,7 @@ function assertChatAvailable(runtime: LocalChatRuntime): void {
 }
 
 export async function invokeLocalChat(runtime: LocalChatRuntime,
-  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void; /** Claude Code only: the shape the answer must have. */ jsonSchema?: Readonly<Record<string, unknown>> }, model?: string, reasoningEffort?: string, editorTools: readonly DynamicStructuredTool[] = []
+  messages: readonly BaseMessage[], options?: { signal?: AbortSignal; onText?: (text: string) => void; /** Claude Code only: the shape the answer must have. */ jsonSchema?: Readonly<Record<string, unknown>>; /** Claude Code only: what was used, also by a run that failed or was stopped. */ onTokens?: (use: TokenUse) => void }, model?: string, reasoningEffort?: string, editorTools: readonly DynamicStructuredTool[] = []
 ): Promise<AIMessage> {
   // V1 ignores V2 policies; V2 global/system policies can override project denies.
   // Fail before launching any subprocess until an enforceable profile exists.
@@ -200,6 +202,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
         let streamed = '';
         let lastCodexMessage: string | undefined;
         let totalTokens = 0;
+        const used = claudeTokenUse();
         let result: { success: boolean; text?: string | undefined; error?: string | undefined } | undefined;
         let diagnostic = '';
         const count = (chunk: Buffer): void => {
@@ -247,6 +250,7 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
             }
           } else {
             const event = entry as CliEvent | null;
+            used.see(entry);
             if (event?.type === 'result') {
               result = { success: event.subtype === 'success' && !event.is_error, text: options?.jsonSchema && event.structured_output !== undefined ? JSON.stringify(event.structured_output) : event.result, error: event.result };
               totalTokens = localCliTokenTotal(runtime, event.usage) ?? 0;
@@ -264,6 +268,8 @@ export async function invokeLocalChat(runtime: LocalChatRuntime,
         child.stdin.on('error', () => { /* Report process startup and exit below. */ });
         child.once('close', code => {
           lines.close();
+          const tokens = runtime === 'claude-code' ? used.total() : null;
+          if (tokens) options?.onTokens?.(tokens);
           if (signal.aborted) { reject(signal.reason); return; }
           if (missing) { reject(new Error(`${label} is not installed. Install the official CLI and sign in from a terminal with ${login}.`)); return; }
           if (bytes > MAX_OUTPUT) { reject(new Error(`${label} output exceeded the supported size.`)); return; }

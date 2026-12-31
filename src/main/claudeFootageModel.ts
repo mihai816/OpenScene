@@ -24,7 +24,7 @@ export function claudeFootageModel(modelId: string, allowed: () => boolean, invo
     const schema = options?.localOllamaJsonSchema;
     try {
       const response = await invoke('claude-code', schema ? [new SystemMessage(`Answer with one JSON object that matches this schema: ${JSON.stringify(schema)}`), ...messages] : messages,
-        { ...(options?.signal ? { signal: options.signal } : {}), ...(schema ? { jsonSchema: schema } : {}) }, name);
+        { ...(options?.signal ? { signal: options.signal } : {}), ...(schema ? { jsonSchema: schema } : {}), ...(options?.onTokens ? { onTokens: options.onTokens } : {}) }, name);
       failures = 0;
       return response;
     } catch (error) {

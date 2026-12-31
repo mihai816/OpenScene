@@ -1,3 +1,5 @@
+import { countedModel, rememberTokens } from './tokenLedger';
+import { reelTokens, type ReelTokenCall } from '../shared/reelTokens';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -900,12 +902,13 @@ export class TemplateReelService {
   }
 
   /** The button in the app: plan and save in one go, watched by its job id. Several versions follow each other, and the looking is done once for all of them. */
-  start({ versions = 1, ...input }: ReelTemplateStartInput, model: FootageModel | string | null): ReelTemplateJob {
+  start({ versions = 1, ...input }: ReelTemplateStartInput, given: FootageModel | string | null): ReelTemplateJob {
     const id = randomUUID(), abort = new AbortController(), entry: { job: ReelTemplateJob; readonly abort: AbortController } = { job: { id, projectId: input.projectId, state: 'running', stage: 'analyzing-footage', results: [], ...(versions > 1 ? { making: { version: 1, of: versions } } : {}) }, abort };
     for (const [old, item] of this.jobs) if (item.job.state !== 'running' && this.jobs.size > 20) this.jobs.delete(old);
     this.jobs.set(id, entry);
     const update = (change: Partial<ReelTemplateJob>): void => { entry.job = { ...entry.job, ...change }; };
     const progress: Progress = (stage, percent) => { const { percent: _old, ...job } = entry.job; entry.job = { ...job, stage, ...(percent === undefined ? {} : { percent: Math.round(percent) }) }; };
+    const calls: ReelTokenCall[] = [], started = Date.now(), counted = given && typeof given === 'object' ? countedModel(given, call => { calls.push(call); update({ tokens: reelTokens(calls) }); }) : null, model = counted?.model ?? given;
     void (async () => {
       const made: NonNullable<TemplateReelInput['made']>[number][] = [], seen = new Set<string>(), results: ReelResult[] = [];
       let error: string | undefined;
@@ -926,7 +929,13 @@ export class TemplateReelService {
       }
       if (results.length === 0) { update({ state: 'failed', error: error ?? FAILED }); return; }
       update({ state: 'done', percent: 100, ...(results.length < versions ? { note: error ?? 'These settings leave too little open for more versions that differ. Leave the opening words or the sound open for more.' } : {}) });
-    })().catch((error: unknown) => update(abort.signal.aborted ? { state: 'cancelled' } : { state: 'failed', error: say(error, FAILED) }));
+    })().catch((error: unknown) => update(abort.signal.aborted ? { state: 'cancelled' } : { state: 'failed', error: say(error, FAILED) })).then(async () => {
+      await counted?.settled();
+      const { state, results } = entry.job, project = calls.length ? await this.deps.projects.open(input.projectId) : null;
+      const clips = project?.assets.filter(asset => asset.kind === 'video' && (!input.assetIds || input.assetIds.includes(asset.id))) ?? [];
+      await rememberTokens(this.deps.directory, { at: new Date(started).toISOString(), format: input.templateId, model: given && typeof given === 'object' ? given.identity : '', state: state === 'running' ? 'failed' : state, ms: Date.now() - started, versions,
+        clips: clips.length, footageSeconds: Math.round(clips.reduce((sum, clip) => sum + (clip.metadata?.durationMs ?? 0), 0) / 1000), reelSeconds: results.map(result => Math.round(result.durationMs / 100) / 10), calls });
+    }).catch((error: unknown) => console.warn('[OpenScene][Reels] The tokens of a reel could not be noted:', error instanceof Error ? error.message : 'unknown error'));
     return entry.job;
   }
   get(jobId: string): ReelTemplateJob | null { return this.jobs.get(jobId)?.job ?? null; }

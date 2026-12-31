@@ -19,6 +19,7 @@ import type { HearClip } from './clipHearing';
 import { logFootage, type FootageLog } from './footageLog';
 import { direct } from './reelDirector';
 import { cleanEdges } from './shotEdges';
+import { forStep } from './tokenLedger';
 
 export type DirectedDependencies = {
   readonly openClip: (project: LocalProjectSnapshot, clipId: string) => Promise<{ readonly filePath: string; readonly file: FileHandle; readonly fromMs: number } | null>;
@@ -159,7 +160,7 @@ async function chooseSong({ songs, model, directory, signal, wish }: DirectedReq
   const listed = songs.map((song, index) => `${index + 1}. ${JSON.stringify(line(song.name, 160))}, ${Math.round(song.map.bpm)} beats a minute. ${song.map.entries.length ? `Level every 8 beats from its beginning: ${song.map.entries[0]!.levels.join(' ')}. ${song.map.entries[0]!.turns.some(turn => turn.db > 0 && turn.afterBeats * 60 / song.map.bpm >= 12 && turn.afterBeats * 60 / song.map.bpm <= 45) ? 'It gets clearly louder in time for a high point' : 'It has no clear rise in the first 45 seconds'}` : ''}`).join('\n');
   const request = `${wish ? `What the person asks for: "${wish}".\n` : ''}What the clips are: ${aboutClips(log)}\n\nThe songs:\n${listed}`;
   try {
-    const answer = await kept(directory, 'song-choice', [model.identity, request], () => ask<{ song: number; why: string }>(model, `You choose the music for a short reel made from somebody's own clips. Go by what you know of each song: its mood, its energy, what it sings about and what people connect with it. The mood of the pictures and of the song should lift each other. The reel is warm and alive, so of two songs that fit take the one with more life and a clearer groove. A rise in time for a high point helps, but the right mood comes first. why: one short sentence to the person. ${DATA}`, request, object({ song: { type: 'integer', minimum: 1, maximum: songs.length }, why: text }), signal));
+    const answer = await kept(directory, 'song-choice', [model.identity, request], () => ask<{ song: number; why: string }>(forStep(model, 'songs'), `You choose the music for a short reel made from somebody's own clips. Go by what you know of each song: its mood, its energy, what it sings about and what people connect with it. The mood of the pictures and of the song should lift each other. The reel is warm and alive, so of two songs that fit take the one with more life and a clearer groove. A rise in time for a high point helps, but the right mood comes first. why: one short sentence to the person. ${DATA}`, request, object({ song: { type: 'integer', minimum: 1, maximum: songs.length }, why: text }), signal));
     return { song: songs[answer.song - 1] ?? songs[0]!, why: line(answer.why, 200) };
   } catch { signal.throwIfAborted(); return { song: songs[0]!, why: '' }; }
 }

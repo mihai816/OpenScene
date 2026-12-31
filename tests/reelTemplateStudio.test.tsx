@@ -472,3 +472,17 @@ it('has a guide whose every text is translated, and whose settings exist', async
   }
   for (const text of REEL_GUIDE_ALWAYS) expect(translations).toHaveProperty([text]);
 });
+
+it('says what a reel used, step by step, when somebody opens it', async () => {
+  const [{ renderToStaticMarkup }, { ReelTokens }, { reelTokens, REEL_TOKEN_STEPS }, { translations }] = await Promise.all([import('react-dom/server'), import('../src/features/reels/renderer/ReelTokens'), import('../src/features/reels/shared/reelTokens'), import('../src/renderer/src/translations')]);
+  const call = { ms: 1, answered: true, pictures: 1, pictureKb: 1, letters: 1, use: { fresh: 2, cacheWrite: 1_000, cacheRead: 98, output: 400, thinking: 100, costUsd: 0.5 } };
+  const page = document.createElement('div');
+  page.innerHTML = renderToStaticMarkup(createElement(ReelTokens, { tokens: reelTokens([{ ...call, step: 'clips' }, { ...call, step: 'plan' }, { ...call, step: 'clips' }]) }));
+  expect(page.querySelector('details')!.open).toBe(false);
+  expect(page.querySelector('summary')!.textContent).toBe('Tokens used: 4,500');
+  expect([...page.querySelectorAll('tbody tr')].map(row => [...row.children].map(cell => cell.textContent))).toEqual([['Watching the clips', '2', '2,200', '800', '$1.00'], ['Planning the cuts', '1', '1,100', '400', '$0.50']]);
+  expect(page.textContent).toContain('At list prices this would be $1.50');
+  // A model on this computer has no price.
+  expect(renderToStaticMarkup(createElement(ReelTokens, { tokens: reelTokens([{ ...call, step: 'plan', use: { ...call.use, costUsd: null } }]) }))).not.toContain('$');
+  for (const { name } of REEL_TOKEN_STEPS) expect(translations).toHaveProperty([name]);
+});

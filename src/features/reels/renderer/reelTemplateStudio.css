@@ -74,3 +74,10 @@
 .reel-music .instagram-songs__folder { margin: 0; }
 .claude-footage-consent__done > summary { cursor: pointer; color: var(--os-ui-fg-muted); font-size: var(--type-control); }
 .claude-footage-consent__done > .claude-footage-consent { padding-block-start: var(--os-space-2); }
+
+.reel-tokens { font-size: var(--type-control); color: var(--os-ui-fg-muted); }
+.reel-tokens > summary { cursor: pointer; }
+.reel-tokens p { margin: var(--os-space-1) 0 0; }
+.reel-tokens table { inline-size: 100%; margin-block-start: var(--os-space-1); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.reel-tokens :is(th, td) { padding: 2px var(--os-space-1); text-align: end; font-weight: inherit; border-block-end: 1px solid var(--os-ui-border); }
+.reel-tokens :is(thead, tbody) th:first-child { text-align: start; }
