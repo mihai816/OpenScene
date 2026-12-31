@@ -26,7 +26,7 @@ There are no words on screen, no filters and no transition sounds. The great ins
 - one shot that runs much longer than the others
 - an ending that returns to the beginning, changed
 
-The next reel gets another signature than the last three you saved, in any project, so that your reels do not all have the same trick. When you ask for one in your own words, that counts more.
+The next reel gets another signature than the last three you saved, in any project, so that your reels do not all have the same trick. It also prefers another way to tell it than those three. When you ask for something in your own words, that counts more.
 
 The result is an ordinary edit. A frozen instant is a still picture on the timeline, with room to add a name.
 
@@ -34,10 +34,13 @@ It needs Claude Code, because the clips have to be looked at closely. It takes s
 
 When a plan still has a mistake after it was sent back twice, the shot that is wrong is left out. If the review of the draft fails, the first plan is kept.
 
-**How this was checked**, on 31 December 2026, branch `feat/reel-director` at `51dc304`:
+At the end Claude looks once more at the first and last picture of every shot. When a head leaves the picture, something covers the camera or the camera swings away, the shot is moved a little in its clip. The cuts stay on the beat, and the great instant is never moved.
+
+**How this was checked**, on 31 December 2026, branch `feat/reel-director`:
 
 - Automated tests with a stand-in model cover planning, corrections, the draft it looks at, saving, left-out parts and the messages.
 - Real reels were directed by Claude Opus through the same service as the app, without its window, from five kinds of footage: a car trip, snow, a city trip, a night out and a gym. Each had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
+- The last look was compared on one plan, with and without it. It moved four of fourteen shots, and the three bad edges seen before were gone. Most of the trial reels were made before it was added.
 - Planning took three to twelve minutes, with other work running on the computer.
 - **Not checked:** the page in the app window, a reel heard and scored by the person who asked for it, and other computers.
 
