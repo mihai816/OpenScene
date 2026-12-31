@@ -47,7 +47,7 @@ table([
   ['when', 'format', 'state', 'clips', 'footage s', 'reels', 'calls', 'tokens', 'written', 'list price'],
   ...runs.slice(-Number(most)).map(run => {
     const use = add(run.calls);
-    return [run.at.slice(0, 16).replace('T', ' '), run.format, run.state, run.clips, number(run.footageSeconds), run.reelSeconds.length, use.calls, number(all(use)), number(use.output), dollars(use.costUsd)];
+    return [new Date(run.at).toLocaleString('sv-SE').slice(0, 16), run.format, run.state, run.clips, number(run.footageSeconds), run.reelSeconds.length, use.calls, number(all(use)), number(use.output), dollars(use.costUsd)];
   })
 ]);
 

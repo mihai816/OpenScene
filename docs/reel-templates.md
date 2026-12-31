@@ -339,3 +339,40 @@ A clip's own sound plays under the beat only when it says something, such as a l
 - The model reads a weight from a plate or dumbbell only when it can. Check those numbers, and every name, before you post.
 - Suggested post texts are ideas. Read them before you post, and ask the people in the video.
 - Templates are a desktop feature.
+
+## How many tokens a reel uses
+
+Below a finished reel, **Tokens used** opens a table with every step: how many questions were asked, what was read and
+written, and the list price. It is also there when a reel failed or was stopped. With a Claude plan nothing is paid per
+token; they count towards the limits of the plan.
+
+The app keeps a history in `reel-plans/token-use.jsonl` in its data folder. It has counts, times and lengths, and no names,
+words or pictures. To compare runs, for example before and after a change:
+
+```bash
+npm run tokens:reels                                  # the installed app on this computer
+npm run tokens:reels -- path/to/token-use.jsonl 20    # another history, the last 20 runs
+```
+
+| Column | Meaning |
+|---|---|
+| fresh | Read at the full price |
+| to cache | Read and kept for later. Claude Code keeps it for an hour, at twice the price of fresh |
+| from cache | Read again from what was kept, for a twentieth of the price |
+| written | The answers, including thinking. The dearest kind, at five times fresh |
+| failed | Questions that failed or were stopped. What they had read still counts |
+
+The first measured reel, on 31 December 2026 with Opus 5.6: 29 clips, 19 minutes of footage never seen before, one reel of
+32 seconds.
+
+| Step | Questions | Tokens | List price |
+|---|---|---|---|
+| Watching the clips, and who is in them | 12 | 132,072 | $1.09 |
+| Choosing a song | 2 | 11,901 | $0.10 |
+| Planning the cuts | 1 | 38,614 | $0.41 |
+| Looking at the draft and improving it | 3 | 137,490 | $1.30 |
+| Checking where shots begin and end | 1 | 8,592 | $0.07 |
+| All | 19 | 328,669 | $2.97 |
+
+Watching is done once for each set of clips. Background descriptions of new videos are a separate feature and are not in
+these numbers.
