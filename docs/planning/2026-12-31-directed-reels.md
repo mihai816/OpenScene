@@ -53,6 +53,20 @@ Read on 30 December 2026. Numbers marked *estimate* are starting values and not 
 - Half to two thirds of the cuts on a beat, and at most a tenth of them more than a cut (*estimate*).
 - Signs of a cheap automatic edit: equal lengths, near duplicates one after the other, cutting before the landing, camera shake taken for action, the high point too early, fast cuts over a quiet passage. `tasteProblems` checks what can be measured of these.
 
+## What the first scores changed
+
+Eighteen directed reels were scored by the person who uses the app: 7.3 on average, from 6 to 8. Eight of them got 8.
+
+| What was said | What was behind it | What changed |
+|---|---|---|
+| "A mix of songs which have nothing to do with one another" | Two clips had loud music of their own, playing quietly under the song | A small sound network (YAMNet) hears music in a clip on this computer. Under a song that clip is silent |
+| "Some parts don't need music, where a lot of human interaction is happening" | Talk was played at a fifth of its volume under the song, which is a mumble | A fourth way to hear a clip, *talk*: the song goes down to about a seventh, the voice comes up to the song, and nobody is cut off in the middle |
+| "Weak ending", six times | The reels praised for their ending stopped up to 2 beats after a phrase of eight beats began. The weak ones stopped 4 to 7 beats in | The last shot is made up to three beats longer or shorter, so that the phrase is over. The director looks for something that is completed between people, with its own sound |
+| "Bad start", twice | A half-hidden face, and two unrelated pictures | An opening that is weaker than most of the reel, or has a flaw, is named to the director |
+| "Shaky" | Nothing told the director how much of the reel shook | More than three shaking shots in ten are named |
+
+The songs are now chosen from the music folder: Claude picks six by name for what was seen in the clips, those six are listened to, and one is chosen by how it really goes. These changes were checked on four sets of clips by measuring and by looking at them. They have no scores yet.
+
 ## What is not built
 
 - Somebody walks past the camera and the next place is behind them. It was the favourite transition of the test reels, and it needs people cut out of the picture. Claude can plan a plain cut at that instant.
@@ -63,4 +77,4 @@ Read on 30 December 2026. Numbers marked *estimate* are starting values and not 
 
 ## How far to trust it
 
-See [Directed by Claude](../reel-templates.md#directed-by-claude) for what was checked. No score of the person who will use it exists yet for a directed reel. A model that judged still pictures from four reels, without knowing which was which, told the best rated one from the others but put the two weaker ones in the wrong order. It cannot hear the song. Its scores were therefore used to find faults, never as proof of quality.
+See [Directed by Claude](../reel-templates.md#directed-by-claude) for what was checked. A model that judged still pictures from four reels, without knowing which was which, told the best rated one from the others but put the two weaker ones in the wrong order. It cannot hear the song. Its scores were therefore used to find faults, never as proof of quality.

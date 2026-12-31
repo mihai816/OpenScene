@@ -27,7 +27,7 @@ export type FootageMoment = {
   /** Around the people or the thing it is about, as parts of the picture. */
   readonly box: Box;
 };
-export type DirectedClip = { readonly assetId: string; readonly name: string; readonly durationMs: number; readonly width: number; readonly height: number; readonly frameRate?: number | undefined; readonly flickers?: boolean | undefined; /** Voices and knocks, ten values a second, in dB. */ readonly voice?: readonly number[] | undefined; /** What is heard in it. Left out when nobody could tell. */ readonly sounds?: readonly SoundSpan[] | undefined };
+export type DirectedClip = { readonly assetId: string; readonly name: string; readonly durationMs: number; readonly width: number; readonly height: number; readonly frameRate?: number | undefined; readonly flickers?: boolean | undefined; /** Voices and knocks, ten values a second, in dB. */ readonly voice?: readonly number[] | undefined; /** How loud all of its sound is in every tenth of a second, in dB. A voice is part of that, and an engine or wind can be far louder. */ readonly loud?: readonly number[] | undefined; /** What is heard in it. Left out when nobody could tell. */ readonly sounds?: readonly SoundSpan[] | undefined };
 
 export const LAYOUTS = {
   whole: { wide: [[0, 0, 1, 1]], tall: [[0, 0, 1, 1]], says: 'one picture fills the screen' },
@@ -207,7 +207,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
    * How a clip is really heard next to the song. Two pieces of music at once are never right, and somebody who talks under
    * a song is only a mumble. Talk that is meant to be heard is brought up to the song, because it was filmed far quieter.
    */
-  const heardAs = (asked: Heard, name: string, { sounds, voice }: DirectedClip, { sourceStartMs: from, sourceEndMs: to }: Pick<DirectedPicture, 'sourceStartMs' | 'sourceEndMs'>, index: number): Pick<DirectedShot, 'hear' | 'gainDb'> => {
+  const heardAs = (asked: Heard, name: string, { sounds, voice, loud }: DirectedClip, { sourceStartMs: from, sourceEndMs: to }: Pick<DirectedPicture, 'sourceStartMs' | 'sourceEndMs'>, index: number): Pick<DirectedShot, 'hear' | 'gainDb'> => {
     if (facts.mute) return { hear: 'off' };
     if (song.kind === 'none') return { hear: asked === 'talk' ? 'over' : asked };
     const share = (kind: SoundSpan['kind']): number => shareOf(kind, sounds, from, to), music = share('music') > 0.12, talk = share('talk');
@@ -227,8 +227,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
       if (goesOn && goesOn.toMs - to < 6_000) should(`${name} ends while somebody is still talking: the talk goes on until ${said(goesOn.toMs)}. Let them finish, or end where nobody speaks.`);
       if (before && from - before.fromMs < 6_000) should(`${name} starts in the middle of talk that begins at ${said(before.fromMs)}. Start just before it.`);
     }
-    const level = song.db === undefined || hear === 'off' || hear === 'under' ? null : loudPart(voice, from, to);
-    return { hear, ...(level === null ? {} : { gainDb: Math.round(clamp(song.db! - 4 - level, 0, MOST_GAIN_DB)) }) };
+    const level = song.db === undefined || hear === 'off' || hear === 'under' ? null : loudPart(voice, from, to), all = loudPart(loud, from, to);
+    // As loud as the song, and not louder: the voice is brought up only as far as the noise around it allows, and an engine is turned down.
+    return { hear, ...(level === null ? {} : { gainDb: Math.round(clamp(Math.min(song.db! - 4 - level, all === null ? Infinity : song.db! - 3 - all), all === null ? 0 : -MOST_GAIN_DB, MOST_GAIN_DB)) }) };
   };
 
   const used: { readonly shot: number; readonly assetId: string; readonly from: number; readonly to: number }[] = [];
@@ -279,9 +280,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? Math.round((least + most) / 2)) * 1000 / beatMs)} beats).`);
   problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
   // A short last picture is what the reel ends on, so it is not spent on going dark.
-  const talks = song.db === undefined ? [] : shots.flatMap(shot => { const level = shot.hear === 'talk' ? loudPart(clipOf.get(shot.pictures[0]!.assetId)?.voice, shot.pictures[0]!.sourceStartMs, shot.pictures[0]!.sourceEndMs) : null; return level === null ? [] : [level + (shot.gainDb ?? 0)]; });
+  const talks = song.db === undefined ? [] : shots.flatMap(shot => { const level = shot.hear === 'talk' ? loudPart(clipOf.get(shot.pictures[0]!.assetId)?.loud ?? clipOf.get(shot.pictures[0]!.assetId)?.voice, shot.pictures[0]!.sourceStartMs, shot.pictures[0]!.sourceEndMs) : null; return level === null ? [] : [level + (shot.gainDb ?? 0)]; });
   // Where talk cannot be brought up far enough, the whole song comes down to it.
-  const quietest = Math.min(...talks), mix = talks.length ? { song: Math.round(clamp(10 ** ((quietest + 8 - song.db!) / 20), 0.4, 1) * 100) / 100, low: Math.round(clamp(10 ** ((quietest - 14 - song.db!) / 20), 0.04, 0.2) * 1000) / 1000 } : null;
+  const quietest = Math.min(...talks), mix = talks.length ? { song: Math.round(clamp(10 ** ((quietest + 5 - song.db!) / 20), 0.4, 1) * 100) / 100, low: Math.round(clamp(10 ** ((quietest - 14 - song.db!) / 20), 0.04, 0.2) * 1000) / 1000 } : null;
   const fadeMs = Math.round(Math.min(ENDING_MS, (shots[last]!.endMs - shots[last]!.startMs) * 0.3));
   return { problems, reel: { version: 1, approach: wanted.approach, ...(wanted.signature ? { signature: wanted.signature } : {}), idea: wanted.idea, wide, durationMs, peakMs: Math.round(at[peak]! + lead * beatMs), shots, bpm: song.bpm, fadeMs, notes: [], ...(mix ? { mix } : {}),
     song: song.kind === 'song' ? stretches.map(({ startMs, from, to }) => ({ startMs, sourceStartMs: from, sourceEndMs: to })) : [] } };
@@ -456,8 +457,8 @@ export function compileDirection(reel: DirectedReel, id: string, timeline: Timel
     for (const [place, shot] of quieter.entries()) {
       const low = shot.hear === 'talk' ? (reel.mix?.low ?? LEVEL.talk.song) * down : LEVEL[shot.hear].song * usual, soft = shot.hear === 'talk', near = (other: DirectedShot | undefined): boolean => Boolean(other) && Math.max(other!.startMs - shot.endMs, shot.startMs - other!.endMs) < STAYS_LOW_MS;
       if (!near(quieter[place - 1])) turns.push([shot.startMs - (soft ? 500 : 60), usual]);
-      turns.push([shot.startMs + (soft ? 0 : 240), low], [shot.endMs - (soft ? 60 : 300), low]);
-      if (!near(quieter[place + 1])) turns.push([shot.endMs + (soft ? 600 : 0), usual]);
+      turns.push([shot.startMs + (soft ? 0 : 240), low], [shot.endMs - (soft ? 400 : 300), low]);
+      if (!near(quieter[place + 1])) turns.push([shot.endMs + (soft ? 100 : 0), usual]);
     }
     let before = part.startMs - 1;
     if (turns.length > 1 || usual < 1) for (const [atMs, value] of turns) { if (atMs <= before || atMs >= endMs) continue; operations.push({ action: 'clip.keyframe.add', clipId, keyframe: { timelineTimeMs: atMs, property: 'volume', value, interpolation: 'linear' } }); before = atMs; }

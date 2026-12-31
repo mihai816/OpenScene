@@ -7,8 +7,8 @@ export type FolderSongs = {
   readonly fileFor: (id: string, signal: AbortSignal) => Promise<{ readonly path: string; readonly name: string; readonly discard: () => Promise<void> } | null>;
 };
 
-/** What a song is called everywhere from here on. The name comes out of somebody's file, so it is one plain, short line. */
-export const folderSongName = (song: { readonly title: string; readonly by?: string }): string => line(song.by ? `${song.by} - ${song.title}` : song.title, 140) || 'Song';
+/** What a song is called everywhere from here on. The name comes out of somebody's file, so it is one plain, short line without the code a download leaves at its end. */
+export const folderSongName = (song: { readonly title: string; readonly by?: string }): string => line((song.by ? `${song.by} - ${song.title}` : song.title).replace(/\s*\[[\w-]{11}\]\s*$/u, ''), 140) || 'Song';
 
 /** How many songs are listened to, and how many names are read at most. */
 const SHORTLIST = 6, NAMES = 600;

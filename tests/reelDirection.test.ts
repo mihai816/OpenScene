@@ -186,6 +186,10 @@ describe('a directed reel', () => {
     expect(reel!.mix!.low).toBeLessThan(0.21);
     expect(reel!.mix!.song).toBeGreaterThanOrEqual(0.4);
     expect(as('talk', { beats: 6, pictures: [{ moment: 'M4', fromSeconds: 3, closer: false }] }).problems.map(problem => problem.text).join(' ')).toContain('while somebody is still talking');
+    // Wind around a quiet voice is not brought up with it, and an engine is turned down to the song.
+    const noisy = (level: number, hear: WantedShot['hear']) => directReel({ ...good, shots: good.shots.map((item, index) => index === 3 ? { ...item, hear } : item) }, { ...given, song: { ...song, db: -18 }, clips: given.clips.map((item, index) => index === 3 ? { ...item, loud: Array.from({ length: 300 }, () => level) } : item) }).reel!.shots[3]!.gainDb;
+    expect(noisy(-26, 'talk')).toBe(5);
+    expect(noisy(-12, 'alone')).toBe(-9);
     // Nobody talks in the other clips.
     expect(directReel({ ...good, shots: good.shots.map((item, index) => index === 4 ? { ...item, hear: 'talk' } : item) }, given).reel!.shots[4]!.hear).toBe('over');
   });

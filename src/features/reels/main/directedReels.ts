@@ -24,6 +24,8 @@ export type DirectedDependencies = {
   readonly openClip: (project: LocalProjectSnapshot, clipId: string) => Promise<{ readonly filePath: string; readonly file: FileHandle; readonly fromMs: number } | null>;
   readonly readVoice?: ((ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<readonly number[] | null>) | undefined;
   readonly readFrameRate?: ((ffmpegPath: string, filePath: string, signal: AbortSignal) => Promise<number | null>) | undefined;
+  /** The energy of all of a clip's sound every ten milliseconds. */
+  readonly readSound?: DirectedDependencies['readVoice'];
   readonly hearClip?: HearClip | undefined;
   readonly readFlicker: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<number>;
   readonly extractSheet: typeof extractContactSheet;
@@ -33,7 +35,7 @@ export type DirectedDependencies = {
   readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean | readonly number[] }) => Promise<ContactSheet | null>;
 };
 export type DirectedRequest = {
-  readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers' | 'sounds'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
+  readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers' | 'sounds' | 'loud'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
   /** One song, or several to choose from for these clips. */
   readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap; readonly songMs?: number }[];
   /** Songs from elsewhere that could belong to what was seen. When there are none, `songs` is used. */
@@ -43,7 +45,7 @@ export type DirectedRequest = {
 };
 export type DirectedPlanned = { /** The song that was used, by its file. */ readonly songId: string | null; readonly songName: string; readonly songMs: number; readonly songWhy: string; readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const FACTS_VERSION = 3, INSTANTS = 5, SHOTS_PER_SHEET = 7, CLOSE_LOOKS = 12, CLOSE_PX = 560, CLOSE_SHOWN_PX = 380, LISTEN_MS = 1_800_000, SHORTEST_PICTURE_MS = 1_000;
+const FACTS_VERSION = 4, INSTANTS = 5, SHOTS_PER_SHEET = 7, CLOSE_LOOKS = 12, CLOSE_PX = 560, CLOSE_SHOWN_PX = 380, LISTEN_MS = 1_800_000, SHORTEST_PICTURE_MS = 1_000;
 export const NEEDS_CLAUDE = 'A directed reel needs a Claude model, because it has to look at every clip closely and judge its own draft. Choose Claude Code in the model menu, or another format.';
 
 /** The shape in which most of the footage was filmed loses the least of it. */
@@ -73,17 +75,19 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
             signal.throwIfAborted();
             if (seen) { pictureMs = at === clip.durationMs - 300 ? clip.durationMs : Math.round(at); break; }
           }
-          if (pictureMs < SHORTEST_PICTURE_MS) return { pictureMs: 0, voice: null, frameRate: null, flickers: false, sounds: null };
+          if (pictureMs < SHORTEST_PICTURE_MS) return { pictureMs: 0, voice: null, loud: null, frameRate: null, flickers: false, sounds: null };
           const levels = await deps.readVoice?.(ffmpegPath, opened.filePath, Math.min(clip.durationMs, LISTEN_MS), signal, opened.fromMs).catch(() => null) ?? null;
           const voice = levels && Array.from({ length: Math.floor(levels.length / 10) }, (_, at) => Math.round(10 * Math.log10(Math.max(1e-10, ...levels.slice(at * 10, at * 10 + 10)))));
+          const energy = levels ? await deps.readSound?.(ffmpegPath, opened.filePath, Math.min(clip.durationMs, LISTEN_MS), signal, opened.fromMs).catch(() => null) ?? null : null;
+          const loud = energy && Array.from({ length: Math.floor(energy.length / 10) }, (_, at) => Math.round(10 * Math.log10(Math.max(1e-10, energy.slice(at * 10, at * 10 + 10).reduce((sum, value) => sum + value, 0) / 10))));
           const sounds = levels ? await deps.hearClip?.({ ffmpegPath, filePath: opened.filePath, fromMs: opened.fromMs, durationMs: Math.min(clip.durationMs, LISTEN_MS), signal }) ?? null : null;
           const frameRate = await deps.readFrameRate?.(ffmpegPath, opened.filePath, signal).catch(() => null) ?? null, flickers = await deps.readFlicker(ffmpegPath, opened.filePath, pictureMs, signal, opened.fromMs).catch(() => 0) >= VISIBLE_FLICKER;
           // What was cut off by a stop is not a fact about the clip, and is not kept.
           signal.throwIfAborted();
-          return { pictureMs, voice, frameRate, flickers, sounds };
+          return { pictureMs, voice, loud, frameRate, flickers, sounds };
         } finally { await opened.file.close(); }
       });
-      read[index] = !facts?.pictureMs ? null : { ...clip, durationMs: facts.pictureMs, flickers: facts.flickers, ...(facts.voice ? { voice: facts.voice } : {}), ...(facts.sounds ? { sounds: facts.sounds } : {}), ...(facts.frameRate ? { frameRate: facts.frameRate } : {}) };
+      read[index] = !facts?.pictureMs ? null : { ...clip, durationMs: facts.pictureMs, flickers: facts.flickers, ...(facts.voice ? { voice: facts.voice } : {}), ...(facts.loud ? { loud: facts.loud } : {}), ...(facts.sounds ? { sounds: facts.sounds } : {}), ...(facts.frameRate ? { frameRate: facts.frameRate } : {}) };
     }
   };
   onProgress('watching', 0);

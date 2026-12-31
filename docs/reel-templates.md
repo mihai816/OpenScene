@@ -6,15 +6,17 @@ Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep rel
 
 ## Directed by Claude
 
-**Directed by Claude** is the first card, and is chosen for you when Claude Code is the chat model. It uses no template. Claude watches every clip, decides on one idea, chooses and orders the shots for your song, looks at drawn pictures of its own draft and improves it. One plain sentence is enough, such as "I want an engaging reel with the best moments". An empty box works too.
+The page asks for clips, one sentence and music. **More options** and **Other formats** stay closed until you want them, and say in one line what was changed inside. For what to film and what to set by kind of clips, see the [reel guide](reel-guide.md).
+
+**Directed by Claude** is chosen for you when Claude Code is the chat model. It uses no template. Claude watches every clip, decides on one idea, chooses and orders the shots for your song, looks at drawn pictures of its own draft and improves it. One plain sentence is enough, such as "I want an engaging reel with the best moments". An empty box works too.
 
 | Setting | What it does | Left alone |
 |---|---|---|
 | How to tell it | One of nine ways, such as *Builds to a moment*, *Quiet moments* or *Many things at once*. Point at one to read what it does | Claude chooses the way that fits your clips |
 | How long | About this many seconds | As long as the clips are good for, 30 to 50 seconds. Shorter when there is little to show |
 | Shape | Upright or wide | The shape most of your clips have |
-| Sound | Your song | With several songs in the project, the one that fits. With one, that one. With none, a built-in beat |
-| Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs |
+| Music | Your song, or none | With songs in the project, the one that fits. Otherwise one from your music folder, and rather not one of your last six. Without a folder, a built-in beat |
+| Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs, as loud as the song. When people say something worth hearing, the song goes nearly silent. A clip with music of its own is never heard under the song |
 | How many versions | Each has another idea, and another way to tell it if you left that open | One |
 
 There are no words on screen, no filters and no transition sounds. The great instant of the reel falls where the song gets louder. Each reel has one signature, the thing people remember:

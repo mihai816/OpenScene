@@ -188,7 +188,7 @@ export class TemplateReelService {
     try {
       signal.throwIfAborted();
       await (this.tidied ??= this.tidy().catch(() => undefined));
-      const { direct, readVoice, readFrameRate, readFlicker, extractSheet, hearClip, folderSongs } = this.deps;
+      const { direct, readSound, readVoice, readFrameRate, readFlicker, extractSheet, hearClip, folderSongs } = this.deps;
       if (!model || !direct || !isClaudeCodeModel(model.identity)) throw new TemplateReelError(whyNoModel ?? NEEDS_CLAUDE);
       const project = await this.deps.projects.open(input.projectId);
       if (!project) throw new TemplateReelError('Open the project first.');
@@ -210,7 +210,7 @@ export class TemplateReelService {
       const song = heard.kind === 'asset' ? songMap(heard.song) : heard.kind === 'instagram' ? pulse('none', heard.tempo?.bpm ?? 110, longestMs) : heard.kind === 'beat' ? pulse('beat', REEL_SOUNDS.find(item => item.id === sound)!.bpm, longestMs) : pulse('none', 110, longestMs);
       if (heard.kind === 'instagram') notes.push(heard.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       if (usable.length > clips.length) notes.push(`Only the ${REEL_DRAFT_CLIPS} longest parts of your videos were looked at.`);
-      const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readVoice, readFrameRate, readFlicker, extractSheet, ...(hearClip ? { hearClip } : {}), ...direct }, {
+      const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readSound, readVoice, readFrameRate, readFlicker, extractSheet, ...(hearClip ? { hearClip } : {}), ...direct }, {
         ...(folder ? { moreSongs: (about: string) => this.fromFolder(folder, about, input.wish?.trim() ?? '', lately, model, directory, ffmpegPath, signal) } : {}),
         project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach), ...await this.lately(),
         onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
