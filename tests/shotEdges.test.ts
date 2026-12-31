@@ -20,7 +20,7 @@ const shot = (assetId: string, startMs: number, from: number, over: object = {})
 /** The third shot holds the high point. */
 const reel = (over: readonly object[] = []): DirectedReel => ({ peakMs: 4_500, durationMs: 8_000, shots: [shot('a', 0, 3_000), shot('b', 2_000, 100), shot('c', 4_000, 3_000), shot('a', 6_000, 5_300), ...over] } as unknown as DirectedReel);
 const model = (moves: unknown): FootageModel => ({ identity: 'm', handle: { invoke: async (messages: readonly { readonly content: unknown }[]) => { asked.push(JSON.stringify(messages[1]!.content)); return new AIMessage(JSON.stringify({ moves })); } } } as unknown as FootageModel);
-const clean = (moves: unknown, strip: Parameters<typeof cleanEdges>[0]['strip'] = async (_clip, timesMs) => ({ jpegBase64: 'AA==', timesMs })): Promise<DirectedReel> => cleanEdges({ reel: reel(), clips, moments: [], model: model(moves), signal: new AbortController().signal, directory, strip });
+const clean = (moves: unknown, strip: Parameters<typeof cleanEdges>[0]['strip'] = async (_clip, timesMs) => ({ jpegBase64: 'AA==', timesMs }), made = reel()): Promise<DirectedReel> => cleanEdges({ reel: made, clips, moments: [], model: model(moves), signal: new AbortController().signal, directory, strip });
 const starts = (made: DirectedReel): number[] => made.shots.map(item => item.pictures[0]!.sourceStartMs);
 
 describe('a last look at how the shots begin and end', () => {
@@ -31,21 +31,29 @@ describe('a last look at how the shots begin and end', () => {
   });
 
   it('moves a shot in its clip and leaves every cut where it is', async () => {
-    const made = await clean([{ shot: 2, column: 6, why: 'A post covers the car.' }]);
+    const made = await clean([{ strip: 2, column: 6, why: 'A post covers the car.' }]);
     expect(starts(made)).toEqual([3_000, 700, 3_000, 5_300]);
     expect(made.shots[1]!.pictures[0]!.sourceEndMs).toBe(2_700);
     expect(made.shots.map(item => [item.startMs, item.endMs])).toEqual(reel().shots.map(item => [item.startMs, item.endMs]));
   });
 
   it('neither shows nor moves the high point, and refuses a column that is not free', async () => {
-    const made = await clean([{ shot: 3, column: 5, why: '' }, { shot: 2, column: 1, why: '' }, { shot: 1, column: 7, why: '' }, { shot: 40, column: 5, why: '' }]);
+    const made = await clean([{ strip: 2, column: 1, why: '' }, { strip: 1, column: 7, why: '' }, { strip: 40, column: 5, why: '' }]);
     expect(starts(made)).toEqual(starts(reel()));
-    expect(asked[0]).not.toContain('Shot 3.');
+    expect(asked[0]).not.toContain('from shot 3');
   });
 
   it('checks two moves in one clip against each other', async () => {
-    const made = await clean([{ shot: 1, column: 5, why: '' }, { shot: 4, column: 3, why: '' }]);
-    expect(starts(made)).toEqual([3_300, 700 - 600, 3_000, 5_300]);
+    const made = await clean([{ strip: 1, column: 5, why: '' }, { strip: 3, column: 3, why: '' }]);
+    expect(starts(made)).toEqual([3_300, 100, 3_000, 5_300]);
+  });
+
+  it('moves one picture of a shared screen and leaves the one beside it', async () => {
+    const halves = { startMs: 8_000, endMs: 10_000, layout: 'halves', speed: 1, hear: 'under', why: '', pictures: [{ moment: 'M1', assetId: 'b', sourceStartMs: 4_000, sourceEndMs: 6_000, spareMs: 500 }, { moment: 'M2', assetId: 'b', sourceStartMs: 6_300, sourceEndMs: 8_300, spareMs: 500 }] };
+    expect(freeSteps(reel([halves]), 4, clips[1]!, 1)).toEqual([-1, 0, 1, 2, 3]);
+    const made = await clean([{ strip: 4, column: 2, why: 'Black at the end.' }, { strip: 5, column: 6, why: '' }], undefined, reel([halves]));
+    expect(made.shots[4]!.pictures.map(item => item.sourceStartMs)).toEqual([3_400, 6_900]);
+    expect(asked[0]).toContain('Strip 5, from shot 5, which shows several pictures at once');
   });
 
   it('asks nothing when no picture could be drawn', async () => {

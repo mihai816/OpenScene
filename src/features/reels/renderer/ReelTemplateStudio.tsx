@@ -292,7 +292,7 @@ export function ReelTemplateStudio({ editor, onOpenResult }: { readonly editor: 
   const outcomeView = <>
       <div aria-live="polite" ref={outcome}>
         {running && <div className="reel-progress"><span>{job.making && `${t('Version {number} of {count}', { number: job.making.version, count: job.making.of })}: `}{t(STAGES[job.stage])}</span><progress max={100} {...(job.percent === undefined ? {} : { value: job.percent })} aria-label={t(STAGES[job.stage])} />
-          {directed && <small>{t('Claude watches the clips, plans, and looks at its own draft. The first reel from these clips usually takes 5 to 10 minutes. You can go on working.')}</small>}
+          {directed && <small>{t('Claude watches the clips, plans, and looks at its own draft. Each version usually takes 5 to 12 minutes. You can go on working.')}</small>}
           {job.stage === 'analyzing-footage' && modelReady && modelId.startsWith('local_ollama/') && <small>{t('A model on this computer can need a few minutes the first time. Another reel from the same clips is much faster.')}</small>}</div>}
         {job?.state === 'cancelled' && <p>{t(results.length ? 'Stopped. The versions that were ready are kept.' : 'Cancelled. Nothing was changed.')}</p>}
         {several && results.length > 0 && <section className="reel-choice" aria-label={t('Versions')}>
