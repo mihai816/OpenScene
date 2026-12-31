@@ -82,6 +82,8 @@ describe('a directed reel', () => {
   it('is shorter when there is little to show', () => {
     expect(freeSeconds(moments)).toEqual({ least: 28, most: 55 });
     expect(freeSeconds(moments.slice(0, 5))).toEqual({ least: 18, most: 35 });
+    // Ten good moments of one recording.
+    expect(freeSeconds(moments.map(item => ({ ...item, assetId: 'c1' })))).toEqual({ least: 12, most: 22 });
     expect(freeSeconds([moment('M1', 'c1', { toMs: 14_000 })])).toEqual({ least: 9, most: 17 });
     expect(freeSeconds(moments.slice(0, 5).map(item => ({ ...item, energy: 3, beauty: 4, feeling: 3 })))).toEqual({ least: 9, most: 18 });
   });

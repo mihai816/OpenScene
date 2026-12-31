@@ -17,9 +17,9 @@ export type DirectInput = DirectionFacts & {
   readonly recent: readonly ReelSignatureId[];
   /** How they were told. Another way is better when the clips are just as good for it. */
   readonly lately: readonly ReelApproachId[];
-  /** Five moments of every shot as the export would draw them, a row for each shot, or null when they cannot be drawn. */
   /** Whether a reel can be built and saved, or what is in the way. */
   readonly builds: (reel: DirectedReel) => string | null;
+  /** Five moments of every shot as the export would draw them, a row for each shot, or null when they cannot be drawn. */
   readonly draft: (reel: DirectedReel) => Promise<readonly ContactSheet[] | null>;
   readonly onProgress?: (fraction: number) => void;
 };

@@ -77,10 +77,10 @@ export type DirectionFacts = {
 export type DirectionProblem = { readonly must: boolean; readonly text: string; /** The shot without which it would be right, counted from 0. */ readonly shot?: number | undefined };
 
 const FREE_SECONDS = { least: 28, most: 55 } as const;
-/** How long a reel can be when nobody says how long. Little footage makes a short reel, not a thin one: weak moments count half. */
+/** How long a reel can be when nobody says how long. Little footage makes a short reel, not a thin one: weak moments count half, and one long recording soon looks the same. */
 export function freeSeconds(moments: readonly FootageMoment[]): { readonly least: number; readonly most: number } {
-  const good = moments.reduce((sum, moment) => sum + (moment.toMs - moment.fromMs) / 1_000 * (moment.energy + moment.beauty + moment.feeling >= 14 ? 1 : 0.5), 0), least = Math.round(Math.min(FREE_SECONDS.least, Math.max(9, good * 0.35)));
-  return { least, most: Math.round(Math.min(FREE_SECONDS.most, Math.max(least + 8, good * 0.7))) };
+  const different = 14 + 8 * new Set(moments.map(moment => moment.assetId)).size, good = moments.reduce((sum, moment) => sum + (moment.toMs - moment.fromMs) / 1_000 * (moment.energy + moment.beauty + moment.feeling >= 14 ? 1 : 0.5), 0), least = Math.round(Math.min(FREE_SECONDS.least, Math.max(9, Math.min(good * 0.35, different - 10))));
+  return { least, most: Math.round(Math.min(FREE_SECONDS.most, Math.max(least + 8, Math.min(good * 0.7, different)))) };
 }
 const HANDLE_MS = 450, ENDING_MS = 1_500;
 const clamp = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value));
