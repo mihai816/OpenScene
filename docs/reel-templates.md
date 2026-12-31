@@ -39,7 +39,7 @@ At the end Claude looks once more at the first and last picture of every shot. W
 **How this was checked**, on 31 December 2026, branch `feat/reel-director`:
 
 - Automated tests with a stand-in model cover planning, corrections, the draft it looks at, saving, left-out parts and the messages.
-- Real reels were directed by Claude Opus through the same service as the app, without its window, from five kinds of footage: a car trip, snow, a city trip, a night out and a gym. Each had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
+- Real reels were directed by Claude Opus through the same service as the app, without its window, from seven kinds of footage: a car trip, snow, a city trip, a night out, a gym, a track day and a long city drive. The last two were first used after the engine was finished, to see that it does not only fit the clips it was built with. Each reel had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
 - The last look was compared on one plan, with and without it. It moved four of fourteen shots, and the three bad edges seen before were gone. Most of the trial reels were made before it was added.
 - Planning took three to twelve minutes, with other work running on the computer.
 - **Not checked:** the page in the app window, a reel heard and scored by the person who asked for it, and other computers.
