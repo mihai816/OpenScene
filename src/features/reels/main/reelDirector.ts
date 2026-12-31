@@ -2,7 +2,7 @@ import { isPlainRecord } from '../../../shared/timelineValidationPrimitives';
 import type { FootageModel } from '../../../main/footageIndex';
 import type { ContactSheet } from '../../../main/videoFrameAnalysis';
 import { isReelApproach, REEL_APPROACHES, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
-import { directReel, HEARD, mendReel, HOLDS, JOINS, LAYOUTS, PUSHES, FREE_SECONDS, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
+import { directReel, HEARD, mendReel, HOLDS, JOINS, LAYOUTS, PUSHES, freeSeconds, type DirectedReel, type DirectionFacts, type DirectionProblem, type Heard, type Join, type LayoutId, type WantedReel } from '../shared/reelDirection';
 import { freshSignatures, REEL_SIGNATURES, isReelSignature, type ReelSignatureId } from '../shared/reelSignatures';
 import { describeSong } from '../shared/songMap';
 import { ask, DATA, kept, line, list, object, picture, text, whole } from './askModel';
@@ -100,7 +100,7 @@ const told = (problems: readonly DirectionProblem[]): string => problems.map(pro
  * draft as the export would draw it and improves it, because an edit that reads well does not always look well.
  */
 export async function direct(input: DirectInput): Promise<Directed> {
-  const { log, model, signal, directory, wish, song, wide, seconds, onProgress } = input, beatMs = 60_000 / song.bpm;
+  const { log, model, signal, directory, wish, song, wide, seconds, onProgress } = input, beatMs = 60_000 / song.bpm, free = freeSeconds(input.moments);
   // Another version is another way to tell it, not the same one again.
   const open = REEL_APPROACHES.filter(item => !input.made.includes(item.id)), offered = input.approach ? [reelApproach(input.approach)!] : open.length ? open : REEL_APPROACHES;
   const signatures = freshSignatures(input.recent), rested = REEL_SIGNATURES.filter(item => !signatures.includes(item));
@@ -112,7 +112,7 @@ ${offered.length === 1 ? `Tell it this way: ${offered[0]!.name} (${offered[0]!.i
 
 ${song.kind === 'song' ? `The song: ${JSON.stringify(line(input.songName, 160))}, ${Math.round(song.bpm)} beats a minute, so 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s. The reel can start at these places in it (songFrom). The beginning of the song or a place soon after it feels most natural.\n${describeSong(song)}\nPut the high point where the song gets louder. Its key instant should fall exactly there: the beats of all shots before it, and the beats from its start to its key instant, together have to add up to one of the numbers given for the place you start from. Calm pictures belong on quiet parts. The high point feels right at about two thirds of the reel, so choose songFrom and the rise with that in mind.` : song.kind === 'beat' ? `The music is a simple beat of ${Math.round(song.bpm)} a minute that is made to fit: it builds up and gets loud where your high point has its key instant. songFrom is S1. 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s.` : `There is no music. The clips are heard as they are, so hear is over for every shot in which something is heard, and under for the others. songFrom is S1. For the lengths, 4 beats are ${(beatMs * 4 / 1000).toFixed(1)} s.`}
 
-The reel lasts ${seconds === undefined ? `as long as the clips are good for, between ${FREE_SECONDS.least + 2} and ${FREE_SECONDS.most - 5} seconds (${Math.round((FREE_SECONDS.least + 2) * 1000 / beatMs)} to ${Math.round((FREE_SECONDS.most - 5) * 1000 / beatMs)} beats). Rather shorter and strong than longer and thin` : `about ${seconds} seconds, which is ${Math.round(seconds * 1000 / beatMs)} beats altogether`}.${input.mute ? ' The clips are not to be heard: hear is off everywhere.' : ''}
+The reel lasts ${seconds === undefined ? `as long as the clips are good for, between ${free.least + 2} and ${free.most - (free.most > 40 ? 5 : 1)} seconds (${Math.round((free.least + 2) * 1000 / beatMs)} to ${Math.round((free.most - (free.most > 40 ? 5 : 1)) * 1000 / beatMs)} beats). Rather shorter and strong than longer and thin` : `about ${seconds} seconds, which is ${Math.round(seconds * 1000 / beatMs)} beats altogether`}.${input.mute ? ' The clips are not to be heard: hear is off everywhere.' : ''}
 
 The signature (signature) is one of these:
 ${signatures.map(item => `${item.id}: ${item.says}`).join('\n')}${wish && rested.length ? `\nThe last reels of this person had these, so leave them out. Only when their own words ask for exactly that, choose it: ${rested.map(item => `${item.id} (${item.says.split('. ')[0]})`).join('; ')}.` : ''}

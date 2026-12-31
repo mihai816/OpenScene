@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, placeholderStills, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, freeSeconds, placeholderStills, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
 import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
 import { freshSignatures, REEL_SIGNATURES, type ReelSignatureId } from '../src/features/reels/shared/reelSignatures';
 import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
@@ -77,6 +77,13 @@ describe('a directed reel', () => {
     const made = compileDirection(reel, '12345678-0000-4000-8000-000000000000', { schemaVersion: 3, tracks: [], transitions: [] }, assets, { assetId: 'beat' }, true);
     const { startMs, endMs } = reel.shots[5]!, sound = made.success ? made.timeline.tracks.flatMap(track => track.clips).find(item => item.assetId === 'beat')! : null;
     expect(sound!.keyframes!.filter(key => key.value === 0 && key.timelineTimeMs > startMs && key.timelineTimeMs < endMs)).toHaveLength(2);
+  });
+
+  it('is shorter when there is little to show', () => {
+    expect(freeSeconds(moments)).toEqual({ least: 28, most: 55 });
+    expect(freeSeconds(moments.slice(0, 5))).toEqual({ least: 18, most: 35 });
+    expect(freeSeconds([moment('M1', 'c1', { toMs: 14_000 })])).toEqual({ least: 9, most: 17 });
+    expect(freeSeconds(moments.slice(0, 5).map(item => ({ ...item, energy: 3, beauty: 4, feeling: 3 })))).toEqual({ least: 9, most: 18 });
   });
 
   it('says when a head is cut off in a shot', () => {

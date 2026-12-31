@@ -1938,7 +1938,7 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Wide (16:9)": { ko: "가로 (16:9)", en: "Wide (16:9)" },
   "Where it belongs": { ko: "어울리는 곳에서", en: "Where it belongs" },
   "Claude brings a clip up where a laugh, a voice or a sound belongs to the picture.": { ko: "웃음, 목소리, 소리가 화면에 어울리는 곳에서 클립 소리를 키웁니다.", en: "Claude brings a clip up where a laugh, a voice or a sound belongs to the picture." },
-  "As long as your clips are good for, 30 to 50 seconds.": { ko: "클립에 어울리는 길이로, 30~50초입니다.", en: "As long as your clips are good for, 30 to 50 seconds." },
+  "As long as your clips are good for, up to 50 seconds.": { ko: "클립에 어울리는 길이로, 최대 50초입니다.", en: "As long as your clips are good for, up to 50 seconds." },
   "The best of your clips in this time. A minute and more needs many good clips.": { ko: "이 시간 안에 클립의 가장 좋은 순간을 담습니다. 1분이 넘으려면 좋은 클립이 많아야 합니다.", en: "The best of your clips in this time. A minute and more needs many good clips." },
   "Each version has another idea, another opening and, if you left it open, another way to tell it.": { ko: "버전마다 아이디어와 시작이 다르고, 방식을 정하지 않았다면 이야기 방식도 다릅니다.", en: "Each version has another idea, another opening and, if you left it open, another way to tell it." },
   "Out of focus": { ko: "초점 흐리기", en: "Out of focus" },

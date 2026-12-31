@@ -11,7 +11,7 @@ Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep rel
 | Setting | What it does | Left alone |
 |---|---|---|
 | How to tell it | One of nine ways, such as *Builds to a moment*, *Quiet moments* or *Many things at once*. Point at one to read what it does | Claude chooses the way that fits your clips |
-| How long | About this many seconds | As long as the clips are good for, 30 to 50 seconds |
+| How long | About this many seconds | As long as the clips are good for, 30 to 50 seconds. Shorter when there is little to show |
 | Shape | Upright or wide | The shape most of your clips have |
 | Sound | Your song | With several songs in the project, the one that fits. With one, that one. With none, a built-in beat |
 | Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs |

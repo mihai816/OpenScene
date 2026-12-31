@@ -76,7 +76,12 @@ export type DirectionFacts = {
 /** `must` cannot be built or would look broken. `should` is told to the director, and is let go when it cannot be had. */
 export type DirectionProblem = { readonly must: boolean; readonly text: string; /** The shot without which it would be right, counted from 0. */ readonly shot?: number | undefined };
 
-export const FREE_SECONDS = { least: 28, most: 55 } as const;
+const FREE_SECONDS = { least: 28, most: 55 } as const;
+/** How long a reel can be when nobody says how long. Little footage makes a short reel, not a thin one: weak moments count half. */
+export function freeSeconds(moments: readonly FootageMoment[]): { readonly least: number; readonly most: number } {
+  const good = moments.reduce((sum, moment) => sum + (moment.toMs - moment.fromMs) / 1_000 * (moment.energy + moment.beauty + moment.feeling >= 14 ? 1 : 0.5), 0), least = Math.round(Math.min(FREE_SECONDS.least, Math.max(9, good * 0.35)));
+  return { least, most: Math.round(Math.min(FREE_SECONDS.most, Math.max(least + 8, good * 0.7))) };
+}
 const HANDLE_MS = 450, ENDING_MS = 1_500;
 const clamp = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value));
 const areaOf = ([x, y, width, height]: readonly number[]): PanelArea => ({ x: x!, y: y!, width: width!, height: height! });
@@ -215,8 +220,8 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
     shots[index] = { ...shot, join: ms >= 300 ? { ...shot.join, ms } : null };
   }
 
-  const seconds = durationMs / 1000, [least, most] = facts.seconds === undefined ? [FREE_SECONDS.least, FREE_SECONDS.most] : [facts.seconds * 0.88, facts.seconds * 1.12];
-  if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? (seconds < least ? least + 4 : most - 4)) * 1000 / beatMs)} beats).`);
+  const seconds = durationMs / 1000, free = freeSeconds(facts.moments), [least, most] = facts.seconds === undefined ? [free.least, free.most] : [facts.seconds * 0.88, facts.seconds * 1.12];
+  if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? Math.round((least + most) / 2)) * 1000 / beatMs)} beats).`);
   problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
   // A short last picture is what the reel ends on, so it is not spent on going dark.
   const fadeMs = Math.round(Math.min(ENDING_MS, (shots[last]!.endMs - shots[last]!.startMs) * 0.3));
@@ -239,10 +244,11 @@ const FEWEST_SHOTS = 5;
  */
 export function mendReel(asked: WantedReel, facts: DirectionFacts): WantedReel | null {
   const worth = new Map(facts.moments.map(moment => [moment.id, moment.energy + moment.beauty + moment.feeling]));
+  const least = facts.seconds ?? freeSeconds(facts.moments).least;
   let wanted = asked;
   for (let round = 0; round < asked.shots.length * 2; round += 1) {
     const { reel, problems } = directReel(wanted, facts), wrong = problems.filter(problem => problem.must), last = wanted.shots.length - 1, peak = clamp(wanted.peakShot - 1, 0, last);
-    if (reel && (wrong.length === 0 || wrong.every(problem => problem.shot === undefined) && reel.durationMs < (facts.seconds ?? FREE_SECONDS.least) * 1_000)) return reel.durationMs >= Math.min(15, facts.seconds ?? 15) * 700 ? wanted : null;
+    if (reel && (wrong.length === 0 || wrong.every(problem => problem.shot === undefined) && reel.durationMs < least * 1_000)) return reel.durationMs >= Math.min(15, least) * 700 ? wanted : null;
     if (!facts.song.entries.some(entry => entry.id === wanted.songFrom)) { const [first] = facts.song.entries; if (!first) return null; wanted = { ...wanted, songFrom: first.id }; continue; }
     // Too long, or longer than the song: the weakest shot in the middle goes.
     const weakest = wanted.shots.map((shot, index) => ({ index, worth: Math.max(...shot.pictures.map(picture => worth.get(picture.moment) ?? 0)) })).filter(({ index }) => index !== 0 && index !== last && index !== peak).sort((left, right) => left.worth - right.worth)[0]?.index;
