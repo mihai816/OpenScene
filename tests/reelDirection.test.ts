@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeLookAt, compileDirection, directReel, LAYOUTS, mendReel, freeSeconds, placeholderStills, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
+import { closeLookAt, compileDirection, directReel, toPhraseEnd, LAYOUTS, mendReel, freeSeconds, placeholderStills, type DirectedClip, type DirectionFacts, type FootageMoment, type WantedReel, type WantedShot } from '../src/features/reels/shared/reelDirection';
 import { REEL_APPROACHES } from '../src/features/reels/shared/reelApproaches';
 import { freshSignatures, REEL_SIGNATURES, type ReelSignatureId } from '../src/features/reels/shared/reelSignatures';
 import { describeSong, pulse, songMap } from '../src/features/reels/shared/songMap';
@@ -150,7 +150,7 @@ describe('a directed reel', () => {
 
   it('finds the announced signature in the shots, or says what it needs', () => {
     const as = (signature: ReelSignatureId, change: (item: WantedShot, index: number) => WantedShot = item => item, given = facts): string => said({ ...good, signature, shots: good.shots.map(change) }, given);
-    for (const { id } of REEL_SIGNATURES) expect(as(id)).toContain(`"${id}", is not in the shots`);
+    for (const { id } of REEL_SIGNATURES) expect(id === 'unbroken' ? as(id, (item, index) => index === 6 ? { ...item, beats: 12 } : item) : as(id)).toContain(`"${id}", is not in the shots`);
     const missing = 'is not in the shots';
     expect(as('voice', (item, index) => index === 3 ? { ...item, hear: 'alone' } : item)).not.toContain(missing);
     expect(as('portrait', (item, index) => index === 3 ? { ...item, hold: 'stop' } : item)).not.toContain(missing);
@@ -161,6 +161,51 @@ describe('a directed reel', () => {
     expect(as('unbroken', (item, index) => index === 6 ? { ...item, beats: 16 } : item)).not.toContain(missing);
     // One idea stands out, not two.
     expect(as('circle', (item, index) => index === 3 ? { ...item, hear: 'alone' } : item)).toContain('Let the song play on');
+  });
+
+  it('never plays the music of a clip under the song', () => {
+    const music = { ...facts, clips: clips.map((item, index) => index === 2 ? { ...item, sounds: [{ kind: 'music' as const, fromMs: 0, toMs: 30_000 }] } : { ...item, sounds: [] }) };
+    const hears = (hear: WantedShot['hear'], given: DirectionFacts = music): readonly [string, string] => { const { reel, problems } = directReel({ ...good, shots: good.shots.map((item, index) => index === 2 ? { ...item, hear } : item) }, given); return [reel!.shots[2]!.hear, problems.map(problem => problem.text).join(' ')]; };
+    expect(hears('under')[0]).toBe('off');
+    expect(hears('under')[1]).not.toContain('two pieces of music');
+    expect(hears('over')).toEqual(['off', expect.stringContaining('two pieces of music')]);
+    // When the song stops for it, there is only one.
+    expect(hears('alone')[0]).toBe('alone');
+    expect(hears('under', { ...music, song: pulse('none', 120, 60_000) })[0]).toBe('under');
+    // Nobody could tell what is in the clip, so it is as it was asked for.
+    expect(hears('under', facts)[0]).toBe('under');
+  });
+
+  it('lets people talk above the song, or not at all', () => {
+    const talk = [{ kind: 'talk' as const, fromMs: 3_000, toMs: 7_000 }], voice = Array.from({ length: 300 }, (_, at) => at >= 30 && at < 70 ? -34 : -60), given = { ...facts, clips: clips.map((item, index) => index === 3 ? { ...item, sounds: talk, voice } : { ...item, sounds: [] }) };
+    const as = (hear: WantedShot['hear'], over: Partial<WantedShot> = {}): ReturnType<typeof directReel> => directReel({ ...good, shots: good.shots.map((item, index) => index === 3 ? { ...item, hear, ...over } : item) }, given);
+    expect(as('under').reel!.shots[3]!.hear).toBe('off');
+    expect(as('under').problems.map(problem => problem.text).join(' ')).toContain('only a mumble');
+    const { reel } = as('talk'), [, , , shown] = reel!.shots;
+    expect(shown).toMatchObject({ hear: 'talk', gainDb: 12 });
+    expect(reel!.mix!.low).toBeLessThan(0.21);
+    expect(reel!.mix!.song).toBeGreaterThanOrEqual(0.4);
+    expect(as('talk', { beats: 6, pictures: [{ moment: 'M4', fromSeconds: 3, closer: false }] }).problems.map(problem => problem.text).join(' ')).toContain('while somebody is still talking');
+    // Nobody talks in the other clips.
+    expect(directReel({ ...good, shots: good.shots.map((item, index) => index === 4 ? { ...item, hear: 'talk' } : item) }, given).reel!.shots[4]!.hear).toBe('over');
+  });
+
+  it('ends where a phrase of the song ends', () => {
+    const room = { least: 5, most: 40 };
+    expect(toPhraseEnd([20, 38, 8], 66, room)).toEqual([20, 38, 7]);
+    expect(toPhraseEnd([20, 41, 8], 69, room)).toEqual([20, 41, 11]);
+    expect(toPhraseEnd([20, 36, 8], 64, room)).toEqual([20, 36, 8]);
+    // Neither longer than its footage nor too short for an ending.
+    expect(toPhraseEnd([20, 41, 8], 69, { least: 5, most: 9 })).toEqual([20, 41, 8]);
+    const { reel } = directReel({ ...good, shots: good.shots.map((item, index) => index === 7 ? { ...item, beats: 7 } : item) }, facts), beats = (reel!.durationMs / 500) % 8;
+    expect(beats).toBeLessThanOrEqual(1);
+  });
+
+  it('wants an opening that is understood at once, and a camera that rests', () => {
+    const dull = { ...facts, moments: moments.map((item, index) => index === 0 ? { ...item, energy: 3, beauty: 4, feeling: 3 } : item) };
+    expect(said(good, dull)).toContain('The first picture is weaker');
+    expect(said(good, { ...facts, moments: moments.map((item, index) => index === 0 ? { ...item, flaw: 'out of focus' } : item) })).toContain('The first picture has a flaw');
+    expect(said(good, { ...facts, moments: [...moments.map((item, index) => index < 3 ? { ...item, camera: 'shaky' } : item), ...moments.map(item => ({ ...item, id: `${item.id}b` }))] })).toContain('The camera shakes in shots 1, 2, 3');
   });
 
   it('offers other signatures than the last reels had', () => {

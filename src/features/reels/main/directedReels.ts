@@ -13,7 +13,9 @@ import { reelApproach } from '../shared/reelApproaches';
 import { closeLookAt, compileDirection, placeholderStills, type DirectedClip, type DirectedReel } from '../shared/reelDirection';
 import type { ReelSignatureId } from '../shared/reelSignatures';
 import type { SongMap } from '../shared/songMap';
+import type { SoundSpan } from '../shared/clipSounds';
 import { ask, DATA, kept, line, object, quoted, text } from './askModel';
+import type { HearClip } from './clipHearing';
 import { logFootage, type FootageLog } from './footageLog';
 import { direct } from './reelDirector';
 import { cleanEdges } from './shotEdges';
@@ -22,6 +24,7 @@ export type DirectedDependencies = {
   readonly openClip: (project: LocalProjectSnapshot, clipId: string) => Promise<{ readonly filePath: string; readonly file: FileHandle; readonly fromMs: number } | null>;
   readonly readVoice?: ((ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<readonly number[] | null>) | undefined;
   readonly readFrameRate?: ((ffmpegPath: string, filePath: string, signal: AbortSignal) => Promise<number | null>) | undefined;
+  readonly hearClip?: HearClip | undefined;
   readonly readFlicker: (ffmpegPath: string, filePath: string, durationMs: number, signal: AbortSignal, fromMs?: number) => Promise<number>;
   readonly extractSheet: typeof extractContactSheet;
   /** Pictures of an edit as the export draws them. */
@@ -30,14 +33,17 @@ export type DirectedDependencies = {
   readonly tile: (input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly widthPx?: number; readonly numbers?: boolean | readonly number[] }) => Promise<ContactSheet | null>;
 };
 export type DirectedRequest = {
-  readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
+  readonly project: LocalProjectSnapshot; readonly clips: readonly Omit<DirectedClip, 'voice' | 'frameRate' | 'flickers' | 'sounds'>[]; readonly model: FootageModel; readonly ffmpegPath: string; readonly directory: string; readonly signal: AbortSignal;
   /** One song, or several to choose from for these clips. */
-  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap }[]; readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[]; readonly recent: readonly ReelSignatureId[]; readonly lately: readonly ReelApproachId[];
+  readonly songs: readonly { readonly assetId: string | null; readonly name: string; readonly map: SongMap; readonly songMs?: number }[];
+  /** Songs from elsewhere that could belong to what was seen. When there are none, `songs` is used. */
+  readonly moreSongs?: ((about: string) => Promise<DirectedRequest['songs']>) | undefined;
+  readonly wish: string; readonly seconds?: number | undefined; readonly approach?: ReelApproachId | undefined; readonly shape?: 'wide' | 'tall' | undefined; readonly mute: boolean; readonly made: readonly ReelApproachId[]; readonly recent: readonly ReelSignatureId[]; readonly lately: readonly ReelApproachId[];
   readonly onProgress: (stage: 'watching' | 'directing', fraction: number) => void;
 };
-export type DirectedPlanned = { /** The song that was used, by its file. */ readonly songId: string | null; readonly songWhy: string; readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
+export type DirectedPlanned = { /** The song that was used, by its file. */ readonly songId: string | null; readonly songName: string; readonly songMs: number; readonly songWhy: string; readonly reel: DirectedReel; readonly caption: string; readonly hashtags: readonly string[]; readonly why: string };
 
-const FACTS_VERSION = 2, INSTANTS = 5, SHOTS_PER_SHEET = 7, CLOSE_LOOKS = 12, CLOSE_PX = 560, CLOSE_SHOWN_PX = 380, LISTEN_MS = 1_800_000, SHORTEST_PICTURE_MS = 1_000;
+const FACTS_VERSION = 3, INSTANTS = 5, SHOTS_PER_SHEET = 7, CLOSE_LOOKS = 12, CLOSE_PX = 560, CLOSE_SHOWN_PX = 380, LISTEN_MS = 1_800_000, SHORTEST_PICTURE_MS = 1_000;
 export const NEEDS_CLAUDE = 'A directed reel needs a Claude model, because it has to look at every clip closely and judge its own draft. Choose Claude Code in the model menu, or another format.';
 
 /** The shape in which most of the footage was filmed loses the least of it. */
@@ -67,16 +73,17 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
             signal.throwIfAborted();
             if (seen) { pictureMs = at === clip.durationMs - 300 ? clip.durationMs : Math.round(at); break; }
           }
-          if (pictureMs < SHORTEST_PICTURE_MS) return { pictureMs: 0, voice: null, frameRate: null, flickers: false };
+          if (pictureMs < SHORTEST_PICTURE_MS) return { pictureMs: 0, voice: null, frameRate: null, flickers: false, sounds: null };
           const levels = await deps.readVoice?.(ffmpegPath, opened.filePath, Math.min(clip.durationMs, LISTEN_MS), signal, opened.fromMs).catch(() => null) ?? null;
           const voice = levels && Array.from({ length: Math.floor(levels.length / 10) }, (_, at) => Math.round(10 * Math.log10(Math.max(1e-10, ...levels.slice(at * 10, at * 10 + 10)))));
+          const sounds = levels ? await deps.hearClip?.({ ffmpegPath, filePath: opened.filePath, fromMs: opened.fromMs, durationMs: Math.min(clip.durationMs, LISTEN_MS), signal }) ?? null : null;
           const frameRate = await deps.readFrameRate?.(ffmpegPath, opened.filePath, signal).catch(() => null) ?? null, flickers = await deps.readFlicker(ffmpegPath, opened.filePath, pictureMs, signal, opened.fromMs).catch(() => 0) >= VISIBLE_FLICKER;
           // What was cut off by a stop is not a fact about the clip, and is not kept.
           signal.throwIfAborted();
-          return { pictureMs, voice, frameRate, flickers };
+          return { pictureMs, voice, frameRate, flickers, sounds };
         } finally { await opened.file.close(); }
       });
-      read[index] = !facts?.pictureMs ? null : { ...clip, durationMs: facts.pictureMs, flickers: facts.flickers, ...(facts.voice ? { voice: facts.voice } : {}), ...(facts.frameRate ? { frameRate: facts.frameRate } : {}) };
+      read[index] = !facts?.pictureMs ? null : { ...clip, durationMs: facts.pictureMs, flickers: facts.flickers, ...(facts.voice ? { voice: facts.voice } : {}), ...(facts.sounds ? { sounds: facts.sounds } : {}), ...(facts.frameRate ? { frameRate: facts.frameRate } : {}) };
     }
   };
   onProgress('watching', 0);
@@ -94,7 +101,8 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
   const log = await logFootage({ clips: measured, model, signal, directory, sheet, onProgress: fraction => onProgress('watching', 0.1 + fraction * 0.9) });
   if (log.moments.length < 3) throw new VisualCueError('Too little could be made out in these clips for a reel. Choose more clips, or longer ones.');
   onProgress('directing', 0);
-  const chosen = request.songs.length > 1 ? await chooseSong(request, log) : { song: request.songs[0]!, why: '' };
+  const found = request.moreSongs ? await request.moreSongs(aboutClips(log)) : [], songs = found.length ? found : request.songs;
+  const chosen = songs.length > 1 ? await chooseSong({ ...request, songs }, log) : { song: songs[0]!, why: '' };
   const wide = (request.shape ?? shapeOf(measured)) === 'wide';
   const inFiles = (reel: DirectedReel): DirectedReel => ({ ...reel, shots: reel.shots.map(shot => ({ ...shot, ...(shot.hold ? { hold: { ...shot.hold, sourceMs: shot.hold.sourceMs + sourceOfClip(shot.pictures[0]!.assetId).fromMs } } : {}), pictures: shot.pictures.map(picture => { const { assetId, fromMs } = sourceOfClip(picture.assetId); return { ...picture, assetId, sourceStartMs: picture.sourceStartMs + fromMs, sourceEndMs: picture.sourceEndMs + fromMs }; }) })) });
   const builds = (reel: DirectedReel): string | null => {
@@ -137,15 +145,17 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
   };
   const reel = await cleanEdges({ reel: made.reel, clips: measured, moments: log.moments, model, signal, directory, strip }).catch(() => { signal.throwIfAborted(); return made.reel; });
   onProgress('directing', 1);
-  return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(without ? { ...reel, notes: [...reel.notes, `${without}, so the reel was made without ${unread.length === 1 ? 'it' : 'them'}.`] } : reel) };
+  return { ...made, songId: chosen.song.assetId, songName: chosen.song.name, songMs: chosen.song.songMs ?? 0, songWhy: chosen.why, reel: inFiles(without ? { ...reel, notes: [...reel.notes, `${without}, so the reel was made without ${unread.length === 1 ? 'it' : 'them'}.`] } : reel) };
 }
+
+const aboutClips = (log: FootageLog): string => `${log.about}\nThe strongest moments:\n${[...log.moments].sort((left, right) => right.feeling + right.beauty + right.energy - left.feeling - left.beauty - left.energy).slice(0, 14).map(moment => `- ${moment.does}`).join('\n')}`;
 
 /** Which of the person's songs belongs to these pictures. Any of them is better than no reel. */
 async function chooseSong({ songs, model, directory, signal, wish }: DirectedRequest, log: FootageLog): Promise<{ readonly song: DirectedRequest['songs'][number]; readonly why: string }> {
-  const listed = songs.map((song, index) => `${index + 1}. ${JSON.stringify(line(song.name, 160))}, ${Math.round(song.map.bpm)} beats a minute. ${song.map.entries.length ? `Level every 8 beats from its beginning: ${song.map.entries[0]!.levels.join(' ')}` : ''}`).join('\n');
-  const request = `${wish ? `What the person asks for: "${wish}".\n` : ''}What the clips are: ${log.about}\nThe strongest moments:\n${[...log.moments].sort((left, right) => right.feeling + right.beauty + right.energy - left.feeling - left.beauty - left.energy).slice(0, 14).map(moment => `- ${moment.does}`).join('\n')}\n\nThe songs:\n${listed}`;
+  const listed = songs.map((song, index) => `${index + 1}. ${JSON.stringify(line(song.name, 160))}, ${Math.round(song.map.bpm)} beats a minute. ${song.map.entries.length ? `Level every 8 beats from its beginning: ${song.map.entries[0]!.levels.join(' ')}. ${song.map.entries[0]!.turns.some(turn => turn.db > 0 && turn.afterBeats * 60 / song.map.bpm >= 12 && turn.afterBeats * 60 / song.map.bpm <= 45) ? 'It gets clearly louder in time for a high point' : 'It has no clear rise in the first 45 seconds'}` : ''}`).join('\n');
+  const request = `${wish ? `What the person asks for: "${wish}".\n` : ''}What the clips are: ${aboutClips(log)}\n\nThe songs:\n${listed}`;
   try {
-    const answer = await kept(directory, 'song-choice', [model.identity, request], () => ask<{ song: number; why: string }>(model, `You choose the music for a short reel made from somebody's own clips. Go by what you know of each song: its mood, its energy, what it sings about and what people connect with it. The mood of the pictures and of the song should lift each other. The reel is warm and alive, so of two songs that fit take the one with more life. why: one short sentence to the person. ${DATA}`, request, object({ song: { type: 'integer', minimum: 1, maximum: songs.length }, why: text }), signal));
+    const answer = await kept(directory, 'song-choice', [model.identity, request], () => ask<{ song: number; why: string }>(model, `You choose the music for a short reel made from somebody's own clips. Go by what you know of each song: its mood, its energy, what it sings about and what people connect with it. The mood of the pictures and of the song should lift each other. The reel is warm and alive, so of two songs that fit take the one with more life and a clearer groove. A rise in time for a high point helps, but the right mood comes first. why: one short sentence to the person. ${DATA}`, request, object({ song: { type: 'integer', minimum: 1, maximum: songs.length }, why: text }), signal));
     return { song: songs[answer.song - 1] ?? songs[0]!, why: line(answer.why, 200) };
   } catch { signal.throwIfAborted(); return { song: songs[0]!, why: '' }; }
 }

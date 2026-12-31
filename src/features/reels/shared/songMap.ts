@@ -6,7 +6,7 @@ import { LEVEL_HOP_MS, QUIET_LEAD_MS } from '../../../shared/audioRhythm';
  */
 export type SongTurn = { /** Beats after the start. */ readonly afterBeats: number; /** How much louder it gets there, in dB. Below nothing is quieter. */ readonly db: number };
 export type SongEntry = { readonly id: string; /** Which beat of the song it is. */ readonly beat: number; readonly atMs: number; readonly turns: readonly SongTurn[]; /** Its level over the next minute, one value for every two bars, in dB against the whole song. */ readonly levels: readonly number[]; /** The song's own beginning. */ readonly opening?: true };
-export type SongMap = { readonly kind: 'song' | 'beat' | 'none'; readonly bpm: number; readonly beatsMs: readonly number[]; readonly songMs: number; readonly entries: readonly SongEntry[] };
+export type SongMap = { readonly kind: 'song' | 'beat' | 'none'; readonly bpm: number; readonly beatsMs: readonly number[]; readonly songMs: number; readonly entries: readonly SongEntry[]; /** How loud its louder parts are, in dB of full scale. */ readonly db?: number | undefined };
 
 const BAR = 4, MOST_ENTRIES = 8, AHEAD_MS = 75_000;
 /** A change of this many dB between the four bars before and the four after is heard as a new part. */
@@ -61,7 +61,8 @@ export function songMap(song: { readonly bpm: number; readonly beatsMs: readonly
   const worth = (entry: typeof entries[number]): number => (entry.opening ? 100 : 0) + Math.max(0, ...entry.turns.filter(turn => turn.afterBeats >= 12 && turn.afterBeats <= 110).map(turn => turn.db)) - entry.bar.atMs / 60_000;
   const kept = [...entries].sort((left, right) => worth(right) - worth(left)).slice(0, MOST_ENTRIES).sort((left, right) => left.bar.atMs - right.bar.atMs);
   const listed = kept.length ? kept : [{ bar: { beat: 0, atMs: heard[0] ?? 0, db: 0 }, turns: [], levels: [], opening: true as const }];
-  return { kind: 'song', bpm, beatsMs, songMs: song.songMs, entries: listed.map(({ bar, ...entry }, index) => ({ id: `S${index + 1}`, beat: bar.beat, atMs: bar.atMs, ...entry })) };
+  const loud = [...full].sort((left, right) => right - left), third = loud.slice(0, Math.max(1, Math.ceil(loud.length / 3)));
+  return { kind: 'song', db: Math.round(10 * Math.log10(third.reduce((sum, value) => sum + value, 0) / third.length + 1e-9)), bpm, beatsMs, songMs: song.songMs, entries: listed.map(({ bar, ...entry }, index) => ({ id: `S${index + 1}`, beat: bar.beat, atMs: bar.atMs, ...entry })) };
 }
 
 /** A pulse to measure shots with, for a built-in beat or for no music at all. */

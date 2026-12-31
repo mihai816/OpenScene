@@ -7,7 +7,10 @@ import { AssetLibraryStore } from '../src/main/assetLibraryStore';
 import type { FootageModel } from '../src/main/footageIndex';
 import { ProjectStore } from '../src/main/projectStore';
 import { watchTimes } from '../src/features/reels/main/footageLog';
+import type { FolderSongs } from '../src/features/reels/main/folderSongs';
 import { TemplateReelService } from '../src/features/reels/main/templateReelService';
+import { beatWav } from '../src/features/reels/shared/beatSynth';
+import { discoverFfmpeg } from '../src/main/ffmpegDiscovery';
 import type { DirectedReel } from '../src/features/reels/shared/reelDirection';
 import { REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
 import type { LocalProjectSnapshot } from '../src/shared/timelineTypes';
@@ -33,8 +36,8 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
-const service = (): TemplateReelService => new TemplateReelService({ directory: join(root, 'plans'), cacheDirectory: join(root, 'cache'), projects, openAsset: (projectId, assetId) => library.openPlaybackSource(projectId, assetId),
-  ffmpegPath: async () => 'ffmpeg', readFrames: async () => new Uint8Array(), readFlicker: async () => 0, readSound: async () => null, readVoice: async () => { onListen(); return null; }, readSharpness: async () => ({ fromMs: 0, values: [1] }), extractFrames: async () => [],
+const service = (over: Partial<ConstructorParameters<typeof TemplateReelService>[0]> = {}): TemplateReelService => new TemplateReelService({ ...over, directory: join(root, 'plans'), cacheDirectory: join(root, 'cache'), projects, openAsset: (projectId, assetId) => library.openPlaybackSource(projectId, assetId),
+  ffmpegPath: over.ffmpegPath ?? (async () => 'ffmpeg'), readFrames: async () => new Uint8Array(), readFlicker: async () => 0, readSound: async () => null, readVoice: async () => { onListen(); return null; }, readSharpness: async () => ({ fromMs: 0, values: [1] }), extractFrames: async () => [],
   extractSheet: async input => {
     if (broken) { const source = await library.openPlaybackSource(project.id, ids[Number(/\d/u.exec(broken)![0])]!); await source?.file.close(); if (source?.filePath === input.filePath) throw new Error('FFmpeg could not.'); }
     if (input.timestampsMs.some(at => at > picturesEndMs)) throw new Error('FFmpeg could not.');
@@ -149,6 +152,33 @@ describe('a reel directed by Claude', () => {
     const plan = ok(await service().plan({ projectId: project.id, templateId: REEL_DIRECTED }, director([]), live()));
     expect(plan.summary).toContain('Your song “Short song.mp3” could not be used');
   });
+
+  it('takes a song from the music folder when the project has none', async ({ skip }) => {
+    const found = await discoverFfmpeg();
+    if (found.kind === 'unavailable') return skip();
+    const path = join(root, 'mine.wav'), shown: string[] = [];
+    await writeFile(path, beatWav({ sound: 'sunny', bpm: 120, durationMs: 60_000, dropMs: 24_000 }));
+    let titles = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+    const folderSongs: FolderSongs = { list: () => titles.map(title => ({ id: title.toLowerCase(), title, by: 'Band', file: `${title}.wav` })), fileFor: async id => id === 'three' ? { path, name: 'Three.wav', discard: async () => undefined } : null };
+    const plain = director([]), handle = plain.handle as unknown as { invoke: (messages: readonly { readonly content: unknown }[], options: { localOllamaJsonSchema: { required: string[] } }) => Promise<unknown> };
+    const model = { ...plain, handle: { invoke: async (messages: readonly { readonly content: unknown }[], options: { localOllamaJsonSchema: { required: string[] } }) => {
+      if (options.localOllamaJsonSchema.required.includes('songs')) { shown.push(JSON.stringify(messages[1]!.content)); return new AIMessage(JSON.stringify({ songs: [3, 5, 99] })); }
+      return handle.invoke(messages, options);
+    } } } as unknown as FootageModel;
+    const reels = service({ folderSongs, ffmpegPath: async () => found.executablePath }), plan = ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED }, model, live()));
+    expect(shown[0]).toContain('Band - Eight');
+    expect(plan.summary).toContain('from your music folder: “Band - Three”');
+    const made = ok(await reels.create({ projectId: project.id, planId: plan.planId }, live())), child = (await projects.open(made.projectId))!;
+    expect(child.assets.filter(asset => asset.kind === 'audio').map(asset => asset.displayName)).toEqual(['Band - Three.wav']);
+    // The clips the reel was made from stay as they were.
+    expect((await projects.open(project.id))!.assets.filter(asset => asset.kind === 'audio')).toEqual([]);
+    // The next reel hears about it.
+    ok(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED, wish: 'Another one' }, model, live()));
+    expect(shown.at(-1)).toContain('Songs of the last reels');
+    // A song that is gone is said, and nothing is saved.
+    titles = [];
+    expect(await reels.plan({ projectId: project.id, templateId: REEL_DIRECTED }, model, live())).toMatchObject({ success: true });
+  }, 60_000);
 
   it('never looks at a part that was left out', async () => {
     await projects.saveLeftOut(project.id, new Map(ids.map(id => [id, [{ startMs: 0, endMs: 1_000 }]])));

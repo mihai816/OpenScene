@@ -15,6 +15,9 @@ import type { FootageModel } from '../src/main/footageIndex';
 import { invokeLocalChat } from '../src/main/localCliChat';
 import { readFlicker, readMotionFrames, readSharpness } from '../src/main/motionProfile';
 import { ProjectStore } from '../src/main/projectStore';
+import { MusicFolder } from '../src/features/music/main/musicFolder';
+import { createHearing } from '../src/features/reels/main/clipHearing';
+import { loadHearing } from '../src/features/reels/main/clipHearingWorker';
 import { TemplateReelService } from '../src/features/reels/main/templateReelService';
 import type { ReelApproachId } from '../src/features/reels/shared/reelApproaches';
 import { REEL_DIRECTED } from '../src/features/reels/shared/reelTemplateTypes';
@@ -28,6 +31,7 @@ import { CLAUDE_CODE_CHAT_MODEL_ID } from '../src/shared/agentChat';
  *   OPENSCENE_DIRECT=E:/trial/sets.json npx vitest run tests/directedReelTrial.test.ts
  *
  * The file is { out, model?, reels: [{ id, set, files: [paths or folders], song?, wish?, seconds?, approach?, shape?, versions? }] }.
+ * With `musicFolder`, a reel with `anySong` in a project without songs takes one from that folder.
  * Reels with the same `set` share one project, so its clips are imported and watched once. OPENSCENE_DIRECT_ONLY: ids,
  * separated by commas. OPENSCENE_DIRECT_PLAN=1 plans without exporting.
  */
@@ -36,12 +40,15 @@ const file = process.env.OPENSCENE_DIRECT, only = process.env.OPENSCENE_DIRECT_O
 
 describe.skipIf(!file)('directed reels', () => {
   it('makes every reel in the list', async () => {
-    const { out, model: modelName = 'opus', reels } = JSON.parse(await readFile(file!, 'utf8')) as { readonly out: string; readonly model?: string; readonly reels: readonly Wanted[] };
+    const { out, model: modelName = 'opus', musicFolder, reels } = JSON.parse(await readFile(file!, 'utf8')) as { readonly out: string; readonly model?: string; readonly musicFolder?: string; readonly reels: readonly Wanted[] };
     const found = await discoverFfmpeg();
     if (found.kind === 'unavailable') throw new Error(found.reason);
     const ffmpegPath = found.executablePath, root = join(out, 'store'), projects = new ProjectStore(join(root, 'projects')), assets = new AssetLibraryStore(join(root, 'projects'), projects), openAsset = (id: string, assetId: string) => assets.openPlaybackSource(id, assetId);
     const model = claudeFootageModel(`${CLAUDE_CODE_CHAT_MODEL_ID}/${modelName}`, () => true, async (...request) => { const started = Date.now(); try { return await invokeLocalChat(...request); } catch (error) { console.log(`DIRECT refused: ${(error as Error).message}`); throw error; } finally { console.log(`DIRECT asked for ${Math.round((Date.now() - started) / 1000)} s`); } }) as FootageModel;
+    const songs = new MusicFolder({ directory: root, ffmpegPath: async () => ffmpegPath }), net = await loadHearing(join(import.meta.dirname, '../resources/sound-model/yamnet.onnx')), hearing = createHearing(() => ({ hear: net, close: () => undefined }));
+    if (musicFolder) { await mkdir(root, { recursive: true }); await songs.choose(musicFolder); await songs.refresh(); }
     const service = new TemplateReelService({
+      hearClip: hearing.hear, ...(musicFolder ? { folderSongs: { list: () => songs.list(), fileFor: (id: string, signal: AbortSignal) => songs.fileFor(id, signal) } } : {}),
       directory: join(root, 'plans'), cacheDirectory: join(root, 'footage-index'), projects, openAsset, readFrames: readMotionFrames, readFlicker, readSharpness,
       readSound: async (path, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath: path, filePath, startMs: fromMs, endMs: fromMs + durationMs, signal }))?.full ?? null,
       readVoice: async (path, filePath, durationMs, signal, fromMs = 0) => (await readSoundEnergy({ ffmpegPath: path, filePath, startMs: fromMs, endMs: fromMs + durationMs, signal, band: VOICE_BAND }))?.full ?? null,

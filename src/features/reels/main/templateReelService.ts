@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { findBeats, LEVEL_HOP_MS, songStart, songStartAt, soundRangeDb } from '../../../shared/audioRhythm';
 import { beatWav } from '../shared/beatSynth';
@@ -15,7 +15,10 @@ import { isReelSignature, SIGNATURES_REMEMBERED, type ReelSignatureId } from '..
 import { pulse, songMap } from '../shared/songMap';
 import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
 import { quoted } from './askModel';
-import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies } from './directedReels';
+import type { HearClip } from './clipHearing';
+import { shortlistSongs, type FolderSongs } from './folderSongs';
+import { supportedAssetFormatForExtension } from '../../../main/assetLibrarySupport';
+import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies, type DirectedRequest } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
@@ -39,7 +42,9 @@ type Measured = { readonly motion: RepMotion; readonly flicker: number; /** Pict
 type Progress = (stage: ReelTemplateStage, percent?: number) => void;
 /** The loudest of every tenth of a second, which is fine enough to place a shout and small enough to keep. */
 /** How the last saved reels were told, beside their plans. */
-const RECENT_FILE = 'recent-reels.json';
+const RECENT_FILE = 'recent-reels.json', SONGS_FILE = 'recent-songs.json', SONGS_REMEMBERED = 6;
+/** Before the id of a song that is in the music folder and not in the project. */
+const FOLDER_SONG = 'folder:';
 type Told = { readonly approach: ReelApproachId; readonly signature: ReelSignatureId };
 const voiceLevels = (levels: readonly number[]): readonly number[] => {
   const per = VOICE_HOP_MS / LEVEL_HOP_MS;
@@ -71,6 +76,10 @@ type Dependencies = {
   readonly arrange?: (input: ArrangeInput) => Promise<Arranged>;
   /** What a directed reel needs to see its own draft. */
   readonly direct?: Pick<DirectedDependencies, 'closeLook' | 'drawEdit' | 'tile'> & { readonly still: typeof captureSourceFrame };
+  /** The person's music folder, for a directed reel in a project without a song. */
+  readonly folderSongs?: FolderSongs;
+  /** What is heard in a clip, or null when it cannot be told. */
+  readonly hearClip?: HearClip;
   /** The tempo of a song on Instagram, or null when it cannot be measured. */
   readonly songTempo?: (songId: string, signal: AbortSignal) => Promise<SongTempo | null>;
 };
@@ -81,7 +90,7 @@ type TemplatePlan = {
 };
 
 type DirectedPlan = Omit<TemplatePlan, 'kind' | 'story' | 'music'> & {
-  readonly kind: 'directed'; readonly reel: DirectedReel; readonly music: { readonly kind: 'none' } | { readonly kind: 'asset'; readonly assetId: string } | { readonly kind: 'beat'; readonly sound: ReelSoundId };
+  readonly kind: 'directed'; readonly reel: DirectedReel; readonly music: { readonly kind: 'none' } | { readonly kind: 'asset'; readonly assetId: string } | { readonly kind: 'beat'; readonly sound: ReelSoundId } | { /** A song of the person's music folder. It is copied into the new edit only. */ readonly kind: 'folder'; readonly songId: string; readonly name: string; readonly durationMs: number };
 };
 type Plan = TemplatePlan | DirectedPlan;
 
@@ -179,7 +188,7 @@ export class TemplateReelService {
     try {
       signal.throwIfAborted();
       await (this.tidied ??= this.tidy().catch(() => undefined));
-      const { direct, readVoice, readFrameRate, readFlicker, extractSheet } = this.deps;
+      const { direct, readVoice, readFrameRate, readFlicker, extractSheet, hearClip, folderSongs } = this.deps;
       if (!model || !direct || !isClaudeCodeModel(model.identity)) throw new TemplateReelError(whyNoModel ?? NEEDS_CLAUDE);
       const project = await this.deps.projects.open(input.projectId);
       if (!project) throw new TemplateReelError('Open the project first.');
@@ -196,19 +205,22 @@ export class TemplateReelService {
       const heard = found[0] ?? await this.music(project, input, ffmpegPath, signal);
       const unused = heard.kind === 'beat' && !input.musicAssetId && !input.sound ? project.assets.filter(asset => asset.kind === 'audio') : [];
       if (unused.length) notes.push(`${unused.length === 1 ? `Your song ${quoted(unused[0]!.displayName)}` : 'None of your songs'} could${unused.length === 1 ? ' not' : ''} be used, because a reel needs more than ${SHORTEST_SONG_MS / 1000} seconds of music with a steady beat. It was cut to a built-in beat instead.`);
+      const folder = heard.kind === 'beat' && !input.sound && folderSongs?.list().length ? folderSongs : null, lately = await this.songsLately();
       const sound = input.sound && input.sound !== 'none' ? input.sound : 'sunny', longestMs = (input.seconds ?? 60) * 1_300;
       const song = heard.kind === 'asset' ? songMap(heard.song) : heard.kind === 'instagram' ? pulse('none', heard.tempo?.bpm ?? 110, longestMs) : heard.kind === 'beat' ? pulse('beat', REEL_SOUNDS.find(item => item.id === sound)!.bpm, longestMs) : pulse('none', 110, longestMs);
       if (heard.kind === 'instagram') notes.push(heard.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       if (usable.length > clips.length) notes.push(`Only the ${REEL_DRAFT_CLIPS} longest parts of your videos were looked at.`);
-      const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readVoice, readFrameRate, readFlicker, extractSheet, ...direct }, {
+      const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readVoice, readFrameRate, readFlicker, extractSheet, ...(hearClip ? { hearClip } : {}), ...direct }, {
+        ...(folder ? { moreSongs: (about: string) => this.fromFolder(folder, about, input.wish?.trim() ?? '', lately, model, directory, ffmpegPath, signal) } : {}),
         project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach), ...await this.lately(),
         onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
       }).catch((error: unknown) => { signal.throwIfAborted(); throw error instanceof VisualCueError ? new TemplateReelError(error.message) : error; });
-      if (planned.songWhy) notes.push(`The song was chosen for your clips: ${quoted(planned.songWhy)}`);
-      const reel: DirectedReel = { ...planned.reel, notes: [...notes, ...planned.reel.notes] }, songId = planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
+      const fromFolder = planned.songId?.startsWith(FOLDER_SONG) ? planned.songId.slice(FOLDER_SONG.length) : null;
+      if (planned.songWhy || fromFolder) notes.push(`The song was chosen for your clips${fromFolder ? ` from your music folder: ${quoted(planned.songName)}.` : ':'}${planned.songWhy ? ` ${quoted(planned.songWhy)}` : ''}`);
+      const reel: DirectedReel = { ...planned.reel, notes: [...notes, ...planned.reel.notes] }, songId = fromFolder ? null : planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
       const plan: DirectedPlan = { version: 1, kind: 'directed', id: randomUUID(), projectId: project.id, revision: footageOf(project, directedAssets(reel), songId ?? undefined), createdAt: new Date().toISOString(), reel, words,
-        music: songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };
-      const { assets: held, stills } = placeholderStills(reel), checked = this.compile(plan, project.timeline, [...project.assets, beatAsset(plan, 'check', 0), ...held], 'check', stills);
+        music: fromFolder ? { kind: 'folder', songId: fromFolder, name: planned.songName, durationMs: planned.songMs } : songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };
+      const { assets: held, stills } = placeholderStills(reel), checked = this.compile(plan, project.timeline, [...project.assets, plan.music.kind === 'folder' ? folderAsset(plan, plan.music, 'check', 'audio/mpeg', 0) : beatAsset(plan, 'check', 0), ...held], 'check', stills);
       if (!checked.success) throw new TemplateReelError(checked.error);
       signal.throwIfAborted();
       await this.save(plan);
@@ -223,7 +235,7 @@ export class TemplateReelService {
 
   /** The same plan always gives the same timeline. */
   private compile(plan: Plan, timeline: LocalProjectSnapshot['timeline'], assets: readonly MediaAsset[], beatId: string, stills?: ReadonlyMap<string, string>): { readonly success: true; readonly timeline: LocalProjectSnapshot['timeline'] } | { readonly success: false; readonly error: string } {
-    return plan.kind === 'directed' ? compileDirection(plan.reel, plan.id, timeline, assets, plan.music.kind === 'none' ? null : { assetId: plan.music.kind === 'beat' ? beatId : plan.music.assetId }, plan.music.kind === 'beat', stills)
+    return plan.kind === 'directed' ? compileDirection(plan.reel, plan.id, timeline, assets, plan.music.kind === 'none' ? null : { assetId: plan.music.kind === 'asset' ? plan.music.assetId : beatId }, plan.music.kind === 'beat', stills)
       : compileStoryboard(plan.story, plan.id, timeline, assets, this.soundFor(plan, beatId));
   }
 
@@ -421,18 +433,20 @@ export class TemplateReelService {
     if (!asset || !lengthMs) throw new TemplateReelError('Choose an imported song from this project.');
     const opened = await this.deps.openAsset(project.id, asset.id);
     if (!opened) throw new TemplateReelError('The song is no longer available.');
-    try {
+    try { return await this.listen(opened.filePath, asset.id, asset.displayName, lengthMs, ffmpegPath, signal); } finally { await opened.file.close(); }
+  }
+  /** The beats of a song, and where a reel can start in it. Without its length, that is as far as it was listened to. */
+  private async listen(filePath: string, assetId: string, name: string, knownMs: number | undefined, ffmpegPath: string, signal: AbortSignal) {
       // The beats of the whole song, because a reel may run past the part in which its start is looked for.
-      const whole = await readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: 0, endMs: Math.min(lengthMs, SONG_READ_MS), signal });
+      const whole = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(knownMs ?? Infinity, SONG_READ_MS), signal }), lengthMs = knownMs ?? (whole?.full.length ?? 0) * LEVEL_HOP_MS;
       const beats = whole && findBeats(whole.bass, whole.full), hops = SONG_START_MS / LEVEL_HOP_MS, energy = whole && { bass: whole.bass.slice(0, hops), full: whole.full.slice(0, hops) };
       if (!beats) throw new TemplateReelError('No steady beat was found in that song. Choose another one, or use a built-in beat.');
       // Half and double time read the same to a listener, and a middle tempo cuts best.
       const bpm = beats.bpm < 85 ? beats.bpm * 2 : beats.bpm > 170 ? beats.bpm / 2 : beats.bpm;
       // Where a reel starts is looked for in the part whose loudness is kept.
       const early = beats.beatsMs.filter(at => at < SONG_START_MS);
-      return { kind: 'asset', assetId: asset.id, bpm, lengthMs, beatsMs: beats.beatsMs, song: { assetId: asset.id, name: asset.displayName, bpm, songMs: lengthMs, beatsMs: beats.beatsMs, energy: energy! },
-        start: (story, hitAtMs) => { const picture = { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }; return (hitAtMs === undefined ? null : songStartAt(energy!, early, hitAtMs, picture)) ?? songStart(energy!, early, picture); } };
-    } finally { await opened.file.close(); }
+      return { kind: 'asset' as const, assetId, bpm, lengthMs, beatsMs: beats.beatsMs, song: { assetId, name, bpm, songMs: lengthMs, beatsMs: beats.beatsMs, energy: energy! },
+        start: (story: Storyboard, hitAtMs?: number) => { const picture = { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }; return (hitAtMs === undefined ? null : songStartAt(energy!, early, hitAtMs, picture)) ?? songStart(energy!, early, picture); } };
   }
 
   /** The file of a clip, and where in it the clip starts. All other times count from there. */
@@ -812,6 +826,11 @@ export class TemplateReelService {
           const bytes = beatWav(plan.kind === 'directed' ? { sound: plan.music.sound, bpm: plan.reel.bpm, durationMs: plan.reel.durationMs, dropMs: plan.reel.peakMs } : { sound: plan.story.sound, bpm: plan.story.bpm, durationMs: plan.story.durationMs, dropMs: plan.story.dropMs, accents: plan.story.accents }), path = join(directory, 'beat.wav');
           await writeFile(path, bytes, { mode: 0o600 });
           music = { asset: beatAsset(plan, randomUUID(), bytes.byteLength), path };
+        } else if (plan.music.kind === 'folder') {
+          const file = await this.deps.folderSongs?.fileFor(plan.music.songId, signal).catch(() => { signal.throwIfAborted(); return null; });
+          if (!file) throw new TemplateReelError(`The song ${quoted(plan.music.name)} is no longer in your music folder. Make the reel again.`);
+          discards.push(file.discard);
+          music = { asset: folderAsset(plan, plan.music, randomUUID(), supportedAssetFormatForExtension(extname(file.path).toLowerCase(), 'audio')!.mimeType, (await stat(file.path)).size, extname(file.path).toLowerCase()), path: file.path };
         }
         const frozen = plan.kind === 'directed' ? await this.stills(plan, signal) : new Map<string, FrozenFrame>();
         for (const { discard } of frozen.values()) discards.push(discard);
@@ -823,6 +842,7 @@ export class TemplateReelService {
           beforeEdit: source => { if (footageOf(source, plan.kind === 'directed' ? directedAssets(plan.reel) : plan.story.shots.map(shot => shot.assetId), plan.music.kind === 'asset' ? plan.music.assetId : undefined) !== plan.revision) throw new TemplateReelError('A video of this reel was removed or changed after the plan was made. Plan the reel again.'); } });
         childId = child.id;
         if (plan.kind === 'directed' && plan.reel.signature) await this.remember({ approach: plan.reel.approach, signature: plan.reel.signature });
+        if (plan.music.kind === 'folder') await this.rememberSong(plan.music.name);
         this.deps.onChildSaved?.(child.id);
       }
       const saved = await this.deps.projects.open(childId);
@@ -846,6 +866,24 @@ export class TemplateReelService {
   private async remember(reel: Told): Promise<void> {
     // A reel that is saved is never lost over a note about it.
     await writeFile(join(this.deps.directory, RECENT_FILE), JSON.stringify([...await this.told(), reel].slice(-SIGNATURES_REMEMBERED)), { mode: 0o600 }).catch(() => undefined);
+  }
+
+  private async songsLately(): Promise<readonly string[]> {
+    try { const kept = JSON.parse(await readFile(join(this.deps.directory, SONGS_FILE), 'utf8')) as unknown; return Array.isArray(kept) ? kept.filter((item): item is string => typeof item === 'string').slice(-SONGS_REMEMBERED) : []; } catch { return []; }
+  }
+  private async rememberSong(name: string): Promise<void> {
+    await writeFile(join(this.deps.directory, SONGS_FILE), JSON.stringify([...await this.songsLately(), name].slice(-SONGS_REMEMBERED)), { mode: 0o600 }).catch(() => undefined);
+  }
+  /** Songs of the music folder that could belong to these pictures, listened to. None is better than a reel that fails over them. */
+  private async fromFolder(folder: FolderSongs, about: string, wish: string, lately: readonly string[], model: FootageModel, directory: string, ffmpegPath: string, signal: AbortSignal): Promise<DirectedRequest['songs']> {
+    const songs = folder.list(), ids = await shortlistSongs({ songs, about, wish, lately, model, directory, signal }).catch(() => { signal.throwIfAborted(); return []; });
+    return (await Promise.all(ids.map(async id => {
+      const song = songs.find(item => item.id === id)!, file = await folder.fileFor(id, signal).catch(() => null);
+      signal.throwIfAborted();
+      if (!file) return [];
+      try { const heard = await this.listen(file.path, `${FOLDER_SONG}${id}`, song.by ? `${song.by} - ${song.title}` : song.title, undefined, ffmpegPath, signal); return heard.lengthMs > SHORTEST_SONG_MS ? [{ assetId: `${FOLDER_SONG}${id}`, name: heard.song.name, map: songMap(heard.song), songMs: heard.lengthMs }] : []; }
+      catch { signal.throwIfAborted(); return []; } finally { await file.discard(); }
+    }))).flat();
   }
 
   /** The pictures at which a directed reel stands still, by shot. */
@@ -902,6 +940,10 @@ function beatAsset(plan: Plan, id: string, byteLength: number): MediaAsset {
   const { bpm, durationMs } = plan.kind === 'directed' ? plan.reel : plan.story, soundId = plan.kind === 'directed' ? plan.music.kind === 'beat' ? plan.music.sound : 'sunny' : plan.story.sound;
   const now = plan.createdAt, label = REEL_SOUNDS.find(sound => sound.id === soundId)!.label;
   return { id, displayName: `${label} ${Math.round(bpm)} BPM.wav`, projectRelativePath: `assets/${id}/original.wav`, kind: 'audio', mimeType: 'audio/wav', byteLength: byteLength || 1, metadata: { durationMs }, createdAt: now, updatedAt: now };
+}
+
+function folderAsset(plan: Plan, song: { readonly name: string; readonly durationMs: number }, id: string, mimeType: string, byteLength: number, extension = '.mp3'): MediaAsset {
+  return { id, displayName: `${song.name}${extension}`, projectRelativePath: `assets/${id}/original${extension}`, kind: 'audio', mimeType, byteLength: byteLength || 1, metadata: { durationMs: song.durationMs }, createdAt: plan.createdAt, updatedAt: plan.createdAt };
 }
 
 /** Hardest points, rests and what lies between, spread over the whole set. */

@@ -36,6 +36,9 @@ extraResources:
   # Finds and compares faces for Remove people, with the licences of both networks.
   - from: resources/face-models
     to: face-models
+  # Tells talk and music in the clips apart for reels, with its licence.
+  - from: resources/sound-model
+    to: sound-model
   - from: scripts/install-transcription-runtime-linux.sh
     to: scripts/install-transcription-runtime-linux.sh
   - from: scripts/install-transcription-runtime.sh

@@ -23,6 +23,7 @@ export function createMusic(app: AppContext, account: InstagramAccount) {
       const ffmpeg = await ffmpegPath();
       return ffmpeg === null ? null : instagramSongTempo(instagram.preview, soundId, ffmpeg, signal);
     },
+    folderSongs: { list: () => folder.list(), fileFor: (id: string, signal: AbortSignal) => folder.fileFor(id, signal) },
     load: () => folder.load(),
     registerIpc(): void {
       for (const action of ['list', 'preview', 'open'] as const) {
