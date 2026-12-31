@@ -36,13 +36,18 @@ When a plan still has a mistake after it was sent back twice, the shot that is w
 
 At the end Claude looks once more at the first and last picture of every shot. When a head leaves the picture, something covers the camera or the camera swings away, the shot is moved a little in its clip. The cuts stay on the beat, and the great instant is never moved.
 
+What goes wrong is said, not hidden: a file that cannot be read is left out and named, and so is a song that is too short or has no steady beat. Three clips, or one, are enough. The reel is then shorter: about 10 to 20 seconds from one recording.
+
 **How this was checked**, on 31 December 2026, branch `feat/reel-director`:
 
 - Automated tests with a stand-in model cover planning, corrections, the draft it looks at, saving, left-out parts and the messages.
 - Real reels were directed by Claude Opus through the same service as the app, without its window, from seven kinds of footage: a car trip, snow, a city trip, a night out, a gym, a track day and a long city drive. The last two were first used after the engine was finished, to see that it does not only fit the clips it was built with. Each reel had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
 - The last look was compared on one plan, with and without it. It moved four of fourteen shots, and the three bad edges seen before were gone. Most of the trial reels were made before it was added.
+- Awkward cases were directed too: one clip of 14 seconds, one long recording, three phone clips, no song, and unrelated upright and wide clips together.
+- A separate review of the whole branch found twelve faults. They were fixed. Most of the fixes have a test; stopping the drawing of a draft was only read through.
+- The page was drawn on its own in a browser without a window, with invented clips: ready, running, done, failed, empty, light and in Korean.
 - Planning took three to twelve minutes, with other work running on the computer.
-- **Not checked:** the page in the app window, a reel heard and scored by the person who asked for it, and other computers.
+- **Not checked:** the page inside the running app, a reel heard and scored by the person who asked for it, and other computers.
 
 The reasons behind it, and what is not built, are in [Directed reels](planning/2026-12-31-directed-reels.md).
 
