@@ -1043,7 +1043,7 @@ export class OpenVideoMcpServer {
     description:
       'Put a transition on the cut nearest a moment, or take one off. A transition needs two clips that ' +
       'touch on the same video track, and has to fit inside both — it is refused otherwise rather than ' +
-      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black; zoom and whip keep the cut and carry a fast movement across it. ' +
+      'shortened silently. crossfade dissolves directly between the two pictures; fade and dipToBlack pass through black; zoom and whip keep the cut and carry a fast movement across it; slideLeft, slideRight, slideUp and slideDown push the last picture out with the next one, and defocus goes out of focus and back, both best at 0.7 to 1.2 seconds. ' +
       'This changes a saved project and requires explicit user approval.',
     input: z.object({
       projectId: z.string().min(1),

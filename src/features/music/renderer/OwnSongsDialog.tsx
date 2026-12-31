@@ -107,7 +107,7 @@ export function OwnSongsDialog({ editor, onClose, chosenId, onChoose }: { readon
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="instagram-songs-dialog" aria-describedby={undefined}>
       <DialogTitle>{t('My songs')}</DialogTitle>
-      <p className="instagram-songs__note">{t('The song you use is put into every short and is in the saved file. Only post music you may use.')}</p>
+      <p className="instagram-songs__note">{t('The song you use becomes part of the finished video. Only post music you may use.')}</p>
       {editor.project && <OwnSongs editor={editor} chosenId={chosenId} onChoose={onChoose} onDone={onClose} />}
     </DialogContent>
   </Dialog>;

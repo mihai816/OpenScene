@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { app as electronApp, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { notifyProjectTimelineChanged, requireFfmpeg, type AppContext } from '../../../main/appContext';
 import { readSoundEnergy, VOICE_BAND } from '../../../main/audioAnalysis';
@@ -8,11 +8,15 @@ import { FootageIndexer } from '../../../main/footageIndex';
 import { fail, ok } from '../../../main/ipcResponses';
 import { measureVideoSource } from '../../../main/measureVideoSource';
 import { readFlicker, readMotionFrames, readSharpness } from '../../../main/motionProfile';
-import { extractContactSheet, extractVideoFrames, tileFrames } from '../../../main/videoFrameAnalysis';
+import { captureSourceFrame } from '../../../main/freezeFrame';
+import { extractCloseLook, extractContactSheet, extractVideoFrames, tileFrames } from '../../../main/videoFrameAnalysis';
 import { IPC_CHANNELS } from '../../../shared/ipc';
 import type { SongTempo } from '../../music/main/instagramSongTempo';
 import { parseReelReviewInput } from '../shared/reelReview';
 import { parseReelTemplateStart } from '../shared/reelTemplateTypes';
+import { createHearing, openListener } from './clipHearing';
+import hearingWorkerPath from './clipHearingWorker?modulePath';
+import type { FolderSongs } from './folderSongs';
 import { createReelTools, REEL_CREATE_TOOL, reelNextStep } from './reelAgentTools';
 import { createReelArranger } from './reelArranger';
 import { ReelPreviewService, renderSmallVideo } from './reelPreview';
@@ -21,7 +25,7 @@ import { ReelService } from './reelService';
 import { TemplateReelError, TemplateReelService } from './templateReelService';
 
 /** Reels made from templates or planned with the agent, their small previews and their review. */
-export function createReels(app: AppContext, songTempo: (soundId: string, signal: AbortSignal) => Promise<SongTempo | null>) {
+export function createReels(app: AppContext, songTempo: (soundId: string, signal: AbortSignal) => Promise<SongTempo | null>, folderSongs: FolderSongs) {
   const { projects, assets, transcription, footage } = app;
   const plansDirectory = join(app.userData, 'reel-plans'), indexDirectory = join(app.userData, 'footage-index');
   const openAsset = (projectId: string, assetId: string) => assets.openPlaybackSource(projectId, assetId);
@@ -50,8 +54,10 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
     })
   });
 
+  // Tells talk, laughter and music apart on this computer. The sound itself is never sent anywhere.
+  const hearing = createHearing(() => openListener(hearingWorkerPath, join(electronApp.isPackaged ? join(process.resourcesPath, 'sound-model') : join(electronApp.getAppPath(), 'resources', 'sound-model'), 'yamnet.onnx')));
   const templates = new TemplateReelService({
-    songTempo, directory: plansDirectory, cacheDirectory: indexDirectory, projects, onChildSaved: notifyProjectTimelineChanged, openAsset,
+    songTempo, folderSongs, hearClip: hearing.hear, directory: plansDirectory, cacheDirectory: indexDirectory, projects, onChildSaved: notifyProjectTimelineChanged, openAsset,
     readFrames: readMotionFrames, readFlicker, readSharpness, extractFrames: extractVideoFrames, extractSheet: extractContactSheet,
     readFrameRate: async (ffmpegPath, filePath) => (await measureExportedFile({ ffmpegPath, filePath }))?.frameRate ?? null,
     readSound: (ffmpegPath, filePath, durationMs, signal, fromMs) => readSound(ffmpegPath, filePath, durationMs, signal, fromMs),
@@ -60,6 +66,7 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
       const heard = await transcription.transcribeWords({ projectId, assetId: song.assetId, startMs: 0, endMs: Math.min(song.songMs, 180_000), language: 'auto', signal });
       return heard.success ? heard.cues.map(cue => ({ atMs: cue.startMs, text: cue.text })) : null;
     } }),
+    direct: { tile: tileFrames, closeLook: extractCloseLook, still: captureSourceFrame, drawEdit: async (project, timestampsMs, signal) => { const drawn = await renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs, signal }); return drawn.success ? drawn.frames : null; } },
     ffmpegPath: () => requireFfmpeg(() => new TemplateReelError(setUpFfmpeg))
   });
 
@@ -100,6 +107,6 @@ export function createReels(app: AppContext, songTempo: (soundId: string, signal
       ? await templates.describe(args.projectId, args.planId) ?? planned.describe(args.projectId, args.planId) : null,
     nextStep: reelNextStep,
     openPreview: (id: string) => previews.open(id),
-    shutdown: () => Promise.allSettled([previews.dispose(), Promise.resolve(templates.shutdown())])
+    shutdown: () => Promise.allSettled([previews.dispose(), Promise.resolve(templates.shutdown()), Promise.resolve(hearing.close())])
   };
 }

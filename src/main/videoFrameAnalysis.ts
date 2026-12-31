@@ -172,21 +172,31 @@ function numberBoxes(value: number, frame: number): string[] {
 }
 
 /** One picture with numbered frames in rows. A model that runs on this computer pays per picture, so one sheet is far quicker than its frames. */
-export async function extractContactSheet(input: ExtractFramesInput & { readonly columns: number; /** Only this share of the height, from the top. */ readonly keepTop?: number }): Promise<ContactSheet | null> {
-  const { ffmpegPath, columns, keepTop } = input;
-  return tileFrames({ ffmpegPath, frames: await extractVideoFrames(input), columns, ...(keepTop ? { keepTop } : {}) });
+export async function extractContactSheet(input: ExtractFramesInput & { readonly columns: number; /** Only this share of the height, from the top. */ readonly keepTop?: number; readonly numbers?: boolean }): Promise<ContactSheet | null> {
+  const { ffmpegPath, columns, keepTop, numbers } = input;
+  return tileFrames({ ffmpegPath, frames: await extractVideoFrames(input), columns, ...(keepTop ? { keepTop } : {}), ...(numbers === undefined ? {} : { numbers }) });
+}
+
+/** A square part of one picture of the file, so that a person or a model can see whether it is sharp. The size and the middle of the part are in pixels and in parts of the picture. */
+export async function extractCloseLook(input: { readonly ffmpegPath: string; readonly filePath: string; readonly timeMs: number; readonly sizePx: number; readonly at: { readonly x: number; readonly y: number }; readonly widthPx: number }): Promise<ExtractedFrame | null> {
+  const workDir = await mkdtemp(join(tmpdir(), 'openvideo-look-')), outFile = join(workDir, 'look.jpg');
+  try {
+    const side = `'min(${Math.round(input.sizePx)},min(iw,ih))'`;
+    await runFfmpeg(input.ffmpegPath, ['-ss', (input.timeMs / 1000).toFixed(3), '-i', input.filePath, '-frames:v', '1', '-vf', `crop=${side}:${side}:'clip(${input.at.x.toFixed(4)}*iw-ow/2,0,iw-ow)':'clip(${input.at.y.toFixed(4)}*ih-oh/2,0,ih-oh)',scale=${input.widthPx}:${input.widthPx},format=yuvj420p`, '-q:v', '3', '-y', outFile], 'Close look');
+    return await readFile(outFile).then(data => ({ timeMs: input.timeMs, jpegBase64: data.toString('base64') }), () => null);
+  } finally { await rm(workDir, { recursive: true, force: true }).catch(() => undefined); }
 }
 
 /** The same sheet from pictures that are already there. */
-export async function tileFrames(input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly keepTop?: number; readonly widthPx?: number; readonly numbers?: boolean }): Promise<ContactSheet | null> {
-  const { frames } = input;
+export async function tileFrames(input: { readonly ffmpegPath: string; readonly frames: readonly ExtractedFrame[]; readonly columns: number; readonly keepTop?: number; readonly widthPx?: number; /** Counted from one, or the number of each picture. */ readonly numbers?: boolean | readonly number[] }): Promise<ContactSheet | null> {
+  const { frames, numbers } = input;
   if (frames.length === 0) return null;
   const workDir = await mkdtemp(join(tmpdir(), 'openvideo-sheet-'));
   try {
     await Promise.all(frames.map((frame, index) => writeFile(join(workDir, `frame-${index}.jpg`), Buffer.from(frame.jpegBase64, 'base64'))));
     const columns = Math.min(input.columns, frames.length), outFile = join(workDir, 'sheet.jpg');
     await runFfmpeg(input.ffmpegPath, ['-start_number', '0', '-i', join(workDir, 'frame-%d.jpg'),
-      '-vf', [...(input.widthPx ? [`scale=${input.widthPx}:-2`] : []), ...(input.numbers === false ? [] : frames).flatMap((_, index) => numberBoxes(index + 1, index)), ...(input.keepTop ? [`crop=iw:trunc(ih*${input.keepTop}/2)*2:0:0`] : []), `tile=${columns}x${Math.ceil(frames.length / columns)}:padding=6:color=white`].join(','), '-frames:v', '1', '-q:v', '5', '-y', outFile], 'Contact sheet');
+      '-vf', [...(input.widthPx ? [`scale=${input.widthPx}:-2`] : []), ...(numbers === false ? [] : frames).flatMap((_, index) => numberBoxes(Array.isArray(numbers) ? numbers[index]! as number : index + 1, index)), ...(input.keepTop ? [`crop=iw:trunc(ih*${input.keepTop}/2)*2:0:0`] : []), `tile=${columns}x${Math.ceil(frames.length / columns)}:padding=6:color=white`].join(','), '-frames:v', '1', '-q:v', '5', '-y', outFile], 'Contact sheet');
     return { jpegBase64: (await readFile(outFile)).toString('base64'), timesMs: frames.map(frame => frame.timeMs) };
   } finally { await rm(workDir, { recursive: true, force: true }); }
 }

@@ -21,11 +21,13 @@ export type EditedFramesResult =
   | { readonly success: true; readonly output: OutputFrame; readonly frames: readonly ExtractedFrame[] }
   | { readonly success: false; readonly error: string };
 
-function run(executablePath: string, args: readonly string[]): Promise<boolean> {
+function run(executablePath: string, args: readonly string[], signal?: AbortSignal): Promise<boolean> {
   return new Promise((done) => {
     const child = localProcesses.launch(() => spawn(executablePath, [...args], { shell: false, windowsHide: true, stdio: 'ignore' }));
     const timeout = setTimeout(() => { child.kill('SIGKILL'); }, FRAME_TIMEOUT_MS);
-    const finish = (ok: boolean) => { clearTimeout(timeout); done(ok); };
+    const stop = () => { child.kill('SIGKILL'); };
+    signal?.addEventListener('abort', stop, { once: true });
+    const finish = (ok: boolean) => { clearTimeout(timeout); signal?.removeEventListener('abort', stop); done(ok); };
     child.once('error', () => finish(false));
     child.once('close', (code) => finish(code === 0));
   });
@@ -55,6 +57,7 @@ export async function renderEditedFrames(input: {
   readonly project: LocalProjectSnapshot;
   readonly projectDirectory: string;
   readonly timestampsMs: readonly number[];
+  readonly signal?: AbortSignal;
 }): Promise<EditedFramesResult> {
   const ffmpeg = await discoverFfmpeg();
   if (ffmpeg.kind === 'unavailable') return { success: false, error: 'FFmpeg is unavailable. Check FFmpeg readiness in Settings → Local Tools.' };
@@ -72,14 +75,14 @@ export async function renderEditedFrames(input: {
     const frames: (ExtractedFrame | null)[] = input.timestampsMs.map(() => null);
     let next = 0;
     const worker = async (): Promise<void> => {
-      for (let index = next++; index < input.timestampsMs.length; index = next++) {
+      for (let index = next++; index < input.timestampsMs.length && !input.signal?.aborted; index = next++) {
         const timeMs = input.timestampsMs[index]!;
         const outputPath = join(directory, `frame-${index}.jpg`);
         const { args } = compileFfmpegTimeline({
           timeline: project.timeline, assetPaths, stillAssetIds, assetSizes, ...fonts, outputPath, ...output, frameRate: EXPORT_DEFAULTS.frameRate, frameAtMs: timeMs
         });
         const ready = await moveLongFilterToScript(ffmpeg.executablePath, args, join(directory, `graph-${index}.txt`));
-        if (await run(ffmpeg.executablePath, ready)) {
+        if (await run(ffmpeg.executablePath, ready, input.signal)) {
           const image = await readFile(outputPath).catch(() => null);
           if (image) frames[index] = { timeMs, jpegBase64: image.toString('base64') };
         }

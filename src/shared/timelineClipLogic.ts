@@ -2,6 +2,7 @@ import { clipTimelineEndMs, sortTimelineClips, sourceTimeMsAt } from './timeline
 import { clipEffectsEqual, hasOnlyClipEffectKeys, isValidClipEffects, normalizeClipEffects } from './timelineEffects';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
 import { sliceKeyframes } from './clipKeyframes';
+import { panelOfPiece } from './clipPanel';
 import { parseClipKeyframes } from './timelineMetadataValidators';
 import type {
   MoveClipInput,
@@ -238,12 +239,14 @@ export function splitClip(timeline: TimelineDocument, input: SplitClipInput): Ti
   const sourceSplitMs = sourceTimeMsAt(located.clip, input.atMs);
   const leftClip = {
     ...located.clip,
+    effects: panelOfPiece(located.clip.effects, true, false),
     sourceEndMs: sourceSplitMs,
     keyframes: sliceKeyframes(located.clip.keyframes, located.clip.timelineStartMs, input.atMs)
   };
   const rightClip = {
     ...located.clip,
     id: input.rightClipId,
+    effects: panelOfPiece(located.clip.effects, false, true),
     timelineStartMs: input.atMs,
     sourceStartMs: sourceSplitMs,
     keyframes: sliceKeyframes(located.clip.keyframes, input.atMs, clipTimelineEndMs(located.clip))

@@ -18,7 +18,9 @@ The editing flow is natural-language requests â†’ precise Timeline refinement â†
 - [The list of edits](edit-list.md): pictures, stars, export marks and cleaning up old edits.
 - [Clips from footage without speech](visual-cue-clips.md): gym, sport and other action, picked by a description of what to look for.
 - [Remove people](remove-people.md): leave people you choose out of a project, or keep only some of them, without cutting the files.
+- [Reel guide](reel-guide.md): what to film and what to set for each kind of clips, to get a good reel on the first try.
 - [Reel templates](reel-templates.md): finished upright reels from imported clips, with or without a model, the Feel-good reel format, how a wide video sits in the upright frame, the reel recipe for uplifting reels made the same way every time, and a script that tries it on real footage.
+- [Directed reels](planning/2026-12-31-directed-reels.md): how Claude directs a reel without a template, the nine ways to tell it, and what is not built.
 - [Remove flicker](remove-flicker.md): even out lamps that flicker or change colour.
 - [Muscle looks](muscle-looks.md): filters and sliders that bring out muscle definition.
 - [Added fonts](added-fonts.md): using a font file in titles and captions.

@@ -1,5 +1,6 @@
 import { sliceCaption } from './captionWords';
 import { sliceKeyframes } from './clipKeyframes';
+import { panelOfPiece } from './clipPanel';
 import { clipTimelineEndMs, sourceTimeMsAt } from './timelineClipGeometry';
 import { timelineDurationMs } from './timelineLogic';
 import { pruneInvalidTransitions } from './timelineMetadataLogic';
@@ -44,6 +45,7 @@ export function retainTimelineRanges(timeline: TimelineDocument, ranges: readonl
       return [{
         ...clip,
         id,
+        effects: panelOfPiece(clip.effects, startMs === clip.timelineStartMs, endMs === clipTimelineEndMs(clip)),
         timelineStartMs: startMs + cut.shift,
         sourceStartMs: sourceTimeMsAt(clip, startMs),
         sourceEndMs: Math.min(sourceTimeMsAt(clip, endMs), clip.sourceEndMs),

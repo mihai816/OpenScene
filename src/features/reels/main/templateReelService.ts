@@ -1,20 +1,31 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { findBeats, LEVEL_HOP_MS, songStart, songStartAt, soundRangeDb } from '../../../shared/audioRhythm';
 import { beatWav } from '../shared/beatSynth';
 import { findRepMotion, type Rep, type RepMotion } from '../../../shared/repMotion';
 import { compileStoryboard } from '../shared/reelStoryboard';
 import { mixClipSound, needsModel, onBeatsOf, onSongBeats, bestReps, planReelTemplate, thingsToChoose, REEL_SOUNDS, REEL_TEMPLATES, reelTemplate, sameCamera, turnedSound, VOICE_HOP_MS, withoutSteadySound, type ClipFacts, type ReelLook, type ReelSoundId, type ReelTemplate, type ReelTemplateId, type Storyboard, type TemplateChoices } from '../shared/reelTemplates';
-import { isReelDraft, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
+import { isReelDraft, REEL_DIRECTED, SHORTEST_SONG_MS, REEL_DRAFT_CLIPS, REEL_TEMPLATE_CLIPS, type ReelResult, type ReelTemplateJob, type ReelTemplateStage, type ReelTemplateStartInput, type ReelWords, type TemplateReelInput } from '../shared/reelTemplateTypes';
+import { isReelApproach, reelApproach, type ReelApproachId } from '../shared/reelApproaches';
+import { compileDirection, placeholderStills, type DirectedReel } from '../shared/reelDirection';
+import { isReelSignature, SIGNATURES_REMEMBERED, type ReelSignatureId } from '../shared/reelSignatures';
+import { pulse, songMap } from '../shared/songMap';
+import type { captureSourceFrame, FrozenFrame } from '../../../main/freezeFrame';
+import { quoted } from './askModel';
+import type { HearClip } from './clipHearing';
+import { folderSongName, shortlistSongs, type FolderSongs } from './folderSongs';
+import { supportedAssetFormatForExtension } from '../../../main/assetLibrarySupport';
+import { describeDirected, directedAssets, directedKey, planDirectedReel, NEEDS_CLAUDE, type DirectedDependencies, type DirectedRequest } from './directedReels';
 import { frameStory } from '../shared/reelFraming';
 import { FEEL_GOOD_CAPTION, feelGoodWish, gentleSound, kindEnding, kindHooks, REEL_FEEL_GOOD, type ReelVoice } from '../shared/reelVoice';
 import { timelineDurationMs } from '../../../shared/timelineLogic';
 import { fairShare, sourceOfClip, usableClips } from '../../../shared/usableFootage';
 import type { LocalProjectSnapshot, MediaAsset } from '../../../shared/timelineTypes';
 import { isPlainRecord } from '../../../shared/timelineValidationPrimitives';
+import { isClaudeCodeModel } from '../../../main/claudeFootageModel';
 import { levelsDb, readSoundEnergy } from '../../../main/audioAnalysis';
 import type { FootageModel } from '../../../main/footageIndex';
 import type { SongTempo } from '../../music/main/instagramSongTempo';
@@ -30,6 +41,11 @@ type Cast = { readonly people: ReadonlyMap<string, CastMember>; readonly words: 
 type Measured = { readonly motion: RepMotion; readonly flicker: number; /** Pictures a second in the file. */ readonly frameRate?: number; readonly soundRange?: number; /** Voices and knocks in its sound, in dB, ten values a second. */ readonly voice?: readonly number[] };
 type Progress = (stage: ReelTemplateStage, percent?: number) => void;
 /** The loudest of every tenth of a second, which is fine enough to place a shout and small enough to keep. */
+/** How the last saved reels were told, beside their plans. */
+const RECENT_FILE = 'recent-reels.json', SONGS_FILE = 'recent-songs.json', SONGS_REMEMBERED = 6;
+/** Before the id of a song that is in the music folder and not in the project. */
+const FOLDER_SONG = 'folder:';
+type Told = { readonly approach: ReelApproachId; readonly signature: ReelSignatureId };
 const voiceLevels = (levels: readonly number[]): readonly number[] => {
   const per = VOICE_HOP_MS / LEVEL_HOP_MS;
   return Array.from({ length: Math.floor(levels.length / per) }, (_, index) => Math.round(Math.max(...levels.slice(index * per, (index + 1) * per)) * 10) / 10);
@@ -58,6 +74,12 @@ type Dependencies = {
    * the order it was filmed is there to start from, and stays when there is no better one.
    */
   readonly arrange?: (input: ArrangeInput) => Promise<Arranged>;
+  /** What a directed reel needs to see its own draft. */
+  readonly direct?: Pick<DirectedDependencies, 'closeLook' | 'drawEdit' | 'tile'> & { readonly still: typeof captureSourceFrame };
+  /** The person's music folder, for a directed reel in a project without a song. */
+  readonly folderSongs?: FolderSongs;
+  /** What is heard in a clip, or null when it cannot be told. */
+  readonly hearClip?: HearClip;
   /** The tempo of a song on Instagram, or null when it cannot be measured. */
   readonly songTempo?: (songId: string, signal: AbortSignal) => Promise<SongTempo | null>;
 };
@@ -66,6 +88,11 @@ type TemplatePlan = {
   readonly version: 1; readonly kind: 'template'; readonly id: string; readonly projectId: string; readonly revision: string; readonly createdAt: string;
   readonly story: Storyboard; readonly music: { readonly kind: 'beat' } | { readonly kind: 'none' } | { readonly kind: 'asset'; readonly assetId: string; readonly startMs: number }; readonly words: ReelWords | null;
 };
+
+type DirectedPlan = Omit<TemplatePlan, 'kind' | 'story' | 'music'> & {
+  readonly kind: 'directed'; readonly reel: DirectedReel; readonly music: { readonly kind: 'none' } | { readonly kind: 'asset'; readonly assetId: string } | { readonly kind: 'beat'; readonly sound: ReelSoundId } | { /** A song of the person's music folder. It is copied into the new edit only. */ readonly kind: 'folder'; readonly songId: string; readonly name: string; readonly durationMs: number };
+};
+type Plan = TemplatePlan | DirectedPlan;
 
 export class TemplateReelError extends Error {}
 const PLAN_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
@@ -76,6 +103,8 @@ const SONG_READ_MS = 420_000, SONG_START_MS = 180_000;
 const CAST_VERSION = 38;
 const GLANCE_VERSION = 26;
 const NOTES_VERSION = 1, NOTES_CLIPS = 10;
+/** With more songs than this in a project, the first ones are listened to. */
+const REEL_SONGS = 12;
 /** Pictures of each person to choose a face from. */
 const FACES = 16;
 const GLANCE_CLIPS = 10, LOCATE_PICTURES = 12, LOCATE_ROUNDS = 3;
@@ -99,8 +128,8 @@ export function describeStoryboard(story: Storyboard, assets: readonly MediaAsse
 }
 
 /** The footage a plan was made from. The timeline may change meanwhile: a reel replaces it anyway. */
-function footageOf(project: LocalProjectSnapshot, story: Storyboard, musicId?: string): string {
-  const used = new Set([...story.shots.map(shot => shot.assetId), ...(musicId ? [musicId] : [])]);
+function footageOf(project: LocalProjectSnapshot, shown: readonly string[], musicId?: string): string {
+  const used = new Set([...shown, ...(musicId ? [musicId] : [])]);
   return createHash('sha256').update(JSON.stringify([project.id, project.assets.filter(asset => used.has(asset.id)).map(asset => [asset.id, asset.byteLength, asset.metadata?.durationMs ?? null, ...(asset.leftOut ? [asset.leftOut] : [])])])).digest('hex');
 }
 
@@ -145,13 +174,69 @@ export class TemplateReelService {
 
   /** Look, choose and check. Saves nothing in the project. Without a model, or with the reason there is none, everything but who is who still works. */
   plan(input: TemplateReelInput, model: FootageModel | string | null, signal: AbortSignal, onProgress?: Progress) {
-    const run = this.queue.catch(() => undefined).then(() => (isReelDraft(input.templateId) ? this.makeDraft : this.makePlan).call(this, voiced(input), typeof model === 'string' ? null : model, signal, onProgress, typeof model === 'string' ? model : undefined));
+    const run = this.queue.catch(() => undefined).then(() => (input.templateId === REEL_DIRECTED ? this.makeDirected : isReelDraft(input.templateId) ? this.makeDraft : this.makePlan).call(this, voiced(input), typeof model === 'string' ? null : model, signal, onProgress, typeof model === 'string' ? model : undefined));
     this.queue = run;
     // Cancelling answers at once, also while another reel is still being made.
     return Promise.race([run, new Promise<never>((_resolve, reject) => {
       const stop = (): void => reject(signal.reason instanceof Error ? signal.reason : new Error('Cancelled.'));
       if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
     })]);
+  }
+
+  /** No template: Claude looks at every clip closely, directs the reel shot by shot, and improves the draft it sees. */
+  private async makeDirected(input: TemplateReelInput, model: FootageModel | null, signal: AbortSignal, onProgress?: Progress, whyNoModel?: string) {
+    try {
+      signal.throwIfAborted();
+      await (this.tidied ??= this.tidy().catch(() => undefined));
+      const { direct, readSound, readVoice, readFrameRate, readFlicker, extractSheet, hearClip, folderSongs } = this.deps;
+      if (!model || !direct || !isClaudeCodeModel(model.identity)) throw new TemplateReelError(whyNoModel ?? NEEDS_CLAUDE);
+      const project = await this.deps.projects.open(input.projectId);
+      if (!project) throw new TemplateReelError('Open the project first.');
+      const all = project.assets.filter(asset => asset.kind === 'video' && (!input.assetIds || input.assetIds.includes(asset.id)));
+      if (all.length === 0) throw new TemplateReelError('Import at least one video first.');
+      if (all.some(asset => !asset.metadata?.durationMs || !asset.metadata.width || !asset.metadata.height)) throw new TemplateReelError('The length and size of every video must be known. Open the project in the editor once, then try again.');
+      const usable = usableClips(all, SHORTEST_MS), clips = fairShare(usable, REEL_DRAFT_CLIPS);
+      if (clips.length === 0) throw new TemplateReelError(all.some(asset => asset.leftOut) ? ALL_LEFT_OUT : 'These videos are too short for a reel. Choose some of two seconds or longer.');
+      onProgress?.('analyzing-footage', 0);
+      const ffmpegPath = await this.deps.ffmpegPath(), directory = join(this.deps.cacheDirectory, project.editVersion?.rootProjectId ?? project.id), notes: string[] = [];
+      // With songs in the project and none chosen, the one that belongs to the clips is found.
+      const own = input.musicAssetId || input.instagramSongId || input.sound ? [] : project.assets.filter(asset => asset.kind === 'audio' && (asset.metadata?.durationMs ?? 0) > SHORTEST_SONG_MS).slice(0, REEL_SONGS), found = [];
+      for (const asset of own) { const song = await this.music(project, { ...input, musicAssetId: asset.id }, ffmpegPath, signal).catch((error: unknown) => { if (error instanceof TemplateReelError) return null; throw error; }); if (song?.kind === 'asset') found.push(song); }
+      const heard = found[0] ?? await this.music(project, input, ffmpegPath, signal);
+      const unused = heard.kind === 'beat' && !input.musicAssetId && !input.sound ? project.assets.filter(asset => asset.kind === 'audio') : [];
+      if (unused.length) notes.push(`${unused.length === 1 ? `Your song ${quoted(unused[0]!.displayName)}` : 'None of your songs'} could${unused.length === 1 ? ' not' : ''} be used, because a reel needs more than ${SHORTEST_SONG_MS / 1000} seconds of music with a steady beat. It was cut to a built-in beat instead.`);
+      const folder = heard.kind === 'beat' && !input.sound && folderSongs?.list().length ? folderSongs : null, lately = await this.songsLately();
+      const sound = input.sound && input.sound !== 'none' ? input.sound : 'sunny', longestMs = (input.seconds ?? 60) * 1_300;
+      const song = heard.kind === 'asset' ? songMap(heard.song) : heard.kind === 'instagram' ? pulse('none', heard.tempo?.bpm ?? 110, longestMs) : heard.kind === 'beat' ? pulse('beat', REEL_SOUNDS.find(item => item.id === sound)!.bpm, longestMs) : pulse('none', 110, longestMs);
+      if (heard.kind === 'instagram') notes.push(heard.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
+      if (usable.length > clips.length) notes.push(`Only the ${REEL_DRAFT_CLIPS} longest parts of your videos were looked at.`);
+      const planned = await planDirectedReel({ openClip: (from, clipId) => this.openClip(from, clipId), readSound, readVoice, readFrameRate, readFlicker, extractSheet, ...(hearClip ? { hearClip } : {}), ...direct }, {
+        ...(folder ? { moreSongs: (about: string) => this.fromFolder(folder, about, input.wish?.trim() ?? '', lately, model, directory, ffmpegPath, signal) } : {}),
+        project, clips, model, ffmpegPath, directory, signal, songs: found.length > 1 ? found.map(item => ({ assetId: item.assetId, name: item.song.name, map: songMap(item.song) })) : [{ assetId: heard.kind === 'asset' ? heard.assetId : null, name: heard.kind === 'asset' ? heard.song.name : '', map: song }], wish: input.wish?.trim() ?? '', seconds: input.seconds, approach: input.approach, shape: input.shape, mute: input.clipSound === 'off', made: (input.made ?? []).filter(isReelApproach), ...await this.lately(),
+        onProgress: (stage, fraction) => onProgress?.(stage === 'watching' ? 'analyzing-footage' : 'planning', Math.round(fraction * 100))
+      }).catch((error: unknown) => { signal.throwIfAborted(); throw error instanceof VisualCueError ? new TemplateReelError(error.message) : error; });
+      const fromFolder = planned.songId?.startsWith(FOLDER_SONG) ? planned.songId.slice(FOLDER_SONG.length) : null;
+      if (planned.songWhy || fromFolder) notes.push(`The song was chosen for your clips${fromFolder ? ` from your music folder: ${quoted(planned.songName)}.` : ':'}${planned.songWhy ? ` ${quoted(planned.songWhy)}` : ''}`);
+      const reel: DirectedReel = { ...planned.reel, notes: [...notes, ...planned.reel.notes] }, songId = fromFolder ? null : planned.songId, words: ReelWords = { hooks: [], caption: UNKIND.test(planned.caption) ? '' : planned.caption, hashtags: planned.hashtags };
+      const plan: DirectedPlan = { version: 1, kind: 'directed', id: randomUUID(), projectId: project.id, revision: footageOf(project, directedAssets(reel), songId ?? undefined), createdAt: new Date().toISOString(), reel, words,
+        music: fromFolder ? { kind: 'folder', songId: fromFolder, name: planned.songName, durationMs: planned.songMs } : songId ? { kind: 'asset', assetId: songId } : heard.kind === 'beat' ? { kind: 'beat', sound } : { kind: 'none' } };
+      const { assets: held, stills } = placeholderStills(reel), checked = this.compile(plan, project.timeline, [...project.assets, plan.music.kind === 'folder' ? folderAsset(plan, plan.music, 'check', 'audio/mpeg', 0) : beatAsset(plan, 'check', 0), ...held], 'check', stills);
+      if (!checked.success) throw new TemplateReelError(checked.error);
+      signal.throwIfAborted();
+      await this.save(plan);
+      return { success: true as const, planId: plan.id, projectId: project.id, durationMs: reel.durationMs, saved: false, summary: describeDirected(reel, project, words), ...({} as { readonly otherHooks?: readonly string[] }),
+        next: 'Nothing is saved yet. Call createReel now with this projectId and planId. The user reviews this plan on the approval card.' };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof TemplateReelError)) console.warn('[OpenScene][Reels] A reel could not be directed:', error instanceof Error ? error.message : 'unknown error');
+      return { success: false as const, error: say(error, 'Claude could not direct a reel from these clips this time. Try again, choose more clips, or choose another format.') };
+    }
+  }
+
+  /** The same plan always gives the same timeline. */
+  private compile(plan: Plan, timeline: LocalProjectSnapshot['timeline'], assets: readonly MediaAsset[], beatId: string, stills?: ReadonlyMap<string, string>): { readonly success: true; readonly timeline: LocalProjectSnapshot['timeline'] } | { readonly success: false; readonly error: string } {
+    return plan.kind === 'directed' ? compileDirection(plan.reel, plan.id, timeline, assets, plan.music.kind === 'none' ? null : { assetId: plan.music.kind === 'asset' ? plan.music.assetId : beatId }, plan.music.kind === 'beat', stills)
+      : compileStoryboard(plan.story, plan.id, timeline, assets, this.soundFor(plan, beatId));
   }
 
   /** Everything is imported and nothing chosen: look at all of it, decide what to make, and make that. */
@@ -319,7 +404,7 @@ export class TemplateReelService {
       if (music.kind === 'instagram') warnings.push(music.tempo ? 'Cut to the tempo of your Instagram song.' : 'The tempo of your Instagram song could not be measured, so the cuts follow a usual tempo.');
       const story: Storyboard = { ...mixed, shots: mixed.shots.map(shot => { const { assetId, fromMs } = sourceOfClip(shot.assetId); return { ...shot, assetId, sourceStartMs: shot.sourceStartMs + fromMs, sourceEndMs: shot.sourceEndMs + fromMs }; }), warnings: [...warnings, ...lengthNote(input.seconds, mixed.durationMs), ...mixed.warnings, ...(song ? [song.landsMs !== undefined ? `The song starts at ${clock(song.startMs)}, so it is not quiet for long. Its biggest lift at ${clock(song.dropMs)} comes ${Math.round(song.landsMs / 1000)} seconds into the reel.` : `The song starts at ${clock(song.startMs)}, so ${song.lifts ? 'its biggest lift' : 'its loudest part'} at ${clock(song.dropMs)} lands on the big moment of the reel.`] : [])] };
       if (music.kind === 'asset' && !song) throw new TemplateReelError('The song is shorter than the reel. Choose a longer song or a shorter length.');
-      const plan: TemplatePlan = { version: 1, kind: 'template', id: randomUUID(), projectId: project.id, revision: footageOf(project, story, input.musicAssetId), createdAt: new Date().toISOString(), story,
+      const plan: TemplatePlan = { version: 1, kind: 'template', id: randomUUID(), projectId: project.id, revision: footageOf(project, story.shots.map(shot => shot.assetId), input.musicAssetId), createdAt: new Date().toISOString(), story,
         music: music.kind === 'asset' ? { kind: 'asset', assetId: music.assetId, startMs: song!.startMs } : { kind: music.kind === 'instagram' ? 'none' : music.kind }, words };
       const checked = compileStoryboard(story, plan.id, project.timeline, [...project.assets, beatAsset(plan, 'check', 0)], this.soundFor(plan, 'check'));
       if (!checked.success) throw new TemplateReelError(checked.error);
@@ -348,18 +433,20 @@ export class TemplateReelService {
     if (!asset || !lengthMs) throw new TemplateReelError('Choose an imported song from this project.');
     const opened = await this.deps.openAsset(project.id, asset.id);
     if (!opened) throw new TemplateReelError('The song is no longer available.');
-    try {
+    try { return await this.listen(opened.filePath, asset.id, asset.displayName, lengthMs, ffmpegPath, signal); } finally { await opened.file.close(); }
+  }
+  /** The beats of a song, and where a reel can start in it. Without its length, that is as far as it was listened to. */
+  private async listen(filePath: string, assetId: string, name: string, knownMs: number | undefined, ffmpegPath: string, signal: AbortSignal) {
       // The beats of the whole song, because a reel may run past the part in which its start is looked for.
-      const whole = await readSoundEnergy({ ffmpegPath, filePath: opened.filePath, startMs: 0, endMs: Math.min(lengthMs, SONG_READ_MS), signal });
+      const whole = await readSoundEnergy({ ffmpegPath, filePath, startMs: 0, endMs: Math.min(knownMs ?? Infinity, SONG_READ_MS), signal, songOnly: assetId.startsWith(FOLDER_SONG) }), lengthMs = knownMs ?? (whole?.full.length ?? 0) * LEVEL_HOP_MS;
       const beats = whole && findBeats(whole.bass, whole.full), hops = SONG_START_MS / LEVEL_HOP_MS, energy = whole && { bass: whole.bass.slice(0, hops), full: whole.full.slice(0, hops) };
       if (!beats) throw new TemplateReelError('No steady beat was found in that song. Choose another one, or use a built-in beat.');
       // Half and double time read the same to a listener, and a middle tempo cuts best.
       const bpm = beats.bpm < 85 ? beats.bpm * 2 : beats.bpm > 170 ? beats.bpm / 2 : beats.bpm;
       // Where a reel starts is looked for in the part whose loudness is kept.
       const early = beats.beatsMs.filter(at => at < SONG_START_MS);
-      return { kind: 'asset', assetId: asset.id, bpm, lengthMs, beatsMs: beats.beatsMs, song: { assetId: asset.id, name: asset.displayName, bpm, songMs: lengthMs, beatsMs: beats.beatsMs, energy: energy! },
-        start: (story, hitAtMs) => { const picture = { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }; return (hitAtMs === undefined ? null : songStartAt(energy!, early, hitAtMs, picture)) ?? songStart(energy!, early, picture); } };
-    } finally { await opened.file.close(); }
+      return { kind: 'asset' as const, assetId, bpm, lengthMs, beatsMs: beats.beatsMs, song: { assetId, name, bpm, songMs: lengthMs, beatsMs: beats.beatsMs, energy: energy! },
+        start: (story: Storyboard, hitAtMs?: number) => { const picture = { dropMs: story.dropMs, durationMs: story.durationMs, songMs: lengthMs }; return (hitAtMs === undefined ? null : songStartAt(energy!, early, hitAtMs, picture)) ?? songStart(energy!, early, picture); } };
   }
 
   /** The file of a clip, and where in it the clip starts. All other times count from there. */
@@ -704,58 +791,112 @@ export class TemplateReelService {
   }
 
   private file(planId: string): string { return join(this.deps.directory, `template-${planId}.json`); }
-  private async save(plan: TemplatePlan): Promise<void> {
+  private async save(plan: Plan): Promise<void> {
     await mkdir(this.deps.directory, { recursive: true, mode: 0o700 });
     const file = this.file(plan.id);
     try { await writeFile(`${file}.tmp`, JSON.stringify(plan), { mode: 0o600 }); await replaceFile(`${file}.tmp`, file); } finally { await rm(`${file}.tmp`, { force: true }); }
   }
-  private async load(projectId: string, planId: string): Promise<TemplatePlan | null> {
+  private async load(projectId: string, planId: string): Promise<Plan | null> {
     if (!PLAN_ID.test(planId)) return null;
-    try { const plan = JSON.parse(await readFile(this.file(planId), 'utf8')) as TemplatePlan; return plan.version === 1 && plan.kind === 'template' && plan.id === planId && plan.projectId === projectId ? plan : null; } catch { return null; }
+    try { const plan = JSON.parse(await readFile(this.file(planId), 'utf8')) as Plan; return plan.version === 1 && (plan.kind === 'template' || plan.kind === 'directed') && plan.id === planId && plan.projectId === projectId ? plan : null; } catch { return null; }
   }
   async owns(projectId: string, planId: string): Promise<boolean> { return await this.load(projectId, planId) !== null; }
 
   async describe(projectId: unknown, planId: unknown): Promise<string | null> {
     if (typeof projectId !== 'string' || typeof planId !== 'string') return null;
     const [plan, project] = await Promise.all([this.load(projectId, planId), this.deps.projects.open(projectId).catch(() => null)]);
-    return plan && project ? describeStoryboard(plan.story, project.assets, plan.words) : null;
+    return plan && project ? summaryOf(plan, project.assets) : null;
   }
 
   /** Save the plan as one new version. Repeating it returns the version that already exists. */
   async create(input: { readonly projectId: string; readonly planId: string }, signal: AbortSignal, onProgress?: Progress) {
     let directory: string | undefined;
+    const discards: (() => Promise<void>)[] = [];
     try {
       signal.throwIfAborted();
       const plan = await this.load(input.projectId, input.planId);
       if (!plan) throw new TemplateReelError('That plan was not found for this project. Plan the reel again.');
-      const others = await this.deps.projects.list(), title = reelTemplate(plan.story.template)!.name, taken = new Set(others.filter(item => item.editVersion).map(item => item.name));
+      const others = await this.deps.projects.list(), title = plan.kind === 'directed' ? reelApproach(plan.reel.approach)?.name ?? 'Directed reel' : reelTemplate(plan.story.template)!.name, taken = new Set(others.filter(item => item.editVersion).map(item => item.name));
       let childId = others.find(item => item.editVersion?.reelPlanId === plan.id)?.id;
       const existing = childId !== undefined;
       if (!childId) {
         let music: { readonly asset: MediaAsset; readonly path: string } | undefined;
         if (plan.music.kind === 'beat') {
           directory = await mkdtemp(join(tmpdir(), 'openscene-beat-'));
-          const bytes = beatWav({ sound: plan.story.sound, bpm: plan.story.bpm, durationMs: plan.story.durationMs, dropMs: plan.story.dropMs, accents: plan.story.accents }), path = join(directory, 'beat.wav');
+          const bytes = beatWav(plan.kind === 'directed' ? { sound: plan.music.sound, bpm: plan.reel.bpm, durationMs: plan.reel.durationMs, dropMs: plan.reel.peakMs } : { sound: plan.story.sound, bpm: plan.story.bpm, durationMs: plan.story.durationMs, dropMs: plan.story.dropMs, accents: plan.story.accents }), path = join(directory, 'beat.wav');
           await writeFile(path, bytes, { mode: 0o600 });
           music = { asset: beatAsset(plan, randomUUID(), bytes.byteLength), path };
+        } else if (plan.music.kind === 'folder') {
+          const file = await this.deps.folderSongs?.fileFor(plan.music.songId, signal).catch(() => { signal.throwIfAborted(); return null; });
+          if (!file) throw new TemplateReelError(`The song ${quoted(plan.music.name)} is no longer in your music folder. Make the reel again.`);
+          discards.push(file.discard);
+          music = { asset: folderAsset(plan, plan.music, randomUUID(), supportedAssetFormatForExtension(extname(file.path).toLowerCase(), 'audio')!.mimeType, (await stat(file.path)).size, extname(file.path).toLowerCase()), path: file.path };
         }
-        const child = await this.deps.projects.createEditVersion(plan.projectId, async (projectId, assetId) => assetId === music?.asset.id ? open(music.path, 'r') : (await this.deps.openAsset(projectId, assetId))?.file ?? null, new Date(), source => {
-          const compiled = compileStoryboard(plan.story, plan.id, source.timeline, source.assets, this.soundFor(plan, music?.asset.id ?? ''));
+        const frozen = plan.kind === 'directed' ? await this.stills(plan, signal) : new Map<string, FrozenFrame>();
+        for (const { discard } of frozen.values()) discards.push(discard);
+        const child = await this.deps.projects.createEditVersion(plan.projectId, async (projectId, assetId) => assetId === music?.asset.id ? open(music.path, 'r') : [...frozen.values()].find(frame => frame.asset.id === assetId)?.open() ?? (await this.deps.openAsset(projectId, assetId))?.file ?? null, new Date(), source => {
+          const compiled = this.compile(plan, source.timeline, source.assets, music?.asset.id ?? '', new Map([...frozen].map(([shot, frame]) => [shot, frame.asset.id])));
           if (!compiled.success) throw new TemplateReelError(compiled.error);
           return compiled.timeline;
-        }, { signal, reelPlanId: plan.id, name: [title, ...Array.from({ length: taken.size }, (_, index) => `${title} ${index + 2}`)].find(name => !taken.has(name))!, onProgress: percent => onProgress?.('copying-media', percent), ...(music ? { extraAssets: [{ asset: music.asset, sourceProjectId: plan.projectId, sourceAssetId: music.asset.id }] } : {}),
-          beforeEdit: source => { if (footageOf(source, plan.story, plan.music.kind === 'asset' ? plan.music.assetId : undefined) !== plan.revision) throw new TemplateReelError('A video of this reel was removed or changed after the plan was made. Plan the reel again.'); } });
+        }, { signal, reelPlanId: plan.id, name: [title, ...Array.from({ length: taken.size }, (_, index) => `${title} ${index + 2}`)].find(name => !taken.has(name))!, onProgress: percent => onProgress?.('copying-media', percent), ...(music || frozen.size ? { extraAssets: [...(music ? [music.asset] : []), ...[...frozen.values()].map(frame => frame.asset)].map(asset => ({ asset, sourceProjectId: plan.projectId, sourceAssetId: asset.id })) } : {}),
+          beforeEdit: source => { if (footageOf(source, plan.kind === 'directed' ? directedAssets(plan.reel) : plan.story.shots.map(shot => shot.assetId), plan.music.kind === 'asset' ? plan.music.assetId : undefined) !== plan.revision) throw new TemplateReelError('A video of this reel was removed or changed after the plan was made. Plan the reel again.'); } });
         childId = child.id;
+        if (plan.kind === 'directed' && plan.reel.signature) await this.remember({ approach: plan.reel.approach, signature: plan.reel.signature });
+        if (plan.music.kind === 'folder') await this.rememberSong(plan.music.name);
         this.deps.onChildSaved?.(child.id);
       }
       const saved = await this.deps.projects.open(childId);
       if (!saved) throw new TemplateReelError('The draft was saved but could not be reopened. Check the version list before trying again.');
-      return { success: true as const, projectId: saved.id, parentProjectId: plan.projectId, name: saved.name, durationMs: timelineDurationMs(saved.timeline), ...(existing ? { alreadyCreated: true } : {}), summary: describeStoryboard(plan.story, saved.assets, plan.words), words: plan.words,
+      return { success: true as const, projectId: saved.id, parentProjectId: plan.projectId, name: saved.name, durationMs: timelineDurationMs(saved.timeline), ...(existing ? { alreadyCreated: true } : {}), summary: summaryOf(plan, saved.assets), words: plan.words,
         next: 'The editable draft is saved as a new version and the original is unchanged. Tell the user it is ready to review. Do not export unless asked.' };
     } catch (error) {
       signal.throwIfAborted();
       return { success: false as const, error: say(error, 'The draft could not be saved.') };
-    } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
+    } finally { await Promise.all(discards.map(discard => discard())); if (directory) await rm(directory, { recursive: true, force: true }); }
+  }
+
+  /** How the reels that were saved last were told, in all projects, so that the next one is told differently. */
+  private async told(): Promise<readonly Told[]> {
+    try { const kept = JSON.parse(await readFile(join(this.deps.directory, RECENT_FILE), 'utf8')) as unknown; return Array.isArray(kept) ? kept.filter((item): item is Told => isPlainRecord(item) && isReelApproach(item.approach) && isReelSignature(item.signature)).slice(-SIGNATURES_REMEMBERED) : []; } catch { return []; }
+  }
+  private async lately(): Promise<{ readonly recent: readonly ReelSignatureId[]; readonly lately: readonly ReelApproachId[] }> {
+    const told = await this.told();
+    return { recent: told.map(item => item.signature), lately: told.map(item => item.approach) };
+  }
+  private async remember(reel: Told): Promise<void> {
+    // A reel that is saved is never lost over a note about it.
+    await writeFile(join(this.deps.directory, RECENT_FILE), JSON.stringify([...await this.told(), reel].slice(-SIGNATURES_REMEMBERED)), { mode: 0o600 }).catch(() => undefined);
+  }
+
+  private async songsLately(): Promise<readonly string[]> {
+    try { const kept = JSON.parse(await readFile(join(this.deps.directory, SONGS_FILE), 'utf8')) as unknown; return Array.isArray(kept) ? kept.filter((item): item is string => typeof item === 'string').slice(-SONGS_REMEMBERED) : []; } catch { return []; }
+  }
+  private async rememberSong(name: string): Promise<void> {
+    await writeFile(join(this.deps.directory, SONGS_FILE), JSON.stringify([...await this.songsLately(), name].slice(-SONGS_REMEMBERED)), { mode: 0o600 }).catch(() => undefined);
+  }
+  /** Songs of the music folder that could belong to these pictures, listened to. None is better than a reel that fails over them. */
+  private async fromFolder(folder: FolderSongs, about: string, wish: string, lately: readonly string[], model: FootageModel, directory: string, ffmpegPath: string, signal: AbortSignal): Promise<DirectedRequest['songs']> {
+    const songs = folder.list(), ids = await shortlistSongs({ songs, about, wish, lately, model, directory, signal }).catch(() => { signal.throwIfAborted(); return []; });
+    return (await Promise.all(ids.map(async id => {
+      const song = songs.find(item => item.id === id)!, file = await folder.fileFor(id, signal).catch(() => null);
+      signal.throwIfAborted();
+      if (!file) return [];
+      try { const heard = await this.listen(file.path, `${FOLDER_SONG}${id}`, folderSongName(song), undefined, ffmpegPath, signal); return heard.lengthMs > SHORTEST_SONG_MS ? [{ assetId: `${FOLDER_SONG}${id}`, name: heard.song.name, map: songMap(heard.song), songMs: heard.lengthMs }] : []; }
+      catch { signal.throwIfAborted(); return []; } finally { await file.discard(); }
+    }))).flat();
+  }
+
+  /** The pictures at which a directed reel stands still, by shot. */
+  private async stills(plan: DirectedPlan, signal: AbortSignal): Promise<ReadonlyMap<string, FrozenFrame>> {
+    const frames = new Map<string, FrozenFrame>(), project = await this.deps.projects.open(plan.projectId);
+    try {
+      for (const { id, hold, pictures } of plan.reel.shots) if (hold && project && this.deps.direct) {
+        const opened = await this.openClip(project, pictures[0]!.assetId);
+        if (!opened) throw new TemplateReelError('A video of this reel could not be opened. Plan the reel again.');
+        try { frames.set(id, await this.deps.direct.still({ ffmpegPath: await this.deps.ffmpegPath(), filePath: opened.filePath, sourceMs: hold.sourceMs, name: `Still ${frames.size + 1}`, signal })); } finally { await opened.file.close(); }
+      }
+      return frames;
+    } catch (error) { await Promise.all([...frames.values()].map(frame => frame.discard())); throw error; }
   }
 
   /** The button in the app: plan and save in one go, watched by its job id. Several versions follow each other, and the looking is done once for all of them. */
@@ -766,21 +907,21 @@ export class TemplateReelService {
     const update = (change: Partial<ReelTemplateJob>): void => { entry.job = { ...entry.job, ...change }; };
     const progress: Progress = (stage, percent) => { const { percent: _old, ...job } = entry.job; entry.job = { ...job, stage, ...(percent === undefined ? {} : { percent: Math.round(percent) }) }; };
     void (async () => {
-      const made: ReelTemplateId[] = [], seen = new Set<string>(), results: ReelResult[] = [];
+      const made: NonNullable<TemplateReelInput['made']>[number][] = [], seen = new Set<string>(), results: ReelResult[] = [];
       let error: string | undefined;
       // Settings that leave little open can lead to the same reel again. A few more tries are cheap.
       while (results.length < versions && made.length < versions + 3 && error === undefined) {
         if (versions > 1) update({ making: { version: results.length + 1, of: versions } });
         const plan = await this.plan({ ...input, made: [...made] }, model, abort.signal, progress);
-        const story = plan.success ? (await this.load(plan.projectId, plan.planId))?.story : undefined;
-        if (!plan.success || !story) { error = plan.success ? FAILED : plan.error; break; }
-        made.push(story.template);
-        const { shots, texts, sound, bpm } = story, same = JSON.stringify([shots.map(({ reason: _reason, ...shot }) => shot), texts, sound, bpm]);
+        const kept = plan.success ? await this.load(plan.projectId, plan.planId) : null;
+        if (!plan.success || !kept) { error = plan.success ? FAILED : plan.error; break; }
+        made.push(kept.kind === 'directed' ? kept.reel.approach : kept.story.template);
+        const same = kept.kind === 'directed' ? directedKey(kept.reel) : JSON.stringify([kept.story.shots.map(({ reason: _reason, ...shot }) => shot), kept.story.texts, kept.story.sound, kept.story.bpm]);
         if (seen.has(same)) continue;
         seen.add(same);
         const saved = await this.create(plan, abort.signal, progress);
         if (!saved.success) { error = saved.error; break; }
-        results.push({ projectId: saved.projectId, name: saved.name, durationMs: saved.durationMs, summary: saved.summary, words: saved.words, opening: story.texts.find(text => text.role === 'hook')?.text.replaceAll('\n', ' ') ?? '' });
+        results.push({ projectId: saved.projectId, name: saved.name, durationMs: saved.durationMs, summary: saved.summary, words: saved.words, opening: kept.kind === 'directed' ? '' : kept.story.texts.find(text => text.role === 'hook')?.text.replaceAll('\n', ' ') ?? '' });
         update({ results: [...results] });
       }
       if (results.length === 0) { update({ state: 'failed', error: error ?? FAILED }); return; }
@@ -793,9 +934,16 @@ export class TemplateReelService {
   shutdown(): void { for (const { abort } of this.jobs.values()) abort.abort(new Error('OpenScene is shutting down.')); }
 }
 
-function beatAsset(plan: TemplatePlan, id: string, byteLength: number): MediaAsset {
-  const now = plan.createdAt, label = REEL_SOUNDS.find(sound => sound.id === plan.story.sound)!.label;
-  return { id, displayName: `${label} ${Math.round(plan.story.bpm)} BPM.wav`, projectRelativePath: `assets/${id}/original.wav`, kind: 'audio', mimeType: 'audio/wav', byteLength: byteLength || 1, metadata: { durationMs: plan.story.durationMs }, createdAt: now, updatedAt: now };
+const summaryOf = (plan: Plan, assets: readonly MediaAsset[]): string => plan.kind === 'directed' ? describeDirected(plan.reel, { assets }, plan.words) : describeStoryboard(plan.story, assets, plan.words);
+
+function beatAsset(plan: Plan, id: string, byteLength: number): MediaAsset {
+  const { bpm, durationMs } = plan.kind === 'directed' ? plan.reel : plan.story, soundId = plan.kind === 'directed' ? plan.music.kind === 'beat' ? plan.music.sound : 'sunny' : plan.story.sound;
+  const now = plan.createdAt, label = REEL_SOUNDS.find(sound => sound.id === soundId)!.label;
+  return { id, displayName: `${label} ${Math.round(bpm)} BPM.wav`, projectRelativePath: `assets/${id}/original.wav`, kind: 'audio', mimeType: 'audio/wav', byteLength: byteLength || 1, metadata: { durationMs }, createdAt: now, updatedAt: now };
+}
+
+function folderAsset(plan: Plan, song: { readonly name: string; readonly durationMs: number }, id: string, mimeType: string, byteLength: number, extension = '.mp3'): MediaAsset {
+  return { id, displayName: `${song.name}${extension}`, projectRelativePath: `assets/${id}/original${extension}`, kind: 'audio', mimeType, byteLength: byteLength || 1, metadata: { durationMs: song.durationMs }, createdAt: plan.createdAt, updatedAt: plan.createdAt };
 }
 
 /** Hardest points, rests and what lies between, spread over the whole set. */

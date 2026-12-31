@@ -4,9 +4,58 @@ A template turns imported clips into a finished upright reel: it picks the momen
 
 Open **Make a reel** in the sidebar, or ask for one in the chat ("Make a rep relay from my pull-up clips"). The original project is never changed; every reel is saved as its own edit, named after its template.
 
+## Directed by Claude
+
+The page asks for clips, one sentence and music. **More options** and **Other formats** stay closed until you want them, and say in one line what was changed inside. For what to film and what to set by kind of clips, see the [reel guide](reel-guide.md).
+
+**Directed by Claude** is chosen for you when Claude Code is the chat model. It uses no template. Claude watches every clip, decides on one idea, chooses and orders the shots for your song, looks at drawn pictures of its own draft and improves it. One plain sentence is enough, such as "I want an engaging reel with the best moments". An empty box works too.
+
+| Setting | What it does | Left alone |
+|---|---|---|
+| How to tell it | One of nine ways, such as *Builds to a moment*, *Quiet moments* or *Many things at once*. Point at one to read what it does | Claude chooses the way that fits your clips |
+| How long | About this many seconds | As long as the clips are good for, 30 to 50 seconds. Shorter when there is little to show |
+| Shape | Upright or wide | The shape most of your clips have |
+| Music | Your song, or none | With songs in the project, the one that fits. Otherwise one from your music folder, and rather not one of your last six. Without a folder, a built-in beat |
+| Your clips' sound | *Off* mutes them | A laugh, a voice or a splash is heard where it belongs, as loud as the song. When people say something worth hearing, the song goes nearly silent. A clip with music of its own is never heard under the song |
+| How many versions | Each has another idea, and another way to tell it if you left that open | One |
+
+There are no words on screen, no filters and no transition sounds. The great instant of the reel falls where the song gets louder. Each reel has one signature, the thing people remember:
+
+- pictures that glide in together and answer each other
+- a picture that stops on somebody for a second
+- the song stopping for a real voice or sound
+- one movement that carries from one place into another
+- one shot that runs much longer than the others
+- an ending that returns to the beginning, changed
+
+The next reel gets another signature than the last three you saved, in any project, so that your reels do not all have the same trick. It also prefers another way to tell it than those three. When you ask for something in your own words, that counts more.
+
+The result is an ordinary edit. A frozen instant is a still picture on the timeline, with room to add a name.
+
+It needs Claude Code, because the clips have to be looked at closely. It takes several minutes the first time, longer with many or large clips. What was seen in the clips is kept, so another version or another sentence is quicker. Small pictures of your clips are sent to Claude, as the page says. Parts you left out with Remove people are never sent or shown.
+
+When a plan still has a mistake after it was sent back twice, the shot that is wrong is left out. If the review of the draft fails, the first plan is kept.
+
+At the end Claude looks once more at the first and last picture of every shot. When a head leaves the picture, something covers the camera or the camera swings away, the shot is moved a little in its clip. The cuts stay on the beat, and the great instant is never moved.
+
+What goes wrong is said, not hidden: a file that cannot be read is left out and named, and so is a song that is too short or has no steady beat. Three clips, or one, are enough. The reel is then shorter: about 10 to 20 seconds from one recording.
+
+**How this was checked**, on 31 December 2026, branch `feat/reel-director`:
+
+- Automated tests with a stand-in model cover planning, corrections, the draft it looks at, saving, left-out parts and the messages.
+- Real reels were directed by Claude Opus through the same service as the app, without its window, from seven kinds of footage: a car trip, snow, a city trip, a night out, a gym, a track day and a long city drive. The last two were first used after the engine was finished, to see that it does not only fit the clips it was built with. Each reel had one sentence as the wish. Each of the nine ways was used in at least one finished reel. They were exported and looked at as rows of still pictures.
+- The last look was compared on one plan, with and without it. It moved four of fourteen shots, and the three bad edges seen before were gone. Most of the trial reels were made before it was added.
+- Awkward cases were directed too: one clip of 14 seconds, one long recording, three phone clips, no song, and unrelated upright and wide clips together.
+- A separate review of the whole branch found twelve faults. They were fixed. Most of the fixes have a test; stopping the drawing of a draft was only read through.
+- The page was drawn on its own in a browser without a window, with invented clips: ready, running, done, failed, empty, light and in Korean.
+- Planning took three to twelve minutes, with other work running on the computer.
+- **Not checked:** the page inside the running app, a reel heard and scored by the person who asked for it, and other computers.
+
+The reasons behind it, and what is not built, are in [Directed reels](planning/2026-12-31-directed-reels.md).
+
 ## Your own words
 
-**Your own words** is the first card in the list of formats. Say what the video should be about and OpenScene picks the format, the clips and their order to match. Leave the text empty and it decides on its own. It needs a model that can see.
+**Your own words** picks one of the templates for you. Say what the video should be about and OpenScene picks the format, the clips and their order to match. Leave the text empty and it decides on its own. It needs a model that can see.
 
 Everything else on the page works with it as with any template: which clips it may use, the opening and closing words, the weight, the sound and the look. What you fill in is used as it is, and the rest is decided for you. A weight shows only when the video counts repetitions.
 
@@ -14,7 +63,7 @@ What you write also works with a template. The template then sets the format, an
 
 ## Feel-good reel
 
-**Feel-good reel** is the second card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
+**Feel-good reel** has its own card in the list of formats. Like **Your own words** it looks at your clips and picks the format, the clips and their order. It picks for one warm feeling, such as pride in an effort, friends together, a real surprise or a good day, and it holds the reel to the voice of [the reel recipe](#the-reel-recipe):
 
 - The opening words, labels, names and the post text are written warm and true to what is seen. An opening that baits, such as "Nobody was ready for this", is neither used nor offered under **Ideas**.
 - *Rep relay*, *Which one are you?* and *Pick one* end on "Send to a friend" in place of "Comment your number".

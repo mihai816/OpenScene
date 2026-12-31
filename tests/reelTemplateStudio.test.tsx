@@ -21,7 +21,7 @@ async function mount(assets: readonly unknown[], template = '', start = vi.fn())
   setLanguage('en');
   const done = { id: 'job', projectId: 'gym', state: 'done', results: [{ opening: 'WHO WINS?', projectId: 'reel', name: 'Who did it best?', durationMs: 11_500, summary: '11.5 seconds, upright.\nClips: 008-00.00.42.000_deflickered.mp4.\nSuggested post text: Vote below #gym', words: { hooks: ['WHO WINS?'], caption: 'Vote below', hashtags: ['#gym'] } }] };
   start.mockResolvedValue({ ok: true, value: { id: 'job', projectId: 'gym', state: 'running', stage: 'planning', results: [] } });
-  Object.assign(window, { videoTool: { reelTemplateStart: start, reelTemplateGet: vi.fn(async () => start.mock.calls.length ? { ok: true, value: done } : /* The page remembers the job of the test before. */ { ok: false, error: { message: 'Gone.' } }), reelTemplateCancel: vi.fn() } });
+  Object.assign(window, { videoTool: { reelTemplateStart: start, reelTemplateGet: vi.fn(async () => start.mock.calls.length ? { ok: true, value: done } : /* The page remembers the job of the test before. */ { ok: false, error: { message: 'Gone.' } }), reelTemplateCancel: vi.fn(), getClaudeFootageAllowed: vi.fn(async () => ({ ok: true, value: true })), getClaudeSongWordsAllowed: vi.fn(async () => ({ ok: true, value: false })) } });
   const importAssets = vi.fn().mockResolvedValue([]), onOpen = vi.fn();
   const editor = { project: { id: 'gym', assets }, isBusy: false, hasUnsavedTimeline: false, metadataProbeFailuresByAssetId: { broken: 'unreadable' }, importAssets, refreshProjects: vi.fn() } as unknown as TimelineEditorController;
   const host = document.createElement('div'); document.body.append(host);
@@ -394,4 +394,81 @@ it('makes the reel again from its own settings after somebody left the page and 
   await act(async () => second.button('WHO WINS?').click());
   expect(first.start).toHaveBeenCalledTimes(2);
   expect(first.start).toHaveBeenLastCalledWith(expect.objectContaining({ templateId: 'who-did-it-best', ending: 'The end', hook: 'WHO WINS?', seconds: 45 }));
+});
+
+it('starts with a reel directed by Claude when Claude Code is the model, and asks for little', async () => {
+  Object.assign(chat, { localChatRuntime: 'claude-code', localChatModel: { id: 'opus' }, selectedModel: { id: 'local-cli:claude-code', label: 'Claude Code' } });
+  try {
+    const { host, button, start, type } = await mount([video(1), video(2), video(3), { id: 'one', projectId: 'gym', kind: 'audio', displayName: 'one.mp3', metadata: { durationMs: 200_000 } }, { id: 'two', projectId: 'gym', kind: 'audio', displayName: 'two.mp3', metadata: { durationMs: 200_000 } }]);
+    expect(host.querySelector('.reel-template[aria-checked="true"]')!.textContent).toContain('Directed by Claude');
+    // Nothing about words on screen, looks or styles, which it does not use.
+    for (const label of ['Opening words', 'Closing words', 'Look', 'Picture', 'Style', 'Weight']) expect([...host.querySelectorAll('.reel-fields label')].some(item => item.textContent?.startsWith(label))).toBe(false);
+    expect(host.querySelector('.reel-fields')!.textContent).toContain('The one of your songs that fits');
+    await type(host.querySelector('textarea')!, 'I want an engaging reel with the best moments');
+    if (process.env.REEL_PAGE_SHOT) (await import('node:fs')).writeFileSync(process.env.REEL_PAGE_SHOT, host.innerHTML);
+    await act(async () => button('Make reel').click());
+    expect(start).toHaveBeenCalledWith({ projectId: 'gym', templateId: 'directed', wish: 'I want an engaging reel with the best moments', modelId: 'local-cli:claude-code/opus', ollamaBaseUrl: 'http://localhost:11434' });
+    await cleanup();
+    const again = await mount([video(1), video(2)]);
+    await act(async () => again.button('Quiet moments').click());
+    expect(again.host.querySelector('.reel-ways')!.textContent).toContain('Calm and warm.');
+    await act(async () => again.button('45 s').click());
+    again.start.mockClear();
+    await act(async () => again.button('Make reel').click());
+    expect(again.start).toHaveBeenCalledWith(expect.objectContaining({ approach: 'quiet', seconds: 45 }));
+  } finally { Object.assign(chat, { localChatRuntime: null, localChatModel: null, selectedModel: { id: 'local_ollama/qwen3.8:27b', label: 'qwen3.8' } }); }
+});
+
+it('says why a directed reel cannot be made with another model', async () => {
+  const { host, button } = await mount([video(1), video(2)], 'Directed by Claude');
+  expect(button('Make reel').disabled).toBe(true);
+  expect(host.textContent).toContain('A directed reel needs Claude Code.');
+});
+
+it('needs clips, a sentence and one press: the rest is closed, and says what was changed in it', async () => {
+  Object.assign(chat, { localChatRuntime: 'claude-code', localChatModel: { id: 'opus' }, selectedModel: { id: 'local-cli:claude-code', label: 'Claude Code' } });
+  try {
+    const { host, button, start } = await mount([video(1), video(2), video(3)]), folds = () => [...host.querySelectorAll<HTMLDetailsElement>('.reel-fold')], fold = (name: string) => folds().find(item => item.querySelector('summary')!.textContent!.startsWith(name))!;
+    expect(folds().map(item => [item.querySelector('summary strong')!.textContent, item.open])).toEqual([['Guide', false], ['More options', false], ['Other formats', false]]);
+    // Outside the closed menus there are three choices of music and nothing else to set.
+    expect([...host.querySelectorAll('[role="radio"], select')].filter(item => !item.closest('details')).map(item => item.textContent)).toEqual(['Let Claude choose a song', 'Choose a song…', 'No music']);
+    // The guide fills in the sentence, the way to tell it and the length, and what is hidden is named.
+    await act(async () => button('Friends and talk').click());
+    await act(async () => button('Use these settings').click());
+    expect(host.querySelector('textarea')!.value).toContain('Let people be heard');
+    expect(fold('More options').querySelector('summary')!.textContent).toContain('Being there · 45 s');
+    await act(async () => button('No music').click());
+    await act(async () => button('Make reel').click());
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ templateId: 'directed', approach: 'companion', seconds: 45, sound: 'none', wish: expect.stringContaining('Let people be heard') }));
+    // Own words are never replaced.
+    await act(async () => button('Gym and sport').click());
+    await act(async () => { const box = host.querySelector('textarea')!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Mine'); box.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => button('Use these settings').click());
+    expect(host.querySelector('textarea')!.value).toBe('Mine');
+    expect(fold('More options').querySelector('summary')!.textContent).not.toContain('Being there');
+  } finally { Object.assign(chat, { localChatRuntime: null, localChatModel: null, selectedModel: { id: 'local_ollama/qwen3.8:27b', label: 'qwen3.8' } }); }
+});
+
+it('asks to let Claude see the clips before anything is made', async () => {
+  Object.assign(chat, { localChatRuntime: 'claude-code', localChatModel: { id: 'opus' } });
+  try {
+    const mounted = mount([video(1), video(2)]);
+    // The page asks as soon as it is there.
+    Object.assign(window.videoTool, { getClaudeFootageAllowed: vi.fn(async () => ({ ok: true, value: false })), setClaudeFootageAllowed: vi.fn(async () => ({ ok: true, value: true })) });
+    const page = await mounted;
+    expect(page.button('Make reel').disabled).toBe(true);
+    expect(page.host.textContent).toContain('Tick the box above');
+    await act(async () => page.host.querySelector<HTMLInputElement>('.claude-footage-consent input')!.click());
+    expect(page.button('Make reel').disabled).toBe(false);
+  } finally { Object.assign(chat, { localChatRuntime: null, localChatModel: null }); }
+});
+
+it('has a guide whose every text is translated, and whose settings exist', async () => {
+  const [{ REEL_GUIDE, REEL_GUIDE_ALWAYS }, { REEL_APPROACHES }, { REEL_SECONDS }, { translations }] = await Promise.all([import('../src/features/reels/shared/reelGuide'), import('../src/features/reels/shared/reelApproaches'), import('../src/features/reels/shared/reelTemplateTypes'), import('../src/renderer/src/translations')]);
+  for (const guide of REEL_GUIDE) {
+    for (const text of [guide.name, guide.wish, guide.music, guide.avoid, ...guide.film]) expect(translations, text).toHaveProperty([text]);
+    if (guide.approach) expect(REEL_APPROACHES.map(item => item.id)).toContain(guide.approach);
+    if (guide.seconds) expect(REEL_SECONDS.choices as readonly number[]).toContain(guide.seconds);
+  }
+  for (const text of REEL_GUIDE_ALWAYS) expect(translations).toHaveProperty([text]);
 });

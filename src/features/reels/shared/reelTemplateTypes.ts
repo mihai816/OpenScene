@@ -1,12 +1,13 @@
 import { isClipSound, isReelStyle, REEL_SOUNDS, reelTemplate, type ClipSound, type ReelSoundId, type ReelStyle, type ReelTemplateId } from './reelTemplates';
 import { isReelFraming, type ReelFraming } from './reelFraming';
+import { isReelApproach, type ReelApproachId } from './reelApproaches';
 import { REEL_FEEL_GOOD, type ReelVoice } from './reelVoice';
 import { hasAllowedKeys, isPlainRecord } from '../../../shared/timelineValidationPrimitives';
 import { VISUAL_EFFECT_PRESETS } from '../../../shared/visualEffectPresets';
 
 export type TemplateReelInput = {
   readonly projectId: string;
-  /** One of the templates, or REEL_DRAFT or REEL_FEEL_GOOD to look at everything and decide. */
+  /** One of the templates, REEL_DRAFT or REEL_FEEL_GOOD to look at everything and choose one, or REEL_DIRECTED for no template at all. */
   readonly templateId: string;
   /** What the user asked for in their own words. */
   readonly wish?: string | undefined;
@@ -25,6 +26,9 @@ export type TemplateReelInput = {
   readonly framing?: ReelFraming | undefined;
   /** A way of cutting, for a format that has several. Left out, calm. */
   readonly style?: ReelStyle | undefined;
+  /** For a directed reel: the way to tell it, and its shape. Left out, both are chosen from the clips. */
+  readonly approach?: ReelApproachId | undefined;
+  readonly shape?: ReelShape | undefined;
   /** How the clips' own sound goes with the music. Left out, as the format does it. */
   readonly clipSound?: ClipSound | undefined;
   /** About how long it should be. Left out, it is as short as its format allows. */
@@ -34,7 +38,7 @@ export type TemplateReelInput = {
   /** Set by the app for the feel-good format, never by the page or the chat: the words, the ending and the beat keep that voice. */
   readonly voice?: ReelVoice | undefined;
   /** The templates of the versions that already exist. The next one is made to differ from them in what was left open. */
-  readonly made?: readonly ReelTemplateId[] | undefined;
+  readonly made?: readonly (ReelTemplateId | ReelApproachId)[] | undefined;
 };
 export type ReelTemplateStartInput = Omit<TemplateReelInput, 'made' | 'voice'> & { readonly modelId?: string; readonly ollamaBaseUrl?: string; /** How many to make, to choose from. One when left out. */ readonly versions?: number };
 export type ReelWords = { /** The clip that the first opening line is about. */ readonly about?: string; readonly hooks: readonly string[]; readonly caption: string; readonly hashtags: readonly string[] };
@@ -51,9 +55,15 @@ export type ReelTemplateJob = {
 export type ReelResult = { readonly projectId: string; readonly name: string; readonly durationMs: number; readonly summary: string; readonly words: ReelWords | null; /** The opening words on screen, on one line. */ readonly opening: string };
 export type ReelTemplateStage = 'analyzing-footage' | 'planning' | 'copying-media';
 
+/** A directed reel chooses among the person's songs that are longer than this. */
+export const SHORTEST_SONG_MS = 30_000;
 export const REEL_TEMPLATE_CLIPS = 20, REEL_VERSIONS = 4;
 /** Not a template: the app looks at all the footage and chooses the template, the clips and their order. */
 export const REEL_DRAFT = 'auto', REEL_DRAFT_CLIPS = 60;
+/** Not a template either: Claude looks at every clip closely, directs the reel shot by shot, watches its draft and improves it. */
+export const REEL_DIRECTED = 'directed';
+export const REEL_SHAPES = ['wide', 'tall'] as const;
+export type ReelShape = (typeof REEL_SHAPES)[number];
 /** The formats that choose a template themselves. */
 export const isReelDraft = (templateId: string): boolean => templateId === REEL_DRAFT || templateId === REEL_FEEL_GOOD;
 /** The lengths that can be asked for, in seconds. */
@@ -62,10 +72,10 @@ export const REEL_TEXT_LIMIT = 80, REEL_WEIGHT_LIMIT = 14, REEL_WISH_LIMIT = 500
 
 const short = (value: unknown, limit: number): boolean => value === undefined || typeof value === 'string' && value.length <= limit;
 export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput | null {
-  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'framing', 'clipSound', 'style', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl'])) return null;
+  if (!isPlainRecord(value) || !hasAllowedKeys(value, ['projectId', 'templateId', 'assetIds', 'hook', 'ending', 'weight', 'sound', 'musicAssetId', 'look', 'framing', 'clipSound', 'style', 'wish', 'instagramSongId', 'seconds', 'versions', 'modelId', 'ollamaBaseUrl', 'approach', 'shape'])) return null;
   const { projectId, templateId, assetIds, sound, look } = value;
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || !isReelDraft(templateId) && !reelTemplate(templateId)) return null;
-  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (isReelDraft(templateId) ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
+  if (typeof projectId !== 'string' || !projectId || projectId.length > 128 || typeof templateId !== 'string' || templateId !== REEL_DIRECTED && !isReelDraft(templateId) && !reelTemplate(templateId)) return null;
+  if (assetIds !== undefined && (!Array.isArray(assetIds) || assetIds.length < 1 || assetIds.length > (isReelDraft(templateId) || templateId === REEL_DIRECTED ? REEL_DRAFT_CLIPS : REEL_TEMPLATE_CLIPS) || assetIds.some(id => typeof id !== 'string'))) return null;
   if (value.versions !== undefined && !(Number.isInteger(value.versions) && (value.versions as number) >= 1 && (value.versions as number) <= REEL_VERSIONS)) return null;
   if (value.seconds !== undefined && !(Number.isInteger(value.seconds) && (value.seconds as number) >= REEL_SECONDS.min && (value.seconds as number) <= REEL_SECONDS.max)) return null;
   if (sound !== undefined && sound !== 'none' && !REEL_SOUNDS.some(item => item.id === sound)) return null;
@@ -74,5 +84,7 @@ export function parseReelTemplateStart(value: unknown): ReelTemplateStartInput |
   if (value.framing !== undefined && !isReelFraming(value.framing)) return null;
   if (value.clipSound !== undefined && !isClipSound(value.clipSound)) return null;
   if (value.style !== undefined && !isReelStyle(value.style)) return null;
+  if (value.approach !== undefined && !isReelApproach(value.approach)) return null;
+  if (value.shape !== undefined && !(REEL_SHAPES as readonly unknown[]).includes(value.shape)) return null;
   return short(value.hook, REEL_TEXT_LIMIT) && short(value.ending, REEL_TEXT_LIMIT) && short(value.weight, REEL_WEIGHT_LIMIT) && short(value.wish, REEL_WISH_LIMIT) && short(value.musicAssetId, 128) && short(value.modelId, 300) && short(value.ollamaBaseUrl, 500) ? value as ReelTemplateStartInput : null;
 }

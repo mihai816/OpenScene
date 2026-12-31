@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
-import type * as Runtime from 'onnxruntime-common';
+import { openRuntime } from '../../../main/onnxRuntime';
 import { findBodies, type Body, type BodyNetwork } from './bodyReader';
 import { FACE_SIDE, readFaces, type ColourFrame, type Face, type FaceNetworks } from './faceReader';
 
@@ -13,23 +13,6 @@ export type FaceWorkerRequest = { readonly id: number; readonly frame: ColourFra
 /** Faces, and whole people, who are often in the picture without their face. Null when nobody looked for them. */
 export type SeenPeople = { readonly faces: readonly Face[]; readonly bodies: readonly Body[] | null };
 export type FaceWorkerAnswer = { readonly id: number } & SeenPeople | { readonly id: number; readonly error: string };
-
-/**
- * One core for each worker. Several side by side are quicker than one that shares its work out.
- *
- * The native runtime is over three times as fast, but there is none for Macs with an Intel processor. The other one runs everywhere.
- */
-async function openRuntime(preferNative: boolean): Promise<{ readonly ort: typeof Runtime; readonly options: Runtime.InferenceSession.SessionOptions }> {
-  if (preferNative) {
-    try { return { ort: whole(await import('onnxruntime-node')), options: { intraOpNumThreads: 1, interOpNumThreads: 1, executionMode: 'sequential' } }; }
-    catch { /* No native files for this computer. */ }
-  }
-  const ort = whole(await import('onnxruntime-web'));
-  ort.env.wasm.numThreads = 1;
-  return { ort, options: { executionProviders: ['wasm'] } };
-}
-/** A CommonJS package arrives with everything under `default`. */
-const whole = (module: unknown): typeof Runtime => { const { default: inner } = module as { readonly default?: typeof Runtime }; return inner?.InferenceSession ? inner : module as typeof Runtime; };
 
 export async function loadFaceNetworks(directory: string, preferNative = true): Promise<FaceNetworks & { readonly bodies: BodyNetwork }> {
   const { ort, options } = await openRuntime(preferNative);

@@ -17,15 +17,17 @@ export type FrozenFrame = {
 };
 
 /** Save one full-size frame of a clip's footage as a picture. Call `discard` once it has been copied. */
-export async function captureFrame(input: {
+export const captureFrame = ({ clip, atMs, ...input }: {
   readonly ffmpegPath: string; readonly filePath: string; readonly clip: PersistedTimelineClip; readonly atMs: number; readonly name: string; readonly signal?: AbortSignal | undefined;
-}): Promise<FrozenFrame> {
+}): Promise<FrozenFrame> => captureSourceFrame({ ...input, sourceMs: Math.min(sourceTimeMsAt(clip, atMs), clip.sourceDurationMs - LAST_FRAME_MS) });
+
+/** The same for a time in the file itself. */
+export async function captureSourceFrame(input: { readonly ffmpegPath: string; readonly filePath: string; readonly sourceMs: number; readonly name: string; readonly signal?: AbortSignal | undefined }): Promise<FrozenFrame> {
   const directory = await mkdtemp(join(tmpdir(), 'openscene-freeze-'));
   const discard = (): Promise<void> => rm(directory, { recursive: true, force: true });
   try {
     const path = join(directory, 'frame.png');
-    const sourceMs = Math.max(0, Math.min(sourceTimeMsAt(input.clip, input.atMs), input.clip.sourceDurationMs - LAST_FRAME_MS));
-    const { ok } = await run(input.ffmpegPath, ['-hide_banner', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', (sourceMs / 1_000).toFixed(3), '-i', input.filePath, '-frames:v', '1', '-an', path], input.signal);
+    const { ok } = await run(input.ffmpegPath, ['-hide_banner', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', (Math.max(0, input.sourceMs) / 1_000).toFixed(3), '-i', input.filePath, '-frames:v', '1', '-an', path], input.signal);
     input.signal?.throwIfAborted();
     const bytes = ok ? await readFile(path).catch(() => null) : null;
     if (bytes === null || bytes.byteLength < 24) throw new Error('That frame could not be read from the footage.');

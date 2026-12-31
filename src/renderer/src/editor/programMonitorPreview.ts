@@ -8,6 +8,7 @@ import { evaluateClipMotion } from '../../../shared/clipMotion';
 import { clipSpeed } from '../../../shared/timelineClipGeometry';
 import { clipDurationMs, clipTimelineEndMs } from '../../../shared/timelineLogic';
 import { isClipActiveAt, sourceTimeForClip } from '../../../shared/timelinePlayback';
+import { panelSlideAt } from '../../../shared/clipPanel';
 import { crossfadeForClip, dipToBlackOpacityAt, transitionAlphaForClip, transitionMoveForClip } from '../../../shared/timelineTransitionLogic';
 import { CLIP_EFFECT_PROPERTIES, DEFAULT_AUDIO_TRACK_MIX, DEFAULT_CLIP_EFFECTS } from '../../../shared/timelineTypes';
 import type {
@@ -108,6 +109,11 @@ export function evaluateClipEffects(
   // A panel row owns its placement, and the export skips camera moves for it too.
   const { motionIn: _in, motionOut: _out, motionPreset: _preset, ...still } = effects;
   const motion = evaluateClipMotion(playheadMs - clip.timelineStartMs, clipDurationMs(clip), effects.panel ? still : effects, frameWidth, frameHeight);
+  // The place of a panel is its own, so what is left of its position is how far it still has to slide.
+  if (effects.panel) {
+    const slide = panelSlideAt(effects.panel, { width: frameWidth ?? 1920, height: frameHeight ?? 1080 }, playheadMs - clip.timelineStartMs, clipDurationMs(clip));
+    effects = { ...effects, positionX: slide.x, positionY: slide.y };
+  }
   const isNeutral =
     fade === 1 &&
     motion.scaleMultiplier === 1 &&
@@ -174,7 +180,7 @@ function dissolveAt(input: ProgramMonitorPreviewInput, track: TimelineTrack, act
   const { playheadMs } = input;
   const moment = crossfadeForClip(input.timeline, activeClip.id, playheadMs, DISSOLVE_MARGIN_MS);
   if (moment === null) return null;
-  const layerFor = (clipId: string, alpha: number): ProgramMonitorDissolveLayer | null => {
+  const layerFor = (clipId: string, alpha: number, offset: { readonly x: number; readonly y: number }): ProgramMonitorDissolveLayer | null => {
     const clip = track.clips.find((candidate) => candidate.id === clipId);
     if (clip === undefined) return null;
     const asset = assetById.get(clip.assetId) ?? null;
@@ -185,10 +191,11 @@ function dissolveAt(input: ProgramMonitorPreviewInput, track: TimelineTrack, act
     const effects = evaluateClipEffects(clip, lookMs, input.frameWidth ?? asset?.metadata?.width, input.frameHeight ?? asset?.metadata?.height);
     const wantedMs = clip.sourceStartMs + (clamp(playheadMs, moment.startMs, moment.endMs) - clip.timelineStartMs) * speed;
     const sourceTimeMs = clamp(wantedMs, 0, Math.max(0, clip.sourceDurationMs - LAST_FRAME_MS));
-    return { asset, clip, effects: { ...effects, opacity: effects.opacity * alpha }, sourceTimeMs, speed, trackId: track.id,
+    const width = input.frameWidth ?? 1920, height = input.frameHeight ?? 1080, blur = Math.hypot(effects.blur ?? 0, moment.blur * width);
+    return { asset, clip, effects: { ...effects, opacity: effects.opacity * alpha, positionX: effects.positionX + offset.x * width, positionY: effects.positionY + offset.y * height, ...(blur > 0 ? { blur } : {}) }, sourceTimeMs, speed, trackId: track.id,
       held: sourceTimeMs !== wantedMs || playheadMs < moment.startMs || playheadMs > moment.endMs };
   };
-  const from = layerFor(moment.fromClipId, moment.fromAlpha), to = layerFor(moment.toClipId, moment.toAlpha);
+  const from = layerFor(moment.fromClipId, moment.fromAlpha, moment.fromOffset), to = layerFor(moment.toClipId, moment.toAlpha, moment.toOffset);
   if (from === null || to === null) return null;
   return { from, to, phase: playheadMs < moment.startMs ? 'before' : playheadMs > moment.endMs ? 'after' : 'during' };
 }

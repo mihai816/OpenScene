@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isStacked, stackVideos, unstackVideos } from '../src/shared/stackLayout';
+import { retainTimelineRanges } from '../src/shared/retainTimelineRanges';
+import { splitClip } from '../src/shared/timelineClipLogic';
 import { parseTimelineDocument } from '../src/shared/timelineValidators';
 import { DEFAULT_CLIP_EFFECTS, type ClipEffects, type TimelineDocument } from '../src/shared/timelineTypes';
 
@@ -28,6 +30,19 @@ describe('stacking videos', () => {
   it('keeps framing that was already chosen', () => {
     const framed = edit([['a', 0, 1000, { panel: { row: 1, rows: 3, focusX: 0.2, focusY: 0.9, zoom: 2 } }]], [['b', 0, 1000]]);
     expect(stacked(framed).tracks[0]!.clips[0]!.effects.panel).toEqual({ row: 1, rows: 2, focusX: 0.2, focusY: 0.9, zoom: 2 });
+  });
+
+  it('gives a row to a clip that had a place of its own', () => {
+    const placed = edit([['a', 0, 1000, { panel: { row: 1, rows: 2, area: { x: 0, y: 0, width: 0.5, height: 1 }, enter: 'left', focusX: 0.5, focusY: 0.5, zoom: 1 } }]], [['b', 0, 1000]]);
+    expect(isStacked(placed)).toBe(false);
+    expect(stacked(placed).tracks[0]!.clips[0]!.effects.panel).toEqual({ row: 1, rows: 2, focusX: 0.5, focusY: 0.5, zoom: 1 });
+  });
+
+  it('lets a panel come in only once when its clip is cut', () => {
+    const panel = { row: 1, rows: 2, enter: 'left', leave: 'right', focusX: 0.5, focusY: 0.5, zoom: 1 } as const, one = edit([['a', 0, 3000, { panel }]]), { enter: _enter, leave: _leave, ...still } = panel;
+    const panels = (timeline: TimelineDocument) => timeline.tracks[0]!.clips.map(clip => clip.effects.panel);
+    expect(panels(splitClip(one, { clipId: 'a', atMs: 1000, rightClipId: 'b' } as never)!)).toEqual([{ ...still, enter: 'left' }, { ...still, leave: 'right' }]);
+    expect(panels(retainTimelineRanges(one, [{ startMs: 0, endMs: 1000 }, { startMs: 1500, endMs: 2000 }, { startMs: 2500, endMs: 3000 }]))).toEqual([{ ...still, enter: 'left' }, still, { ...still, leave: 'right' }]);
   });
 
   it('says why it cannot stack', () => {
