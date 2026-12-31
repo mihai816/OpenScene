@@ -61,7 +61,7 @@ Eighteen directed reels were scored by the person who uses the app: 7.3 on avera
 |---|---|---|
 | "A mix of songs which have nothing to do with one another" | Two clips had loud music of their own, playing quietly under the song | A small sound network (YAMNet) hears music in a clip on this computer. Under a song that clip is silent |
 | "Some parts don't need music, where a lot of human interaction is happening" | Talk was played at a fifth of its volume under the song, which is a mumble | A fourth way to hear a clip, *talk*: the song goes down to about a seventh, the voice comes up to the song, and nobody is cut off in the middle |
-| "Weak ending", six times | The reels praised for their ending stopped up to 2 beats after a phrase of eight beats began. The weak ones stopped 4 to 7 beats in | The last shot is made up to three beats longer or shorter, so that the phrase is over. The director looks for something that is completed between people, with its own sound |
+| "Weak ending", four times | The reels praised for their ending stopped up to 2 beats after a phrase of eight beats began. The weak ones stopped 4 to 7 beats in | The last shot is made up to three beats longer or shorter, so that the phrase is over. The director looks for something that is completed between people, with its own sound |
 | "Bad start", twice | A half-hidden face, and two unrelated pictures | An opening that is weaker than most of the reel, or has a flaw, is named to the director |
 | "Shaky" | Nothing told the director how much of the reel shook | More than three shaking shots in ten are named |
 
