@@ -101,6 +101,31 @@ describe('a directed reel', () => {
     expect(before!.startMs + before!.sourceEndMs - before!.sourceStartMs).toBe(reel!.shots[5]!.startMs);
   });
 
+  it('puts the high point on the rise also when the song waited before it', () => {
+    /** Where in the song the great instant of the high point falls. The song gets louder at 24 s. */
+    const heardAt = (reel: NonNullable<ReturnType<typeof directReel>['reel']>, atMs: number): number => { const part = [...reel.song].reverse().find(item => item.startMs <= atMs)!; return part.sourceStartMs + atMs - part.startMs; };
+    const waiting = (alone: number, more: number): WantedReel => ({ ...good, shots: good.shots.map((item, index) => index === alone ? { ...item, hear: 'alone' as const } : index === 3 ? { ...item, beats: item.beats + more } : item) });
+    // Straight before the high point, and with another shot between them.
+    for (const alone of [5, 4]) {
+      const wait = BEATS[alone]!, { reel } = directReel(waiting(alone, wait - 2), { ...facts, seconds: 38 });
+      expect(reel!.song).toHaveLength(2);
+      expect(heardAt(reel!, reel!.peakMs)).toBe(24_000);
+      // The wait keeps its own length, because it cannot move the song.
+      expect(reel!.shots[alone]!.endMs - reel!.shots[alone]!.startMs).toBe(wait * 500);
+    }
+    // A high point heard alone: the song comes back louder right after it.
+    const { reel } = directReel(waiting(6, 0), { ...facts, seconds: 38 });
+    expect(heardAt(reel!, reel!.shots[7]!.startMs)).toBe(24_000);
+  });
+
+  it('says when a pause of the song keeps the high point from its rise', () => {
+    // The shots add up to the rise, but ten of their beats are heard without the song.
+    const paused = said({ ...good, shots: good.shots.map((item, index) => index === 5 ? { ...item, hear: 'alone' as const } : item) });
+    expect(paused).toContain('beats of the song, but the song gets louder after 48 beats');
+    expect(paused).toContain('Shots heard alone do not count');
+    expect(said(good)).not.toContain('gets louder after');
+  });
+
   it('says what cannot be built', () => {
     expect(said(wanted([shot('M1'), shot('M99'), shot('M2')]))).toContain('not in the list');
     expect(said(wanted([shot('M1'), shot('M2', { layout: 'halves' }), shot('M3')]))).toContain('exactly 2 pictures');
