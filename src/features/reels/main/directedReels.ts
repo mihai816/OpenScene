@@ -16,6 +16,7 @@ import type { SongMap } from '../shared/songMap';
 import { ask, DATA, kept, line, object, quoted, text } from './askModel';
 import { logFootage, type FootageLog } from './footageLog';
 import { direct } from './reelDirector';
+import { cleanEdges } from './shotEdges';
 
 export type DirectedDependencies = {
   readonly openClip: (project: LocalProjectSnapshot, clipId: string) => Promise<{ readonly filePath: string; readonly file: FileHandle; readonly fromMs: number } | null>;
@@ -110,8 +111,15 @@ export async function planDirectedReel(deps: DirectedDependencies, request: Dire
     const near = await Promise.all(Array.from({ length: Math.ceil(looks.length / CLOSE_LOOKS) }, (_, index) => { const some = looks.slice(index * CLOSE_LOOKS, (index + 1) * CLOSE_LOOKS); return deps.tile({ ffmpegPath, frames: some.map(item => item.frame), columns: 4, numbers: some.map(item => item.number) }).catch(() => null); }));
     return [...sheets, ...near].filter(item => item !== null);
   };
-  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, lately: request.lately, draft, onProgress: fraction => onProgress('directing', fraction) });
-  return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(made.reel) };
+  const made = await direct({ moments: log.moments, clips: measured, song: chosen.song.map, wide, seconds: request.seconds, approach: request.approach, mute: request.mute, log, model, signal, directory, wish: request.wish, songName: chosen.song.name, made: request.made, recent: request.recent, lately: request.lately, draft, onProgress: fraction => onProgress('directing', fraction * 0.94) });
+  const strip = async (clip: DirectedClip, timesMs: readonly number[], columns: number): Promise<ContactSheet | null> => {
+    const opened = await deps.openClip(project, clip.assetId);
+    if (!opened) return null;
+    try { return await deps.extractSheet({ ffmpegPath, filePath: opened.filePath, timestampsMs: timesMs.map(at => at + opened.fromMs), columns, widthPx: clip.height > clip.width ? 130 : 220, numbers: false }); } finally { await opened.file.close(); }
+  };
+  const reel = await cleanEdges({ reel: made.reel, clips: measured, moments: log.moments, model, signal, directory, strip }).catch(() => { signal.throwIfAborted(); return made.reel; });
+  onProgress('directing', 1);
+  return { ...made, songId: chosen.song.assetId, songWhy: chosen.why, reel: inFiles(reel) };
 }
 
 /** Which of the person's songs belongs to these pictures. Any of them is better than no reel. */

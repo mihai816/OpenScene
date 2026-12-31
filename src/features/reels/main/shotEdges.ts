@@ -1,0 +1,66 @@
+import type { FootageModel } from '../../../main/footageIndex';
+import type { ContactSheet } from '../../../main/videoFrameAnalysis';
+import type { DirectedClip, DirectedReel, FootageMoment } from '../shared/reelDirection';
+import { ask, DATA, kept, list, object, picture, text, whole } from './askModel';
+
+type EdgesInput = {
+  readonly reel: DirectedReel; readonly clips: readonly DirectedClip[]; readonly moments: readonly FootageMoment[]; readonly model: FootageModel; readonly signal: AbortSignal; readonly directory: string;
+  /** Pictures of a clip in one row after the other, without numbers. */
+  readonly strip: (clip: DirectedClip, timesMs: readonly number[], columns: number) => Promise<ContactSheet | null>;
+};
+/** The shot as it is stands in the middle column. */
+const COLUMNS = 7, MIDDLE = 4, STEP_MS = 300, AT_ONCE = 3, VERSION = 1;
+/** A frame at the very edge of a clip is not always there. */
+const MARGIN_MS = 40;
+
+/** How far a shot can be moved in its clip, in steps, without leaving it and without showing seconds that another shot shows. */
+export function freeSteps(reel: DirectedReel, index: number, clip: DirectedClip): readonly number[] {
+  const shot = reel.shots[index]!, part = shot.pictures[0]!, next = reel.shots[index + 1], lead = (shot.join?.ms ?? 0) / 2 * shot.speed, tail = (next?.join?.ms ?? 0) / 2 * shot.speed;
+  const others = reel.shots.flatMap((other, at) => at === index ? [] : other.pictures.filter(item => item.assetId === part.assetId));
+  return Array.from({ length: COLUMNS }, (_, column) => column + 1 - MIDDLE).filter(step => {
+    const from = part.sourceStartMs + step * STEP_MS, to = part.sourceEndMs + step * STEP_MS;
+    return step === 0 || from - lead >= 0 && to + tail <= clip.durationMs - MARGIN_MS && others.every(other => Math.min(other.sourceEndMs, to) - Math.max(other.sourceStartMs, from) <= Math.max(0, Math.min(other.sourceEndMs, part.sourceEndMs) - Math.max(other.sourceStartMs, part.sourceStartMs)));
+  });
+}
+
+/**
+ * Looks once more at how every shot begins and ends, and moves it a little in its clip where that helps.
+ *
+ * The director improves a draft it has seen, but nobody has seen what it answers last. What goes wrong then is nearly
+ * always at an edge: a post in front of the car, a head that leaves the picture, the camera on its way to the ground. The
+ * length of the shot and all cuts stay where they are, so the reel stays on the beats of its song.
+ */
+export async function cleanEdges({ reel, clips, moments, model, signal, directory, strip }: EdgesInput): Promise<DirectedReel> {
+  // The great instant of the high point is on the beat, and a picture that stands still was chosen to the instant.
+  const looked = reel.shots.flatMap((shot, index) => {
+    const part = shot.pictures[0]!, clip = clips.find(item => item.assetId === part.assetId);
+    return shot.layout === 'whole' && !shot.hold && clip && !(reel.peakMs >= shot.startMs && reel.peakMs < shot.endMs) ? [{ index, part, clip, steps: freeSteps(reel, index, clip) }] : [];
+  }).filter(({ steps }) => steps.length > 1);
+  if (!looked.length) return reel;
+  const { moves } = await kept(directory, 'edges', [VERSION, model.identity, looked.map(({ index, part }) => [index, part.assetId, part.sourceStartMs, part.sourceEndMs])], async () => {
+    const strips: { readonly index: number; readonly made: ContactSheet }[] = [], waiting = [...looked];
+    const work = async (): Promise<void> => {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        signal.throwIfAborted();
+        const { index, part, clip } = next, times = [part.sourceStartMs + MARGIN_MS, part.sourceEndMs - 2 * MARGIN_MS].flatMap(at => Array.from({ length: COLUMNS }, (_, column) => Math.min(clip.durationMs - 2 * MARGIN_MS, Math.max(0, at + (column + 1 - MIDDLE) * STEP_MS))));
+        const made = await strip(clip, times, COLUMNS).catch(() => null);
+        if (made) strips.push({ index, made });
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, work));
+    if (!strips.length) return { moves: [] };
+    strips.sort((left, right) => left.index - right.index);
+    return ask<{ moves: readonly { readonly shot: number; readonly column: number; readonly why: string }[] }>(model, `You check the first and the last picture of every shot of a finished video. Each picture shows one shot. The upper row is around the instant at which the shot begins, the lower row around the instant at which it ends, ${STEP_MS / 1000} seconds from column to column. Now it begins and ends with column ${MIDDLE}, the middle one. Another column moves the whole shot: with column 6 it begins with the 6th picture of the upper row and ends with the 6th of the lower row, and everything to the left of it in the upper row is no longer seen.
+Name a shot only when its first or last picture, or one that is seen right after the first or right before the last, is bad: nearly black, a head cut off by the edge although the shot is about that person, somebody or something in front of the camera, the camera swinging to the ground or away, or a smear. Then give the column nearest to the middle with which both ends are good. When no column makes it better, leave the shot out. A dark night, haze, a person seen from behind and movement in an action are fine. Most shots are fine. ${DATA}`,
+      strips.flatMap(({ index, made }) => [{ type: 'text', text: `Shot ${index + 1}. ${moments.find(moment => moment.id === reel.shots[index]!.pictures[0]!.moment)?.does ?? ''} Columns that can be chosen: ${looked.find(item => item.index === index)!.steps.map(step => step + MIDDLE).join(', ')}.` }, picture(made)]),
+      object({ moves: list(object({ shot: whole, column: whole, why: text })) }), signal, 240_000);
+  });
+  let cleaned = reel;
+  for (const { shot: number, column } of Array.isArray(moves) ? moves : []) {
+    const item = looked.find(({ index }) => index === number - 1), step = column - MIDDLE;
+    // Another shot of the same clip may have been moved before this one.
+    if (!item || step === 0 || !freeSteps(cleaned, item.index, item.clip).includes(step)) continue;
+    cleaned = { ...cleaned, shots: cleaned.shots.map((shot, index) => index !== item.index ? shot : { ...shot, pictures: shot.pictures.map(part => ({ ...part, sourceStartMs: part.sourceStartMs + step * STEP_MS, sourceEndMs: part.sourceEndMs + step * STEP_MS, spareMs: Math.max(0, part.spareMs - step * STEP_MS) })) }) };
+  }
+  return cleaned;
+}

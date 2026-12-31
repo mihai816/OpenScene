@@ -172,9 +172,9 @@ function numberBoxes(value: number, frame: number): string[] {
 }
 
 /** One picture with numbered frames in rows. A model that runs on this computer pays per picture, so one sheet is far quicker than its frames. */
-export async function extractContactSheet(input: ExtractFramesInput & { readonly columns: number; /** Only this share of the height, from the top. */ readonly keepTop?: number }): Promise<ContactSheet | null> {
-  const { ffmpegPath, columns, keepTop } = input;
-  return tileFrames({ ffmpegPath, frames: await extractVideoFrames(input), columns, ...(keepTop ? { keepTop } : {}) });
+export async function extractContactSheet(input: ExtractFramesInput & { readonly columns: number; /** Only this share of the height, from the top. */ readonly keepTop?: number; readonly numbers?: boolean }): Promise<ContactSheet | null> {
+  const { ffmpegPath, columns, keepTop, numbers } = input;
+  return tileFrames({ ffmpegPath, frames: await extractVideoFrames(input), columns, ...(keepTop ? { keepTop } : {}), ...(numbers === undefined ? {} : { numbers }) });
 }
 
 /** A square part of one picture of the file, so that a person or a model can see whether it is sharp. The size and the middle of the part are in pixels and in parts of the picture. */
