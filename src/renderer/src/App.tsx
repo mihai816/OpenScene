@@ -26,7 +26,6 @@ import { AssetMetadataProbeHost } from './editor/AssetMetadataProbeHost';
 import { TimelineEditor, type EditorViewMode } from './editor/TimelineEditor';
 import { useTimelineEditor } from './editor/useTimelineEditor';
 import { readFirstRunOnboardingCompletion, resetFirstRunOnboardingCompletion, writeFirstRunOnboardingCompletion } from './firstRunOnboardingPreference';
-import { closeProjectTab, openProjectTab, pruneProjectTabs, type ProjectTab } from './projectTabs';
 
 const [EDIT_WORKSPACE] = APP_WORKSPACES;
 const CLOSED_EDIT_TABS_KEY = 'openscene-closed-edit-version-tabs';
@@ -296,42 +295,18 @@ export function App(): ReactElement {
   }, [editor.project]);
 
   const workspaceIsVisible = isWorkspacePageId(activePageId);
-  const [projectTabs, setProjectTabs] = useState<readonly ProjectTab[]>([]);
-
-  // A project deleted from the list must not linger as an unopenable tab.
-  useEffect(() => {
-    setProjectTabs((current) => pruneProjectTabs(current, editor.projects.map((project) => project.id)));
-  }, [editor.projects]);
-
-  useEffect(() => {
-    if (editor.project === null) return;
-    setProjectTabs((current) => openProjectTab(current, { id: editor.project!.id, name: editor.project!.name }));
-  }, [editor.project?.id, editor.project?.name]);
-
   /**
-   * Tabs share one editor, so the timeline in memory belongs to whichever
-   * project is open. Persist unsaved work before loading the next one rather
-   * than dropping it on a tab click.
+   * There is one editor, so the timeline in memory belongs to whichever project
+   * is open. Persist unsaved work before loading the next one rather than
+   * dropping it on a click.
    */
-  const selectProjectTab = useCallback(async (projectId: string): Promise<void> => {
+  const selectProject = useCallback(async (projectId: string): Promise<void> => {
     if (editor.project?.id === projectId) { setPreviewSelection(null); navigateToPage('edit'); return; }
     if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
     const opened = await editor.openProject(projectId);
     if (opened) { setPreviewSelection(null); navigateToPage('edit'); }
   }, [editor, navigateToPage]);
 
-  const closeProjectTabById = useCallback(async (projectId: string): Promise<void> => {
-    const next = closeProjectTab(projectTabs, projectId, editor.project?.id ?? null);
-    if (editor.project?.id === projectId && editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-    setProjectTabs(next.tabs);
-    if (editor.project?.id !== projectId) return;
-    if (next.activeId === null) {
-      editor.closeProject();
-      navigateToPage('edit');
-      return;
-    }
-    await editor.openProject(next.activeId);
-  }, [editor, navigateToPage, projectTabs]);
   const editVersions = editor.projects
     .filter(item => item.id === rootEditId || item.editVersion?.rootProjectId === rootEditId)
     .map(item => ({ id: item.id, number: item.editVersion?.number ?? 1, label: item.editVersion === undefined ? t('편집 1') : item.name }));
@@ -405,6 +380,15 @@ export function App(): ReactElement {
     setClosedEditTabs(current => current.includes(id) ? current : [...current, id]);
   };
 
+  /** The edits of a project belong to it, so it is left from whichever of them is open. Closing an edit closes its tab. */
+  const closeFromSidebar = async (id: string): Promise<void> => {
+    // An edit whose original is gone stands for its project.
+    if (id !== rootEditId && editor.projects.some(item => item.id === rootEditId)) { await closeEditTab(id); return; }
+    if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+    editor.closeProject();
+    navigateToPage('edit');
+  };
+
   return (
       <AppShell
         exportEditor={editor}
@@ -454,7 +438,7 @@ export function App(): ReactElement {
             ))}
           </nav>
           <ProjectSidebar projects={listedProjects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
-            editTabPending={editTabPending}
+            editTabPending={editTabPending || editor.isSavingTimeline}
             onExportVideo={id => { void withEditTabNavigation(async () => {
               if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
               const navigation = editor.prepareProjectNavigation();
@@ -466,11 +450,11 @@ export function App(): ReactElement {
             }); }}
             onOpenVideo={openVideoWorkspace}
             onOpenVideoChat={tab => openVideoWorkspace(tab.projectId, productionMode === null ? editorView : 'timeline')}
-            onSelect={id => { void selectProjectTab(id); }} onOpen={() => setActivePage('projects')}
+            onSelect={id => { void selectProject(id); }} onOpen={() => setActivePage('projects')}
             onOpenChat={() => { setProductionMode(null); setSourcePreview(false); setEditorView('shorts'); navigateToPage('edit'); }}
             onCreate={async name => { if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false; const created = await editor.createProject(name); if (created) { setProductionMode(null); setEditorView('shorts'); navigateToPage('edit'); } return created; }}
             onRename={async (id, name) => { if (id === editor.project?.id) return await editor.renameProject(name); const response = await window.videoTool.renameProject({ projectId: id, name }); if (!response.ok) return false; await editor.refreshProjects(); return true; }}
-            onCloseProject={id => { void closeProjectTabById(id); }} onRemove={removeProject}
+            onCloseProject={id => { void withEditTabNavigation(() => closeFromSidebar(id)); }} onRemove={removeProject}
             onRemoveEdits={removeEdits}
             onStarEdit={async (id, starred) => { const response = await window.videoTool.starEdit({ projectId: id, starred }); await editor.refreshProjects(); return response.ok; }}
             onGroupEdits={async input => { const response = await window.videoTool.groupProjectEdits(input); await editor.refreshProjects(); return response.ok; }} />
@@ -509,10 +493,7 @@ export function App(): ReactElement {
         contentFingerprint={editor.contentFingerprint}
         prepareAgentProject={() => editor.hasUnsavedTimeline ? editor.saveTimeline() : Promise.resolve(true)}
         studioLayout={false}
-        projectTabs={projectTabs}
         activeProjectId={editor.project?.id ?? null}
-        onSelectProjectTab={(projectId) => void selectProjectTab(projectId)}
-        onCloseProjectTab={(projectId) => void closeProjectTabById(projectId)}
         chatRestoreRequest={chatRestoreRequest}
         onChatRestoreHandled={clearChatRestoreRequest}
         canNavigateBack={pageHistory.length > 0}
@@ -538,7 +519,7 @@ export function App(): ReactElement {
             {productionMode !== null && <AssetMetadataProbeHost failuresByAssetId={editor.metadataProbeFailuresByAssetId} onMetadata={editor.updateAssetMetadata} onProbeFailure={editor.reportMetadataProbeFailure}
               project={editor.project} retryRevisionsByAssetId={editor.metadataProbeRetryRevisionsByAssetId} />}
             {productionMode === null && <TimelineEditor editor={editor} useDesktopChrome sourcePreview={sourcePreview} onSourcePreviewChange={setSourcePreview} editorView={editorView} onEditorViewChange={setEditorView} active={workspaceIsVisible} onOpenSettings={() => setActivePage('settings')}
-              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProjectTab(id); }} />}
+              onProjects={() => setActivePage('projects')} onSelectProject={(id) => { void selectProject(id); }} />}
           </section>
           <section
             aria-labelledby="settings-title"
