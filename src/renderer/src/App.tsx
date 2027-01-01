@@ -1,5 +1,5 @@
 import { useI18n } from './i18n';
-import { readActiveVideo, writeActiveVideo } from './workspaceRestore';
+import { readActiveVideo, readClosedProjects, writeActiveVideo, writeClosedProjects } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
 import { timelineSummary } from '../../shared/timelineLogic';
@@ -88,6 +88,14 @@ export function App(): ReactElement {
   const setSourcePreview = useCallback((source: boolean) => {
     setPreviewSelection(projectId !== null ? { projectId, source } : null);
   }, [projectId]);
+  const [closedProjects, setClosedProjects] = useState(readClosedProjects);
+  // An edit whose original is gone stands for its project.
+  const openRootId = editor.projects.some(item => item.id === rootEditId) ? rootEditId : projectId;
+  // However a project is opened, it is back in the list.
+  useEffect(() => {
+    if (openRootId !== null) setClosedProjects(current => current.includes(openRootId) ? current.filter(id => id !== openRootId) : current);
+  }, [openRootId]);
+  useEffect(() => { writeClosedProjects(closedProjects); }, [closedProjects]);
   const [closedEditTabs, setClosedEditTabs] = useState(readClosedEditTabs);
   const editTabNavigation = useRef(false);
   const [treeExportId, setTreeExportId] = useState<string | null>(null);
@@ -380,13 +388,19 @@ export function App(): ReactElement {
     setClosedEditTabs(current => current.includes(id) ? current : [...current, id]);
   };
 
-  /** The edits of a project belong to it, so it is left from whichever of them is open. Closing an edit closes its tab. */
+  /**
+   * A closed project leaves the list, so that closing can be seen: the start screen looks much like a project without
+   * videos. Its edits belong to it, so it is left from whichever of them is open. Closing an edit closes its tab.
+   */
   const closeFromSidebar = async (id: string): Promise<void> => {
-    // An edit whose original is gone stands for its project.
-    if (id !== rootEditId && editor.projects.some(item => item.id === rootEditId)) { await closeEditTab(id); return; }
-    if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-    editor.closeProject();
-    navigateToPage('edit');
+    const original = editor.projects.find(item => item.id === id)?.editVersion?.rootProjectId;
+    if (original !== undefined && editor.projects.some(item => item.id === original)) { await closeEditTab(id); return; }
+    if (id === openRootId) {
+      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
+      editor.closeProject();
+      navigateToPage('edit');
+    }
+    setClosedProjects(current => [...current.filter(closed => closed !== id), id]);
   };
 
   return (
@@ -437,7 +451,7 @@ export function App(): ReactElement {
               </div>
             ))}
           </nav>
-          <ProjectSidebar projects={listedProjects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
+          <ProjectSidebar projects={listedProjects} closedProjectIds={closedProjects} activeProjectId={editor.project?.id ?? null} busy={editor.isBusy}
             editTabPending={editTabPending || editor.isSavingTimeline}
             onExportVideo={id => { void withEditTabNavigation(async () => {
               if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;

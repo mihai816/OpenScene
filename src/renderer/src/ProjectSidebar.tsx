@@ -15,6 +15,8 @@ type Project = ListedEdit & { readonly storage?: string };
 type Props = {
   readonly projects: readonly Project[];
   readonly activeProjectId: string | null;
+  /** Left out of the list and kept below it, until they are opened again. */
+  readonly closedProjectIds?: readonly string[];
   readonly busy: boolean;
   readonly onSelect: (id: string) => void;
   readonly onCreate: (name: string) => Promise<boolean>;
@@ -41,6 +43,9 @@ export function ProjectSidebar(props: Props): ReactElement {
   const projectIndex = new Map(props.projects.map(project => [project.id, project]));
   const projectRoots = props.projects.filter(project => !props.onOpenVideoChat ||
     project.editVersion === undefined || !projectIndex.has(project.editVersion.rootProjectId));
+  const isClosed = (project: Project): boolean => props.closedProjectIds?.includes(project.id) === true;
+  const openRoots = projectRoots.filter(project => !isClosed(project)), closedRoots = projectRoots.filter(isClosed);
+  const [showClosed, setShowClosed] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
   const [name, setName] = useState('');
   const [ungroupFailed, setUngroupFailed] = useState(false);
@@ -99,8 +104,8 @@ export function ProjectSidebar(props: Props): ReactElement {
   };
   const renderProjectMenu = (project: Project, videoOnly = false): ReactElement => {
     const rootId = project.editVersion && projectIndex.has(project.editVersion.rootProjectId) ? project.editVersion.rootProjectId : null;
-    // A project is open while any of its edits is. Nothing else can be closed, so nothing else offers it.
-    const isOpen = project.id === props.activeProjectId || rootId === null && projectIndex.get(props.activeProjectId ?? '')?.editVersion?.rootProjectId === project.id;
+    // A project can leave the list whether it is open or not. An edit only has a tab to close while it is open.
+    const canClose = rootId === null ? !isClosed(project) : project.id === props.activeProjectId;
     const openDialog = (kind: 'rename' | 'delete' | 'group'): void => {
       menuOpensDialog.current = true;
       const trigger = menuTriggers.current.get(`${project.id}:${videoOnly}`);
@@ -132,7 +137,7 @@ export function ProjectSidebar(props: Props): ReactElement {
           {(props.onOpenVideo || props.onExportVideo) && <DropdownMenuSeparator />}
           <DropdownMenuItem disabled={busy} onSelect={() => openDialog('rename')}>{t('이름 변경')}</DropdownMenuItem>
           {props.onGroupEdits && editsOf(rootId ?? project.id).length > 0 && <DropdownMenuItem disabled={busy} onSelect={() => openDialog('group')}>{t('Group edits…')}</DropdownMenuItem>}
-          {isOpen && <DropdownMenuItem disabled={busy || props.editTabPending === true} onSelect={() => props.onCloseProject(project.id)}>{t(rootId === null ? 'Close project' : 'Close edit')}</DropdownMenuItem>}
+          {canClose && <DropdownMenuItem disabled={busy || props.editTabPending === true} onSelect={() => props.onCloseProject(project.id)}>{t(rootId === null ? 'Close project' : 'Close edit')}</DropdownMenuItem>}
           <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => openDialog('delete')}>{t('삭제')}</DropdownMenuItem>
         </>}
       </DropdownMenuContent>
@@ -188,7 +193,7 @@ export function ProjectSidebar(props: Props): ReactElement {
       // Open the row's own menu through its keyboard path, so focus and dismissal work as usual.
       if (trigger.getAttribute('aria-expanded') !== 'true') trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     }}>
-      {projectRoots.map(project => <div key={project.id}>
+      {openRoots.map(project => <div key={project.id}>
         <div className="desktop-project-row" data-active={project.id === props.activeProjectId}>
           <Button variant="ghost" size="sm" className="desktop-project-row__select" title={project.name} aria-current={project.id === props.activeProjectId ? 'page' : undefined} disabled={busy} onClick={() => props.onSelect(project.id)}><SidebarIcon name="folder" /><span>{project.name}</span></Button>
           {renderProjectMenu(project)}
@@ -218,7 +223,16 @@ export function ProjectSidebar(props: Props): ReactElement {
         {props.onOpenVideoChat && (project.id === props.activeProjectId || projectIndex.get(props.activeProjectId ?? '')?.editVersion?.rootProjectId === project.id) &&
           <AgentChatSessionPicker busy={busy} onOpenChat={props.onOpenChat} />}
       </div>)}
-      {props.projects.length === 0 && <p className="desktop-projects__empty">{t("프로젝트를 만들거나 폴더를 여세요.")}</p>}
+      {openRoots.length === 0 && <p className="desktop-projects__empty">{t("프로젝트를 만들거나 폴더를 여세요.")}</p>}
+      {closedRoots.length > 0 && <div>
+        <Button variant="ghost" size="sm" className="desktop-projects__group" aria-expanded={showClosed}
+          title={t('Projects you closed. Nothing was deleted: click one to open it again.')}
+          onClick={() => setShowClosed(!showClosed)}><span>{t('Closed projects ({count})', { count: closedRoots.length })}</span><span aria-hidden="true">{showClosed ? '▴' : '▾'}</span></Button>
+        {showClosed && closedRoots.map(project => <div className="desktop-project-row desktop-project-row--closed" key={project.id}>
+          <Button variant="ghost" size="sm" className="desktop-project-row__select" title={t('Open {project} again', { project: project.name })} disabled={busy} onClick={() => props.onSelect(project.id)}><SidebarIcon name="folder" /><span>{project.name}</span></Button>
+          {renderProjectMenu(project)}
+        </div>)}
+      </div>}
     </div>
     <Dialog open={action !== null} onOpenChange={open => { if (!open && !pending) setAction(null); }}>
       <DialogContent closeLabel={t("프로젝트 작업 닫기")} onCloseAutoFocus={event => { event.preventDefault(); restoreFocus.current?.focus(); }}>

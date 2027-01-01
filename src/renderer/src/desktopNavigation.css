@@ -241,7 +241,7 @@
 .desktop-projects__form { display: flex; flex-direction: column; gap: 14px; }
 .desktop-projects__form .os-ui-input { inline-size: 100%; }
 .desktop-projects__tools { display: flex; flex-wrap: wrap; margin: 0 0 var(--os-space-2) var(--os-space-3); }
-.desktop-projects__group { color: var(--os-ui-fg-muted); }
+.desktop-projects__group, .desktop-project-row--closed .desktop-project-row__select { color: var(--os-ui-fg-muted); }
 .desktop-projects__edits { display: grid; gap: var(--os-space-1); max-block-size: 40vh; margin: 0; padding: var(--os-space-2); overflow-y: auto; border: 1px solid var(--os-ui-border); border-radius: var(--os-ui-radius-md); list-style: none; }
 .desktop-projects__edits label { display: flex; align-items: center; gap: var(--os-space-2); min-inline-size: 0; }
 .desktop-projects__edits :is(li, label > span) { min-inline-size: 0; overflow-wrap: anywhere; }

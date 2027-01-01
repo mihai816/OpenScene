@@ -60,7 +60,29 @@ const menuOf = async (name: string): Promise<HTMLElement | undefined> => {
 };
 const close = async (name: string): Promise<void> => { const item = await menuOf(name); await act(async () => { item!.click(); }); };
 
+const listed = (): string[] => [...node.querySelectorAll<HTMLElement>('.desktop-project-row:not(.desktop-project-row--closed) .desktop-project-row__select')].map(item => item.title);
+const press = async (name: RegExp): Promise<void> => { const button = [...node.querySelectorAll('button')].find(item => name.test(item.textContent ?? ''))!; expect(button, `no button ${name}`).toBeDefined(); await act(async () => { button.click(); }); };
+
 describe('closing a project', () => {
+  it('takes it out of the list, remembers that, and brings it back with a click', async () => {
+    await open('Gym'); expect(listed()).toEqual(['Gym', 'Holiday']);
+    await close('Gym');
+    expect(listed()).toEqual(['Holiday']);
+    // It is still closed the next time the app starts.
+    act(() => root.unmount()); root = createRoot(node);
+    const path = '../src/renderer/src/App', { App } = await import(path) as { App: ComponentType };
+    await act(async () => root.render(createElement(App)));
+    expect(listed()).toEqual(['Holiday']);
+    await press(/^Closed projects \(1\)/u); await press(/^Gym$/u);
+    expect(editor.project?.id).toBe('Gym');
+    expect(listed()).toEqual(['Gym', 'Holiday']);
+    expect(node.textContent).not.toContain('Closed projects');
+  });
+  it('takes a project out of the list that is not open, and leaves the open one alone', async () => {
+    await open('Gym', 'Reel'); await close('Holiday');
+    expect(listed()).toEqual(['Gym']);
+    expect(editor.project?.id).toBe('Reel');
+  });
   it('closes the project while its original is open', async () => {
     await open('Gym'); await close('Gym');
     expect(editor.project).toBeNull();
@@ -85,10 +107,11 @@ describe('closing a project', () => {
     expect(editor.project).toBeNull();
     expect(disk.get('Reel')!.timeline.tracks[0]!.clips[0]!.effects.positionX).toBe(30);
   });
-  it('closes only the edit when that is asked for, and offers nothing for what is not open', async () => {
+  it('closes only the edit when that is asked for, and offers nothing for an edit that is not open', async () => {
     await open('Gym', 'Reel'); await close('Reel');
     expect(editor.project?.id).toBe('Gym');
-    expect(await menuOf('Holiday')).toBeUndefined();
+    expect(listed()).toEqual(['Gym', 'Holiday']);
+    expect(await menuOf('Second reel')).toBeUndefined();
   });
   it('can open the project again', async () => {
     await open('Reel'); await close('Gym'); await open('Gym');

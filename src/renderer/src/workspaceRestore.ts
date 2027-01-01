@@ -31,6 +31,26 @@ export function writeActiveVideo(video: ActiveVideo | null): void {
   }
 }
 
+const CLOSED_PROJECTS_KEY = 'openscene.closed-projects';
+
+/** Projects the user closed. They leave the list of projects until they are opened again; their files are not touched. */
+export function readClosedProjects(): readonly string[] {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(CLOSED_PROJECTS_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeClosedProjects(ids: readonly string[]): void {
+  try {
+    window.localStorage.setItem(CLOSED_PROJECTS_KEY, JSON.stringify(ids));
+  } catch {
+    // The list stays usable for this session when storage is unavailable.
+  }
+}
+
 export function readVideoChatDraft(sessionKey: string | null): string {
   if (sessionKey === null) return '';
   try {
