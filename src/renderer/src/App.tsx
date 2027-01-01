@@ -1,4 +1,5 @@
 import { useI18n } from './i18n';
+import { releaseProject } from './releaseProject';
 import { readActiveVideo, readClosedProjects, writeActiveVideo, writeClosedProjects } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 
@@ -96,6 +97,12 @@ export function App(): ReactElement {
     if (openRootId !== null) setClosedProjects(current => current.includes(openRootId) ? current.filter(id => id !== openRootId) : current);
   }, [openRootId]);
   useEffect(() => { writeClosedProjects(closedProjects); }, [closedProjects]);
+  // Nothing is done in the background for a closed project. Said only once the projects are known: before that, their edits are not.
+  const closedWithEdits = editor.projects.length === 0 ? null
+    : JSON.stringify(editor.projects.filter(item => closedProjects.includes(item.id) || closedProjects.includes(item.editVersion?.rootProjectId ?? '')).map(item => item.id));
+  useEffect(() => {
+    if (closedWithEdits !== null) void window.videoTool.setClosedProjects?.({ projectIds: JSON.parse(closedWithEdits) as string[] }).catch(() => undefined);
+  }, [closedWithEdits]);
   const [closedEditTabs, setClosedEditTabs] = useState(readClosedEditTabs);
   const editTabNavigation = useRef(false);
   const [treeExportId, setTreeExportId] = useState<string | null>(null);
@@ -375,32 +382,40 @@ export function App(): ReactElement {
     });
   };
 
+  const markClosed = (id: string): void => setClosedProjects(current => [id, ...current.filter(closed => closed !== id)]);
+  /** False when its last changes could not be saved, and then it stays open. */
+  const leaveProject = async (): Promise<boolean> => {
+    if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return false;
+    releaseProject(editor.closeProject);
+    return true;
+  };
+
   const closeEditTab = async (id: string): Promise<void> => {
     if (projectId === id) {
       const next = editVersions.find(version => version.id !== id && !closedEditTabs.includes(version.id));
       if (next) {
         if (!await openEditTab(next.id)) return;
       } else {
-        if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-        editor.closeProject();
+        // Nothing of the project is open any more, so the project is closed.
+        if (!await leaveProject()) return;
+        if (openRootId !== null) markClosed(openRootId);
       }
     }
     setClosedEditTabs(current => current.includes(id) ? current : [...current, id]);
   };
 
   /**
-   * A closed project leaves the list, so that closing can be seen: the start screen looks much like a project without
-   * videos. Its edits belong to it, so it is left from whichever of them is open. Closing an edit closes its tab.
+   * A closed project is gone from the list until it is opened again from Recent. Its edits belong to it, so it is left
+   * from whichever of them is open. Closing an edit closes its tab.
    */
   const closeFromSidebar = async (id: string): Promise<void> => {
     const original = editor.projects.find(item => item.id === id)?.editVersion?.rootProjectId;
     if (original !== undefined && editor.projects.some(item => item.id === original)) { await closeEditTab(id); return; }
     if (id === openRootId) {
-      if (editor.hasUnsavedTimeline && !await editor.saveTimeline()) return;
-      editor.closeProject();
+      if (!await leaveProject()) return;
       navigateToPage('edit');
     }
-    setClosedProjects(current => [...current.filter(closed => closed !== id), id]);
+    markClosed(id);
   };
 
   return (

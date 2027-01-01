@@ -38,6 +38,8 @@ const MAX_CACHED_BARS = 200;
 
 /** One file at a time: a screenful of clips would otherwise ask for all of it at once. */
 let queue: Promise<unknown> = Promise.resolve();
+/** Goes up when everything still waiting is for a project that was closed. */
+let round = 0;
 
 function remember<T>(store: Map<string, T>, key: string, value: T, limit: number): void {
   store.set(key, value);
@@ -52,12 +54,15 @@ async function envelopeFor(projectId: string, assetId: string): Promise<readonly
   const cached = envelopes.get(assetId);
   if (cached !== undefined) return cached;
 
+  const asked = round;
   const read = queue.then(async () => {
+    if (asked !== round) return [];
     const existing = envelopes.get(assetId);
     if (existing !== undefined) return existing;
     try {
       const response = await window.videoTool.getAssetSoundPeaks({ projectId, assetId });
       const peaks = response.ok ? response.value : [];
+      if (asked !== round) return peaks;
       remember(envelopes, assetId, peaks, MAX_CACHED_ENVELOPES);
       return peaks;
     } catch {
@@ -115,7 +120,9 @@ export function useClipWaveform(input: {
       return;
     }
     let live = true;
+    const asked = round;
     void envelopeFor(projectId, assetId).then((envelope) => {
+      if (asked !== round) return;
       const drawn = barsFrom(envelope, clip, count);
       remember(bars, key, drawn, MAX_CACHED_BARS);
       if (live) setHeights(drawn);
@@ -129,6 +136,13 @@ export function useClipWaveform(input: {
   }, [projectId, assetId, key, count]);
 
   return heights;
+}
+
+/** The project was closed: forget its sounds and do not read the ones still waiting. */
+export function releaseClipWaveforms(): void {
+  envelopes.clear();
+  bars.clear();
+  round += 1;
 }
 
 /** Test seam: module-level state is deliberate, and deliberate state has to be resettable. */

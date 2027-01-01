@@ -77,3 +77,17 @@ it('draws a real frame of the edit', async () => {
   expect(await pictures.get('a')).toMatch(/^data:image\/jpeg;base64,\/9j\//);
   expect(shrink).toHaveBeenCalledOnce();
 }, 30_000);
+
+it('does not draw the waiting pictures of a project that was closed, and draws them when asked again', async () => {
+  const render = vi.fn(async (_project: LocalProjectSnapshot, timeMs: number) => {
+    await new Promise(done => setTimeout(done, 5));
+    return { success: true as const, output: { width: 1, height: 1 }, frames: [{ timeMs, jpegBase64: 'AAAA' }] };
+  });
+  const pictures = new EditPictures({ directory: join(directory, 'pictures'), open: async id => project(id, timeline([clip(id, 0, 3000)])), render, shrink: jpeg => jpeg });
+  const waiting = [pictures.get('a'), pictures.get('b')];
+  pictures.drop(['b']);
+  const again = pictures.get('b');
+  expect(await waiting[1]).toBeNull();
+  expect(await again).not.toBeNull();
+  expect(render).toHaveBeenCalledTimes(2);
+});

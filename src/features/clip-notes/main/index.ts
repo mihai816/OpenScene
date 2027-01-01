@@ -34,6 +34,7 @@ export function createClipNotes(app: AppContext) {
     load: () => { void service.load(); },
     add: service.add.bind(service),
     retry: () => service.retry(),
+    rest: service.rest.bind(service),
     forget: (projectId: string) => service.forget(projectId),
     notesFor: service.notesFor.bind(service),
     shutdown: () => service.shutdown()

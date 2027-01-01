@@ -30,7 +30,8 @@ export class EditPictures {
   get(projectId: string): Promise<string | null> {
     const waiting = this.pending.get(projectId);
     if (waiting) return waiting;
-    const picture = this.work.then(() => {
+    const picture: Promise<string | null> = this.work.then(() => {
+      if (this.pending.get(projectId) !== picture) return null;
       // From here on the edit may be read. A later request has to see later changes.
       this.pending.delete(projectId);
       return this.make(projectId);
@@ -38,6 +39,11 @@ export class EditPictures {
     this.pending.set(projectId, picture);
     this.work = picture.catch(() => undefined);
     return picture;
+  }
+
+  /** Pictures nobody is waiting for any more, because their project was closed. */
+  drop(projectIds: readonly string[]): void {
+    for (const id of projectIds) this.pending.delete(id);
   }
 
   async forget(projectIds: readonly string[]): Promise<void> {
