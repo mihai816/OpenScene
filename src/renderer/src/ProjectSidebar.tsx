@@ -99,6 +99,8 @@ export function ProjectSidebar(props: Props): ReactElement {
   };
   const renderProjectMenu = (project: Project, videoOnly = false): ReactElement => {
     const rootId = project.editVersion && projectIndex.has(project.editVersion.rootProjectId) ? project.editVersion.rootProjectId : null;
+    // A project is open while any of its edits is. Nothing else can be closed, so nothing else offers it.
+    const isOpen = project.id === props.activeProjectId || rootId === null && projectIndex.get(props.activeProjectId ?? '')?.editVersion?.rootProjectId === project.id;
     const openDialog = (kind: 'rename' | 'delete' | 'group'): void => {
       menuOpensDialog.current = true;
       const trigger = menuTriggers.current.get(`${project.id}:${videoOnly}`);
@@ -130,7 +132,7 @@ export function ProjectSidebar(props: Props): ReactElement {
           {(props.onOpenVideo || props.onExportVideo) && <DropdownMenuSeparator />}
           <DropdownMenuItem disabled={busy} onSelect={() => openDialog('rename')}>{t('이름 변경')}</DropdownMenuItem>
           {props.onGroupEdits && editsOf(rootId ?? project.id).length > 0 && <DropdownMenuItem disabled={busy} onSelect={() => openDialog('group')}>{t('Group edits…')}</DropdownMenuItem>}
-          <DropdownMenuItem disabled={busy} onSelect={() => props.onCloseProject(project.id)}>{t('닫기')}</DropdownMenuItem>
+          {isOpen && <DropdownMenuItem disabled={busy || props.editTabPending === true} onSelect={() => props.onCloseProject(project.id)}>{t(rootId === null ? 'Close project' : 'Close edit')}</DropdownMenuItem>}
           <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => openDialog('delete')}>{t('삭제')}</DropdownMenuItem>
         </>}
       </DropdownMenuContent>

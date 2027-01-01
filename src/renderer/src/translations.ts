@@ -1787,6 +1787,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Some edits could not be deleted. Try again.": { ko: "일부 편집본을 삭제하지 못했습니다. 다시 시도하세요.", en: "Some edits could not be deleted. Try again." },
   "The group could not be saved. Try again.": { ko: "그룹을 저장하지 못했습니다. 다시 시도하세요.", en: "The group could not be saved. Try again." },
   "Close": { ko: "닫기", en: "Close" },
+  "Close project": { ko: "프로젝트 닫기", en: "Close project" },
+  "Close edit": { ko: "편집본 닫기", en: "Close edit" },
   "Trending on Instagram": { ko: "Instagram 인기 음악", en: "Trending on Instagram" },
   "Instagram songs": { ko: "Instagram 음악", en: "Instagram songs" },
   "Kind of sound": { ko: "사운드 종류", en: "Kind of sound" },

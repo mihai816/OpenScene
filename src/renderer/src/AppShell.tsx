@@ -7,7 +7,6 @@ import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMe
 import type { SettingsSectionId } from './SettingsWorkspace';
 import { isWorkspacePageId, type AppPage, type AppPageId } from './appPages';
 import { AgentChatPanel } from './AgentChatPanel';
-import type { ProjectTab } from './projectTabs';
 import { AgentChatProvider, useAgentChat, type AgentChatRestoreRequest } from './AgentChatContext';
 import { projectAssetReference } from './editor/mediaAssetDrag';
 import { readChatDraft, writeChatDraft } from './agentChatDraft';
@@ -49,10 +48,7 @@ type AppShellProps = {
   readonly prepareAgentProject?: () => Promise<boolean>;
   readonly hasUnsavedTimeline?: boolean;
   readonly studioLayout?: boolean;
-  readonly projectTabs?: readonly ProjectTab[];
   readonly activeProjectId?: string | null;
-  readonly onSelectProjectTab?: (projectId: string) => void;
-  readonly onCloseProjectTab?: (projectId: string) => void;
   readonly chatRestoreRequest?: AgentChatRestoreRequest | null;
   readonly onChatRestoreHandled?: () => void;
   readonly canNavigateBack?: boolean;
