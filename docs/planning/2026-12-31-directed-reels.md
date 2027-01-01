@@ -67,6 +67,10 @@ Eighteen directed reels were scored by the person who uses the app: 7.3 on avera
 
 The songs are now chosen from the music folder: Claude picks six by name for what was seen in the clips, those six are listened to, and one is chosen by how it really goes. These changes were checked on four sets of clips by measuring and by looking at them. They have no scores yet.
 
+### A pause made the drop come late
+
+When a clip is heard alone, the song waits. The beats of that shot were still counted when the high point was put on the rise of the song, so the loud part came later than the picture it belonged to, by as long as the pause. The check that names a missed rise was left out in exactly that case, and the director was told to count every shot. In a real reel the high point fell in a quiet part of the song, more than six seconds before its drop. Now only beats that the song plays are counted, by the code, by the check and by the director. This was checked with tests of the plan, not yet with a newly directed reel.
+
 ## What is not built
 
 - Somebody walks past the camera and the next place is behind them. It was the favourite transition of the test reels, and it needs people cut out of the picture. Claude can plan a plain cut at that instant.

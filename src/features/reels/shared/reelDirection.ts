@@ -116,14 +116,20 @@ export function closeLookAt(picture: Pick<DirectedPicture, 'area' | 'zoom'>, box
   return { sizePx, at: { x: (box.left + box.right) / 2, y: clamp(box.top + Math.min((box.bottom - box.top) / 2, sizePx / clip.height * 0.4), 0, 1) } };
 }
 
-/** Beats before the high point are moved a little so that its great instant, `lead` beats into the shot, falls where the song gets louder. */
-function onTheRise(beats: readonly number[], peak: number, lead: number, entry: SongEntry, room: (index: number) => { readonly least: number; readonly most: number }): readonly number[] {
-  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0);
+/** The beats the song itself has played when shot `end` begins. It waits during a shot whose clip is heard alone. */
+const playedBeats = (beats: readonly number[], end: number, waits: (index: number) => boolean): number => beats.slice(0, end).reduce((sum, count, index) => sum + (waits(index) ? 0 : count), 0);
+
+/**
+ * Beats before the high point are moved a little so that its great instant, `lead` beats into the shot, falls where the song
+ * gets louder. A high point that is heard alone has the song come back there right after it.
+ */
+function onTheRise(beats: readonly number[], peak: number, lead: number, entry: SongEntry, room: (index: number) => { readonly least: number; readonly most: number }, waits: (index: number) => boolean): readonly number[] {
+  const before = playedBeats(beats, peak, waits) + (waits(peak) ? 0 : lead), rises = entry.turns.filter(turn => turn.db > 0);
   const rise = rises.reduce<typeof rises[number] | undefined>((best, turn) => !best || Math.abs(turn.afterBeats - before) < Math.abs(best.afterBeats - before) ? turn : best, undefined);
   if (!rise || Math.abs(rise.afterBeats - before) > Math.max(6, before * 0.15)) return beats;
   const moved = [...beats];
   let left = rise.afterBeats - before;
-  for (let round = 0; left !== 0 && round < 8; round += 1) for (const index of [...Array(peak).keys()].sort((one, other) => moved[other]! - moved[one]!)) {
+  for (let round = 0; left !== 0 && round < 8; round += 1) for (const index of [...Array(peak).keys()].filter(index => !waits(index)).sort((one, other) => moved[other]! - moved[one]!)) {
     if (left === 0) break;
     const step = Math.sign(left), { least, most } = room(index);
     if (moved[index]! + step < least || moved[index]! + step > most) continue;
@@ -181,7 +187,9 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   });
   // The splash falls on the rise, not the moment before it. After a pause of the song, the song itself comes back with the shot.
   const top = parts[peak]!, great = top.found[0]!, reached = Math.round((great.moment.keyMs - great.picture.fromSeconds * 1000) / top.speed / beatMs), lead = top.cells.length === 1 && reached > 0 && reached <= Math.min(12, asked[peak]! - 2) && parts[peak - 1]?.shot.hear !== 'alone' ? reached : 0;
-  const risen = onTheRise(asked, peak, lead, entry, room), played = risen.reduce((sum, count, index) => sum + (parts[index]!.shot.hear === 'alone' && !facts.mute && index > 0 && index < last ? 0 : count), 0);
+  // The song waits while a clip is heard alone, and goes on from the same beat.
+  const waits = (index: number): boolean => parts[index]!.shot.hear === 'alone' && !facts.mute && song.kind === 'song' && index > 0 && index < last;
+  const risen = onTheRise(asked, peak, lead, entry, room, waits), played = playedBeats(risen, risen.length, waits);
   const free = freeSeconds(facts.moments), [least, most] = facts.seconds === undefined ? [free.least, free.most] : [facts.seconds * 0.88, facts.seconds * 1.12], others = risen.slice(0, -1).reduce((sum, count) => sum + count, 0);
   // Longer only as far as the moment is good, and never so short that the ending has no time.
   const ending = parts[last]!, good = Math.min(...ending.found.map(({ picture, moment }) => (moment.toMs + 600 - Math.max(moment.fromMs, picture.fromSeconds * 1000)) / ending.speed)) + ending.holdMs;
@@ -189,13 +197,11 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
   const left = song.kind === 'song' && peak !== last ? (played + beats[last]! - risen[last]!) % PHRASE : 0;
   if (left > 2) should(`The song is ${left} beats into a phrase of ${PHRASE} when the reel stops, so it breaks off. Make the shots ${PHRASE - left} beats longer in all, or ${left} beats shorter, and leave the high point where it is.`);
 
-  // The song waits while a clip is heard alone, and goes on from the same beat.
   const at: number[] = [0], stretches: Stretch[] = [];
   type Stretch = { readonly startMs: number; readonly from: number; readonly to: number };
   let beat = entry.beat, stretch = null as Stretch | null;
   for (const [index, count] of beats.entries()) {
-    const alone = parts[index]!.shot.hear === 'alone' && !facts.mute && song.kind === 'song' && index > 0 && index < last;
-    if (alone) { if (stretch) stretches.push(stretch); stretch = null; at.push(at[index]! + Math.round(count * beatMs)); continue; }
+    if (waits(index)) { if (stretch) stretches.push(stretch); stretch = null; at.push(at[index]! + Math.round(count * beatMs)); continue; }
     const from = song.beatsMs[beat], to = song.beatsMs[beat + count];
     if (from === undefined || to === undefined || to > song.songMs) return { reel: null, problems: [{ must: true, text: `The song ends before the reel does. Start it earlier, or make the reel shorter.` }] };
     stretch = stretch ? { ...stretch, to } : { startMs: at[index]!, from, to };
@@ -280,7 +286,7 @@ export function directReel(wanted: WantedReel, facts: DirectionFacts): { readonl
 
   const seconds = durationMs / 1000;
   if (seconds < least || seconds > most) must(`The reel lasts ${Math.round(seconds)} seconds. It should last ${facts.seconds === undefined ? `between ${least} and ${most}` : `about ${facts.seconds}`} (${Math.round((facts.seconds ?? Math.round((least + most) / 2)) * 1000 / beatMs)} beats).`);
-  problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats));
+  problems.push(...tasteProblems(shots, wanted, facts, approach, peak, lead, entry, beats, waits));
   // A short last picture is what the reel ends on, so it is not spent on going dark.
   const talks = song.db === undefined ? [] : shots.flatMap(shot => { const level = shot.hear === 'talk' ? loudPart(clipOf.get(shot.pictures[0]!.assetId)?.loud ?? clipOf.get(shot.pictures[0]!.assetId)?.voice, shot.pictures[0]!.sourceStartMs, shot.pictures[0]!.sourceEndMs) : null; return level === null ? [] : [level + (shot.gainDb ?? 0)]; });
   // Where talk cannot be brought up far enough, the whole song comes down to it.
@@ -321,7 +327,7 @@ export function mendReel(asked: WantedReel, facts: DirectionFacts): WantedReel |
 }
 
 /** What makes an edit look made by a machine, whatever it is about. */
-function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, lead: number, entry: SongEntry, beats: readonly number[]): readonly DirectionProblem[] {
+function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts: DirectionFacts, approach: ReelApproach, peak: number, lead: number, entry: SongEntry, beats: readonly number[], waits: (index: number) => boolean): readonly DirectionProblem[] {
   const problems: DirectionProblem[] = [], should = (text: string): void => { problems.push({ must: false, text }); }, moments = new Map(facts.moments.map(moment => [moment.id, moment]));
   const long = shots.map(shot => (shot.endMs - shot.startMs) / 1000), middle = [...long].sort((left, right) => left - right)[Math.floor(long.length / 2)]!;
   const momentsOf = (shot: DirectedShot): readonly FootageMoment[] => shot.pictures.map(picture => moments.get(picture.moment)!);
@@ -361,8 +367,8 @@ function tasteProblems(shots: readonly DirectedShot[], wanted: WantedReel, facts
   const good = shots.map(shot => Math.max(...momentsOf(shot).map(moment => moment.beauty + moment.feeling))), usual = [...good].sort((left, right) => left - right)[Math.floor(good.length / 2)]!, ending = momentsOf(shots.at(-1)!)[0]!;
   if (good.at(-1)! < usual - 1 || /dark|blur|out of focus|haz/iu.test(ending.flaw)) should(`The last picture is one of the weaker ones${ending.flaw ? ` (${ending.flaw})` : ''}. It is what people keep, so end on faces or an action that can be seen well.`);
   // With a rise in reach, the high point belongs on it.
-  const before = beats.slice(0, peak).reduce((sum, value) => sum + value, 0) + lead, rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
-  if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1) && !shots.slice(0, peak).some(shot => shot.hear === 'alone')) should(`The great instant of the high point comes after ${before} beats, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${lead ? `It is ${lead} beats into its shot, so make the shots before it add up to ${lead} less than one of these.` : 'Make the shots before it add up to one of these.'}`);
+  const into = waits(peak) ? 0 : lead, before = playedBeats(beats, peak, waits) + into, pauses = beats.some((_, index) => index <= peak && waits(index)), rises = entry.turns.filter(turn => turn.db > 0 && turn.afterBeats > 8);
+  if (facts.song.kind === 'song' && rises.length && !rises.some(turn => Math.abs(turn.afterBeats - before) <= 1)) should(`The great instant of the high point comes after ${before} beats${pauses ? ' of the song' : ''}, but the song gets louder after ${rises.map(turn => turn.afterBeats).join(', ')} beats. ${into ? `It is ${into} beats into its shot, so make the shots before it add up to ${into} less than one of these.` : 'Make the shots before it add up to one of these.'}${pauses ? ' Shots heard alone do not count, because the song waits there.' : ''}`);
   const tiny = shots.flatMap((shot, index) => shot.layout === 'whole' && shot.pictures[0]!.zoom < 1.05 && momentsOf(shot)[0]!.people.length > 0 && momentsOf(shot)[0]!.box.bottom - momentsOf(shot)[0]!.box.top < 0.3 ? [index + 1] : []);
   if (tiny.length > Math.max(2, shots.length * 0.25)) should(`People are small in shots ${tiny.join(', ')}. One or two wide views show where they are. In the others use closer: true, or a moment in which one can see their faces.`);
   // Views without anybody are a breath between people. Several of them, or one as the last word, let the energy go.
