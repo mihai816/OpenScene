@@ -32,6 +32,8 @@ const MAX_CACHED = 200;
  * trade for something nobody is waiting on.
  */
 let queue: Promise<unknown> = Promise.resolve();
+/** Goes up when everything still waiting is for a project that was closed. */
+let round = 0;
 
 function remember(key: string, dataUrl: string): void {
   if (cache.size >= MAX_CACHED) {
@@ -114,11 +116,13 @@ function framesFor(assetId: string, url: string, timesMs: readonly number[], fra
     return Promise.resolve(wanted.map(({ key }) => cache.get(key) as string));
   }
 
+  const asked = round;
   const work = queue.then(async () => {
     let video: HTMLVideoElement | null = null;
     try {
       const frames: string[] = [];
       for (const { atMs, key } of wanted) {
+        if (asked !== round) return [];
         const cached = cache.get(key);
         if (cached !== undefined) {
           frames.push(cached);
@@ -130,7 +134,7 @@ function framesFor(assetId: string, url: string, timesMs: readonly number[], fra
         }
         await inTime(seekThumbnailFrame(video, atMs));
         const drawn = draw(video, frameHeight);
-        if (drawn === null) continue;
+        if (drawn === null || asked !== round) continue;
         remember(key, drawn);
         frames.push(drawn);
       }
@@ -183,6 +187,12 @@ export function useClipStill(assetId: string, url: string, atMs: number): string
     return () => { live = false; };
   }, [assetId, atMs, url]);
   return still;
+}
+
+/** The project was closed: forget its pictures and do not draw the ones still waiting. */
+export function releaseClipThumbnails(): void {
+  cache.clear();
+  round += 1;
 }
 
 /** Test seam: module-level state is deliberate, and deliberate state has to be resettable. */

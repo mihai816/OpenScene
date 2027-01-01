@@ -1789,6 +1789,8 @@ export const translations: Readonly<Record<string, { readonly ko: string; readon
   "Close": { ko: "닫기", en: "Close" },
   "Close project": { ko: "프로젝트 닫기", en: "Close project" },
   "Close edit": { ko: "편집본 닫기", en: "Close edit" },
+  "Recent": { ko: "최근", en: "Recent" },
+  "Projects you closed. Click one to open it again.": { ko: "닫은 프로젝트입니다. 클릭하면 다시 열립니다.", en: "Projects you closed. Click one to open it again." },
   "Trending on Instagram": { ko: "Instagram 인기 음악", en: "Trending on Instagram" },
   "Instagram songs": { ko: "Instagram 음악", en: "Instagram songs" },
   "Kind of sound": { ko: "사운드 종류", en: "Kind of sound" },

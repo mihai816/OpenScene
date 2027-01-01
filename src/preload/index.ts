@@ -2,7 +2,7 @@ import { SPEECH_CHANNELS, SPEECH_SAVED_CHANNEL } from '../features/voice/shared/
 import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, SpeechStart, SpeechJob } from '../features/voice/shared/speechGeneration';
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../features/ai-video/shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../features/ai-video/shared/googleFlow';
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
 import { EXPORT_FOLDER_CHANNELS, type ExportFolderStatus } from '../shared/exportFolder';
 import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../features/music/shared/musicFolder';
 import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../features/music/shared/instagramSounds';
@@ -157,6 +157,10 @@ export interface VideoToolApi extends FootageSharingApi, ClipNotesApi {
   starEdit(input: StarEditInput): Promise<ApiResponse<{ readonly starred: boolean }>>;
   /** A small picture of the edit as it looks when exported. Null when there is nothing to show. */
   getEditPicture(input: OpenProjectInput): Promise<ApiResponse<{ readonly dataUrl: string | null }>>;
+  /** All closed projects with their edits. No background work is done for them. */
+  setClosedProjects(input: { readonly projectIds: readonly string[] }): Promise<ApiResponse<{ readonly closed: number }>>;
+  /** Gives back what the window keeps of pictures and media it no longer shows. */
+  releaseMemory(): void;
   /** Something the project list shows has changed. */
   onProjectsChanged(listener: () => void): () => void;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
@@ -349,6 +353,8 @@ const videoTool: VideoToolApi = {
   deleteProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsDeleteEdits, input) as Promise<ApiResponse<DeleteProjectEditsResult>>,
   groupProjectEdits: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsGroupEdits, input) as Promise<ApiResponse<{ readonly grouped: true }>>,
   starEdit: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsStarEdit, input) as Promise<ApiResponse<{ readonly starred: boolean }>>,
+  setClosedProjects: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsSetClosed, input) as Promise<ApiResponse<{ readonly closed: number }>>,
+  releaseMemory: () => webFrame.clearCache(),
   getEditPicture: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsEditPicture, input) as Promise<ApiResponse<{ readonly dataUrl: string | null }>>,
   onProjectsChanged: (listener) => {
     const subscription = (): void => listener();

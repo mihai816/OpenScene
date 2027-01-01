@@ -44,6 +44,7 @@ beforeEach(async () => {
   saveTimeline = vi.fn(async ({ projectId, timeline }) => { const value = { ...disk.get(projectId)!, timeline }; disk.set(projectId, value); return ok(value); });
   Object.defineProperty(window, 'videoTool', { configurable: true, value: {
     listProjects: vi.fn(async () => ok([...disk.values()])), openProject: vi.fn(async ({ projectId }: { projectId: string }) => ok(disk.get(projectId)!)), saveTimeline,
+    setClosedProjects: vi.fn(async ({ projectIds }: { projectIds: string[] }) => ok({ closed: projectIds.length })), releaseMemory: vi.fn(),
     onProjectTimelineChanged: () => () => {}, onTimelineMenuCommand: () => () => {}, updateTimelineMenuState: () => {}, shortsList: async () => ok([]) } });
   const path = '../src/renderer/src/App', { App } = await import(path) as { App: ComponentType };
   node = document.createElement('div'); document.body.append(node); root = createRoot(node);
@@ -60,7 +61,69 @@ const menuOf = async (name: string): Promise<HTMLElement | undefined> => {
 };
 const close = async (name: string): Promise<void> => { const item = await menuOf(name); await act(async () => { item!.click(); }); };
 
+const listed = (): string[] => [...node.querySelectorAll<HTMLElement>('.desktop-project-row .desktop-project-row__select')].map(item => item.title);
+const recentButton = (): HTMLButtonElement | undefined => [...node.querySelectorAll('button')].find(item => /^Recent/u.test(item.textContent ?? ''));
+const recent = async (): Promise<readonly HTMLElement[]> => {
+  await act(async () => { recentButton()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+  return [...document.querySelectorAll<HTMLElement>('.desktop-projects__recent [role="menuitem"]')];
+};
+const tool = () => (window as unknown as { videoTool: Record<'setClosedProjects' | 'releaseMemory', ReturnType<typeof vi.fn>> }).videoTool;
+const closedInMain = (): unknown => tool().setClosedProjects.mock.calls.at(-1)?.[0];
+
 describe('closing a project', () => {
+  it('makes it disappear, also after a restart, until it is opened again from Recent', async () => {
+    await open('Gym'); expect(listed()).toEqual(['Gym', 'Holiday']);
+    expect(recentButton()).toBeUndefined();
+    await close('Gym');
+    expect(listed()).toEqual(['Holiday']);
+    expect(node.textContent).not.toContain('Gym');
+    // It is still closed the next time the app starts.
+    act(() => root.unmount()); root = createRoot(node);
+    const path = '../src/renderer/src/App', { App } = await import(path) as { App: ComponentType };
+    await act(async () => root.render(createElement(App)));
+    expect(listed()).toEqual(['Holiday']);
+    const [item, ...others] = await recent();
+    expect(item!.textContent).toBe('Gym'); expect(others).toEqual([]);
+    await act(async () => { item!.click(); });
+    expect(editor.project?.id).toBe('Gym');
+    expect(listed()).toEqual(['Gym', 'Holiday']);
+    expect(recentButton()).toBeUndefined();
+  });
+  it('lists the one closed last first', async () => {
+    await close('Gym'); await close('Holiday');
+    expect(listed()).toEqual([]);
+    expect((await recent()).map(item => item.textContent)).toEqual(['Holiday', 'Gym']);
+  });
+  it('closes the project with its last tab', async () => {
+    await open('Holiday');
+    const tab = node.querySelector<HTMLButtonElement>('button[aria-label^="Close"]')!;
+    await act(async () => { tab.click(); });
+    expect(editor.project).toBeNull();
+    expect(listed()).toEqual(['Gym']);
+  });
+  it('stops the background work for it and its edits, and starts it again when it is opened', async () => {
+    await open('Gym'); await close('Gym');
+    expect(closedInMain()).toEqual({ projectIds: ['Gym', 'Reel', 'Second reel'] });
+    await vi.waitFor(() => expect(tool().releaseMemory).toHaveBeenCalled());
+    await open('Reel');
+    expect(closedInMain()).toEqual({ projectIds: [] });
+  });
+  it('empties the players that went away with it and gives the memory back', async () => {
+    const path = '../src/renderer/src/releaseProject', { releaseProject } = await import(path) as { releaseProject: (close: () => void) => void };
+    const player = document.createElement('video'), load = vi.spyOn(player, 'load').mockImplementation(() => {}); player.src = 'file:///clip.mp4'; node.append(player);
+    const staying = document.createElement('audio'), stays = vi.spyOn(staying, 'load').mockImplementation(() => {}); staying.src = 'file:///song.mp3'; document.body.append(staying);
+    releaseProject(() => player.remove());
+    // An earlier test may still be giving back its own memory, so wait for this player.
+    await vi.waitFor(() => expect(player.hasAttribute('src')).toBe(false));
+    expect(tool().releaseMemory).toHaveBeenCalled(); expect(load).toHaveBeenCalledOnce();
+    expect(staying.hasAttribute('src')).toBe(true); expect(stays).not.toHaveBeenCalled();
+    staying.remove();
+  });
+  it('takes a project out of the list that is not open, and leaves the open one alone', async () => {
+    await open('Gym', 'Reel'); await close('Holiday');
+    expect(listed()).toEqual(['Gym']);
+    expect(editor.project?.id).toBe('Reel');
+  });
   it('closes the project while its original is open', async () => {
     await open('Gym'); await close('Gym');
     expect(editor.project).toBeNull();
@@ -85,10 +148,11 @@ describe('closing a project', () => {
     expect(editor.project).toBeNull();
     expect(disk.get('Reel')!.timeline.tracks[0]!.clips[0]!.effects.positionX).toBe(30);
   });
-  it('closes only the edit when that is asked for, and offers nothing for what is not open', async () => {
+  it('closes only the edit when that is asked for, and offers nothing for an edit that is not open', async () => {
     await open('Gym', 'Reel'); await close('Reel');
     expect(editor.project?.id).toBe('Gym');
-    expect(await menuOf('Holiday')).toBeUndefined();
+    expect(listed()).toEqual(['Gym', 'Holiday']);
+    expect(await menuOf('Second reel')).toBeUndefined();
   });
   it('can open the project again', async () => {
     await open('Reel'); await close('Gym'); await open('Gym');

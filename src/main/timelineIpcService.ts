@@ -48,6 +48,7 @@ type NativeFileDialogResult = {
 };
 
 type TimelineIpcServiceDependencies = {
+  readonly onProjectsClosed?: (projectIds: readonly string[]) => void;
   readonly projects: ProjectStore;
   readonly assets: AssetLibraryStore;
   readonly selectMediaFiles?: (input: ImportProjectAssetsDialogInput) => Promise<NativeFileDialogResult>;
@@ -217,6 +218,14 @@ export class TimelineIpcService {
     } catch {
       return fail('FILE_WRITE_FAILED', 'The star could not be saved. Try again.');
     }
+  }
+
+  /** Every project that is closed now, edits included, so that no background work is done for them. */
+  async setClosedProjects(payload: unknown): Promise<ApiResponse<{ readonly closed: number }>> {
+    const ids = typeof payload === 'object' && payload !== null ? (payload as { readonly projectIds?: unknown }).projectIds : undefined;
+    if (!Array.isArray(ids) || ids.length > 10_000 || !ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128)) return fail('INVALID_INPUT', 'The closed projects were not valid.');
+    this.dependencies.onProjectsClosed?.(ids);
+    return ok({ closed: ids.length });
   }
 
   /** Null when the edit has nothing to show yet. */

@@ -14,6 +14,7 @@ export function registerTimelineIpcHandlers(ipcMain: IpcMain, service: TimelineI
   ipcMain.handle(IPC_CHANNELS.projectsGroupEdits, (_event, payload: unknown) => service.groupProjectEdits(payload));
   ipcMain.handle(IPC_CHANNELS.projectsStarEdit, (_event, payload: unknown) => service.starEdit(payload));
   ipcMain.handle(IPC_CHANNELS.projectsEditPicture, (_event, payload: unknown) => service.editPicture(payload));
+  ipcMain.handle(IPC_CHANNELS.projectsSetClosed, (_event, payload: unknown) => service.setClosedProjects(payload));
   ipcMain.handle(IPC_CHANNELS.projectAssetsImport, (_event, payload: unknown) => service.importProjectAssets(payload));
   ipcMain.handle(IPC_CHANNELS.projectAssetsImportDropped, (_event, payload: unknown) => service.importDroppedAssets(payload));
   ipcMain.handle(IPC_CHANNELS.projectAssetMetadataUpdate, (_event, payload: unknown) => service.updateAssetMetadata(payload));

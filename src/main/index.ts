@@ -110,6 +110,7 @@ const timelineIpcService = new TimelineIpcService({
   readSoundPeaks: async filePath => readSoundPeaks({ ffmpegPath: await requireFfmpeg(), filePath, peaksPerSecond: PEAKS_PER_SECOND }),
   onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
   onProjectsDeleted: forgetProjects,
+  onProjectsClosed: ids => { editPictures.drop(ids); clipNotes.rest(ids); },
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],
     filters: dialogFilters(acceptedKinds, extensions)

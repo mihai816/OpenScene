@@ -86,6 +86,26 @@ describe('notes about new videos', () => {
     expect(await settled(service, 'p')).toMatchObject({ described: 2 });
   });
 
+  it('leaves the videos of a closed project alone, also after a restart, and goes on when it is opened', async () => {
+    const projects = [project('closed', [video('a')]), project('open', [video('b')])];
+    const { service, invoke } = setup(projects);
+    // Nothing else answers: the look that is running has to be stopped by closing its project.
+    invoke.mockImplementationOnce((_messages, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('stopped')))));
+    service.add('closed', [video('a')]);
+    service.add('open', [video('b')]);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    service.rest(['closed']);
+    expect(await settled(service, 'open')).toMatchObject({ described: 1 });
+    expect(await service.status('closed')).toMatchObject({ described: 0, queued: 1 });
+    await service.shutdown();
+    const later = setup(projects);
+    await later.service.load();
+    await new Promise(done => setTimeout(done, 50));
+    expect(later.invoke).not.toHaveBeenCalled();
+    later.service.rest([]);
+    expect(await settled(later.service, 'closed')).toMatchObject({ described: 1, queued: 0 });
+  });
+
   it('pauses at once, remembers it, and goes on where it was after a restart', async () => {
     const { service, invoke } = setup([project('p', [video('a')])], { reply: () => new Promise(() => undefined) });
     invoke.mockImplementation((_messages, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('stopped')))));

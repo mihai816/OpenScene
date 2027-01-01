@@ -141,6 +141,8 @@ export class ClipNotesService {
   private wanted: readonly Wanted[] = [];
   private state: 'idle' | 'working' | 'busy' = 'idle';
   private paused = false;
+  /** Projects the user closed. Their videos wait until the project is opened again. */
+  private resting: ReadonlySet<string> = new Set();
   private stopped: string | undefined;
   private hurry = false;
   private current: { readonly projectId: string; readonly rootId: string; readonly name: string } | undefined;
@@ -165,6 +167,7 @@ export class ClipNotesService {
       // The old default was saved with everything else, so nobody has to have chosen it.
       this.chosen = saved.version !== SETTINGS_VERSION && settings.modelId === OLD_DEFAULT_MODEL ? { ...settings, modelId: DEFAULT_CLIP_NOTES_SETTINGS.modelId } : settings;
       this.paused = saved.paused === true;
+      if (Array.isArray(saved.resting)) this.resting = new Set(saved.resting.filter((id): id is string => typeof id === 'string' && ID.test(id)));
       if (Array.isArray(saved.wanted)) this.wanted = saved.wanted.filter((item): item is Wanted => isPlainRecord(item) && [item.projectId, item.assetId, item.key].every(id => typeof id === 'string' && ID.test(id))).map(({ projectId, assetId, key, again }) => ({ projectId, assetId, key, ...(again === true ? { again } : {}) }));
     } catch { /* Nothing was saved yet. */ }
     this.start();
@@ -182,6 +185,15 @@ export class ClipNotesService {
 
   /** The user changed something that may have been in the way. */
   retry(): void { this.stopped = undefined; this.start(); }
+
+  /** All projects that are closed now, with their edits. A closed project costs nothing until it is opened again. */
+  rest(projectIds: readonly string[]): void {
+    const next = new Set(projectIds);
+    if (next.size === this.resting.size && projectIds.every(id => this.resting.has(id))) return;
+    this.resting = next;
+    this.saveQuietly();
+    if (this.current && next.has(this.current.projectId)) this.restart(); else this.start();
+  }
 
   /** Videos that were just added. */
   add(projectId: string, assets: readonly Pick<MediaAsset, 'id' | 'kind' | 'leftOut'>[]): void {
@@ -292,7 +304,7 @@ export class ClipNotesService {
       const temporary = `${this.deps.settingsPath}.${randomUUID()}.tmp`;
       await mkdir(dirname(this.deps.settingsPath), { recursive: true });
       try {
-        await writeFile(temporary, JSON.stringify({ version: SETTINGS_VERSION, settings: this.chosen, paused: this.paused, wanted: this.wanted }), { mode: 0o600 });
+        await writeFile(temporary, JSON.stringify({ version: SETTINGS_VERSION, settings: this.chosen, paused: this.paused, resting: [...this.resting], wanted: this.wanted }), { mode: 0o600 });
         await replaceFile(temporary, this.deps.settingsPath);
       } finally { await rm(temporary, { force: true }); }
     });
@@ -317,13 +329,14 @@ export class ClipNotesService {
       this.start();
     });
   }
-  private ready(): boolean { return !this.closed && this.chosen.enabled && !this.paused && this.stopped === undefined && this.wanted.length > 0; }
+  private ready(): boolean { return !this.closed && this.chosen.enabled && !this.paused && this.stopped === undefined && this.next() !== undefined; }
+  private next(): Wanted | undefined { return this.wanted.find(item => !this.resting.has(item.projectId)); }
 
   private async run(signal: AbortSignal): Promise<void> {
     let model: FootageModel | undefined;
     while (this.ready()) {
       signal.throwIfAborted();
-      const next = this.wanted[0]!, found = await this.fresh(next);
+      const next = this.next()!, found = await this.fresh(next);
       if (!found || (!next.again && this.noteOf(await this.notesIn(rootOf(found.project)), found.asset))) { this.done(next); continue; }
       const { project } = found, rootId = rootOf(project);
       this.current = { projectId: project.id, rootId, name: found.asset.displayName };
