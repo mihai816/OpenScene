@@ -13,7 +13,9 @@ import { IPC_CHANNELS } from '../shared/ipc';
 import type { MediaKind } from '../shared/timelineTypes';
 import type { AgentChatSessionManager } from './agentChatSession';
 import { startAgent } from './agentStartup';
-import { getWorkspaceWindow, notifyProjectsChanged, requireFfmpeg, type AppContext } from './appContext';
+import { copyOnThread } from './assetCopyThread';
+import copyWorkerPath from './assetCopyWorker?modulePath';
+import { broadcast, getWorkspaceWindow, notifyProjectsChanged, requireFfmpeg, type AppContext } from './appContext';
 import { installApplicationMenu } from './applicationMenu';
 import { AssetLibraryStore } from './assetLibraryStore';
 import { readSoundPeaks } from './audioAnalysis';
@@ -92,7 +94,7 @@ const editPictures = new EditPictures({
   render: async (project, timeMs) => renderEditedFrames({ project, projectDirectory: await projects.resolveDirectory(project.id), timestampsMs: [timeMs] }),
   shrink: jpeg => nativeImage.createFromBuffer(jpeg).resize({ height: 160, quality: 'good' }).toJPEG(80)
 });
-const assets = new AssetLibraryStore(join(userData, 'projects'), projects);
+const assets = new AssetLibraryStore(join(userData, 'projects'), projects, undefined, copyOnThread(copyWorkerPath));
 const audioDetachService = new AudioDetachService({ projects, assets });
 const credentials = new CredentialStore(userData);
 const subjectTracking = new SubjectTrackingSetting(userData);
@@ -110,6 +112,7 @@ const timelineIpcService = new TimelineIpcService({
   readSoundPeaks: async filePath => readSoundPeaks({ ffmpegPath: await requireFfmpeg(), filePath, peaksPerSecond: PEAKS_PER_SECOND }),
   onAssetsImported: (projectId, assets) => clipNotes.add(projectId, assets),
   onProjectsDeleted: forgetProjects,
+  onImportProgress: progress => broadcast(IPC_CHANNELS.projectAssetsImportProgress, progress),
   onProjectsClosed: ids => { editPictures.drop(ids); clipNotes.rest(ids); },
   selectMediaFiles: ({ acceptedKinds, extensions }) => dialog.showOpenDialog({
     properties: ['openFile', 'multiSelections'],

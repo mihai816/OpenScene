@@ -30,6 +30,7 @@ export const IPC_CHANNELS = {
   projectsStarEdit: 'projects:star-edit',
   projectsEditPicture: 'projects:edit-picture',
   projectsSetClosed: 'projects:set-closed',
+  projectAssetsImportProgress: 'projects:assets:import-progress',
   projectsChanged: 'projects:changed',
   projectAssetsImport: 'project-assets:import',
   projectAssetsImportDropped: 'project-assets:import-dropped',

@@ -1,4 +1,5 @@
 import { useI18n } from './i18n';
+import { ImportProgress } from './editor/ImportProgress';
 import { releaseProject } from './releaseProject';
 import { readActiveVideo, readClosedProjects, writeActiveVideo, writeClosedProjects } from './workspaceRestore';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -531,6 +532,7 @@ export function App(): ReactElement {
         onOpenVideoResult={openVideoWorkspace}
       >
       <div className="app-page-stack">
+          <ImportProgress progress={editor.importProgress} />
           {(navigationError || statusAlert) && <div className="desktop-navigation-error">
             <p role="alert">{t(navigationError || statusAlert)}</p>
             <Button variant="ghost" size="icon" className="desktop-icon-button" aria-label={t('Dismiss message')} title={t('Dismiss message')}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
+import type { AssetImportProgress } from '../../../shared/assetImportProgress';
 import { mergeImportedAssets } from '../../../shared/projectAssetMerge';
 import type { LocalProjectSnapshot, MediaKind } from '../../../shared/timelineTypes';
 import { errorMessage, type StatusMessage } from '../appTypes';
@@ -23,6 +24,7 @@ type PendingImportPresentation = {
 
 
 export function useProjectAssetImports({ project, createProjectForImport, onVideoImported, setIsBusy, setProject, setSelectedAssetId, setStatusMessage }: ProjectAssetImportState) {
+  const [importProgress, setImportProgress] = useState<AssetImportProgress | null>(null);
   const [presentationVersion, setPresentationVersion] = useState(0);
   const pendingPresentationRef = useRef<PendingImportPresentation | null>(null);
 
@@ -49,6 +51,8 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
     if (targetProject == null) return;
     const projectId = targetProject.id;
     setIsBusy(true);
+    // Said from the first file on. Nothing is shown while the files are still being chosen.
+    const unfollow = window.videoTool.onAssetImportProgress?.(progress => { if (progress.projectId === projectId) setImportProgress(progress); });
     const input = acceptedKinds === undefined ? { projectId } : { projectId, acceptedKinds };
     let response: Awaited<ReturnType<typeof window.videoTool.importProjectAssets>>;
     try {
@@ -57,6 +61,8 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
       presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: projectAssetImportFailureMessage(error) } });
       return;
     } finally {
+      unfollow?.();
+      setImportProgress(null);
       setIsBusy(false);
     }
     if (response.ok) {
@@ -72,5 +78,5 @@ export function useProjectAssetImports({ project, createProjectForImport, onVide
     presentProjectImport({ projectId, selectedAssetId: null, statusMessage: { tone: 'danger', text: errorMessage(response.error) } });
   }, [createProjectForImport, mergeAssetsIntoProject, onVideoImported, presentProjectImport, project, setIsBusy]);
 
-  return { importAssets, mergeAssetsIntoProject };
+  return { importAssets, importProgress, mergeAssetsIntoProject };
 }

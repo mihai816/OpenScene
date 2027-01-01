@@ -348,7 +348,7 @@ export function useTimelineEditor() {
         current.timeline.tracks.some((track) => track.clips.length > 0)) return;
     pendingFirstVideoRef.current = assetId;
   }, []);
-  const { importAssets, mergeAssetsIntoProject } = useProjectAssetImports({
+  const { importAssets, importProgress, mergeAssetsIntoProject } = useProjectAssetImports({
     project, createProjectForImport: createStoredProject, onVideoImported: queueFirstImportedVideo, setIsBusy,
     setProject: setProjectFromExternalImport, setSelectedAssetId, setStatusMessage
   });
@@ -1188,7 +1188,7 @@ export function useTimelineEditor() {
     addTitleAt, addTitleAtPlayhead, editTitle, deleteTitle, applyTitleStyleToAutomaticCaptions, restyleSpeechCaptions, setTrackDucking, setExportLoudness, titleAtPlayhead, applyNarrationSubtitles, applyTranscriptionSubtitles, placeSubtitleFile,
     openProject, openProjectFolder, renameProject, placeSelectedAsset, placeAssetOnTimeline, project, projects, refreshProjects, removeAsset, reportMetadataProbeFailure, retryAssetMetadataProbe, saveTimeline, saveAiProjectDocument,
     clearSelection, goToTimelineEnd, goToTimelineStart, selectAllClips, selectedAsset, selectedAssetId, selectedClip, selectedClipId, selectedClipIds,
-    closeProject, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
+    closeProject, importProgress, setNewProjectName, setSelectedAssetId, setSelectedClipId: selectClip,
     splitSelectedClip, statusMessage, trimSelectedClip, updateAssetMetadata, updateSelectedClipEffects, detachSelectedClipAudio,
     activePlaybackClip: playback.activePlaybackClip, canRedoTimeline: (timelineHistory?.future.length ?? 0) > 0,
     canUndoTimeline: (timelineHistory?.past.length ?? 0) > 0, isPlaying: playback.isPlaying, moveClipToTrack, moveClipToNewTrack,

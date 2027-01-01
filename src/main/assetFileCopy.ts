@@ -4,11 +4,13 @@ import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
 
 import { isInsideDirectory, ProjectStoreError } from './projectStoreSupport';
 
-type CopyAssetFileInput = {
+export type CopyAssetFileInput = {
   readonly sourcePath: string;
   readonly destinationDirectory: string;
   readonly destinationPath: string;
   readonly maximumBytes: number;
+  /** What the file measured before, to choose how it is copied. */
+  readonly expectedBytes?: number;
 };
 
 function isSameFileVersion(
@@ -26,7 +28,11 @@ function isSameFileVersion(
 
 const COPY_BUFFER_BYTES = 1_024 * 1_024;
 
-async function hashOpenFile(file: FileHandle): Promise<Buffer> {
+/** Called with how many bytes were handled since the last call. Every byte counts twice: once copied, once checked. */
+export type OnCopiedBytes = (bytes: number) => void;
+export type CopyAssetFile = (input: CopyAssetFileInput, onBytes?: OnCopiedBytes) => Promise<number>;
+
+async function hashOpenFile(file: FileHandle, onBytes?: OnCopiedBytes): Promise<Buffer> {
   const hash = createHash('sha256');
   const buffer = Buffer.allocUnsafe(COPY_BUFFER_BYTES);
   let position = 0;
@@ -35,10 +41,11 @@ async function hashOpenFile(file: FileHandle): Promise<Buffer> {
     if (bytesRead === 0) return hash.digest();
     hash.update(buffer.subarray(0, bytesRead));
     position += bytesRead;
+    onBytes?.(bytesRead);
   }
 }
 
-async function copyOpenFiles(source: FileHandle, destination: FileHandle, maximumBytes: number): Promise<Buffer> {
+async function copyOpenFiles(source: FileHandle, destination: FileHandle, maximumBytes: number, onBytes?: OnCopiedBytes): Promise<Buffer> {
   const hash = createHash('sha256');
   const buffer = Buffer.allocUnsafe(COPY_BUFFER_BYTES);
   let position = 0;
@@ -56,10 +63,11 @@ async function copyOpenFiles(source: FileHandle, destination: FileHandle, maximu
       written += result.bytesWritten;
     }
     position += bytesRead;
+    onBytes?.(bytesRead);
   }
 }
 
-export async function copyAssetFile(input: CopyAssetFileInput): Promise<number> {
+export async function copyAssetFile(input: CopyAssetFileInput, onBytes?: OnCopiedBytes): Promise<number> {
   const directoryStats = await lstat(input.destinationDirectory);
   const directoryRealPath = await realpath(input.destinationDirectory);
   if (directoryStats.isSymbolicLink() || !directoryStats.isDirectory()) {
@@ -82,7 +90,7 @@ export async function copyAssetFile(input: CopyAssetFileInput): Promise<number> 
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
       0o600
     );
-    const copiedHash = await copyOpenFiles(source, destination, input.maximumBytes);
+    const copiedHash = await copyOpenFiles(source, destination, input.maximumBytes, onBytes);
     // Flush through the writable handle. Windows rejects fsync on a handle
     // opened O_RDONLY with EPERM, even though POSIX platforms may accept it.
     // The explicit read/write loop keeps both handles open so the copy can be
@@ -96,7 +104,7 @@ export async function copyAssetFile(input: CopyAssetFileInput): Promise<number> 
       realpath(input.destinationPath),
       lstat(input.destinationDirectory)
     ]);
-    const finalSourceHash = await hashOpenFile(verificationSource);
+    const finalSourceHash = await hashOpenFile(verificationSource, onBytes);
     const [sourceAfterHash, destinationAfterHash] = await Promise.all([
       lstat(input.sourcePath),
       lstat(input.destinationPath)

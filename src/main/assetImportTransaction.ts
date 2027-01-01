@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, realpath, rm, statfs } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 
+import type { AssetImportProgress } from '../shared/assetImportProgress';
 import type { LocalProjectSnapshot, MediaAsset, MediaKind, ResultAssetOrigin } from '../shared/timelineTypes';
 import { parseImportMediaInput } from '../shared/timelineValidators';
-import { copyAssetFile } from './assetFileCopy';
+import { copyAssetFile, type CopyAssetFile } from './assetFileCopy';
 import {
   AssetImportValidationError,
   assertAssetImportQuota,
@@ -50,8 +51,14 @@ type ImportBatchInput = {
   readonly imports: readonly ImportAssetFromPathInput[];
   readonly limits: AssetImportLimits;
   readonly freeBytes?: (directory: string) => Promise<number | null>;
+  readonly copyFile?: CopyAssetFile;
+  readonly onProgress?: (progress: AssetImportProgress) => void;
   readonly now: Date;
 };
+
+/** While one file is checked the next is copied. More would only wait for the same disk. */
+const FILES_AT_ONCE = 2;
+const PROGRESS_EVERY_MS = 100;
 
 const assetImportGates = new Map<string, Promise<void>>();
 
@@ -165,6 +172,21 @@ function projectAssetBytes(project: LocalProjectSnapshot): number {
   return project.assets.reduce((total, asset) => total + asset.byteLength, 0);
 }
 
+/** Counts what was copied and checked, and tells it a few times a second. */
+function followImport(input: ImportBatchInput, projectId: string, prepared: readonly PreparedImport[]) {
+  const bytesTotal = prepared.reduce((total, { asset }) => total + asset.byteLength, 0);
+  let filesDone = 0, handled = 0, toldAt = 0;
+  const tell = (): void => {
+    toldAt = Date.now();
+    input.onProgress?.({ projectId, filesDone, filesTotal: prepared.length, bytesDone: Math.min(bytesTotal, Math.round(handled / 2)), bytesTotal });
+  };
+  tell();
+  return {
+    bytes: (bytes: number): void => { handled += bytes; if (Date.now() - toldAt >= PROGRESS_EVERY_MS) tell(); },
+    fileDone: (): void => { filesDone += 1; tell(); }
+  };
+}
+
 async function importAssetBatchForProject(
   input: ImportBatchInput,
   firstImport: ImportAssetFromPathInput
@@ -187,19 +209,31 @@ async function importAssetBatchForProject(
   const ensuredAssetsDirectory = await ensureAssetsDirectory(projectPath);
   const createdDirectories: string[] = [];
   try {
-    for (const candidate of prepared) {
-      await mkdir(candidate.assetDirectory, { mode: 0o700 });
-      createdDirectories.push(candidate.assetDirectory);
-      const copiedBytes = await copyAssetFile({
-        sourcePath: candidate.sourcePath,
-        destinationDirectory: candidate.assetDirectory,
-        destinationPath: candidate.destinationPath,
-        maximumBytes: input.limits.maximumFileBytes
-      });
-      if (copiedBytes !== candidate.asset.byteLength) {
-        throw new ProjectStoreError('Copied asset size did not match its validated source size.');
+    const progress = followImport(input, firstImport.projectId, prepared), waiting = [...prepared], copyFile = input.copyFile ?? copyAssetFile;
+    let failed = false;
+    const copyWaiting = async (): Promise<void> => {
+      for (let candidate = waiting.shift(); candidate !== undefined && !failed; candidate = waiting.shift()) {
+        try {
+          await mkdir(candidate.assetDirectory, { mode: 0o700 });
+          createdDirectories.push(candidate.assetDirectory);
+          const copiedBytes = await copyFile({
+            sourcePath: candidate.sourcePath,
+            destinationDirectory: candidate.assetDirectory,
+            destinationPath: candidate.destinationPath,
+            maximumBytes: input.limits.maximumFileBytes,
+            expectedBytes: candidate.asset.byteLength
+          }, progress.bytes);
+          if (copiedBytes !== candidate.asset.byteLength) {
+            throw new ProjectStoreError('Copied asset size did not match its validated source size.');
+          }
+          progress.fileDone();
+        } catch (error) { failed = true; throw error; }
       }
-    }
+    };
+    // All of them have to be finished before a failure removes what was copied.
+    const lanes = await Promise.allSettled(Array.from({ length: FILES_AT_ONCE }, copyWaiting));
+    const failure = lanes.find(lane => lane.status === 'rejected');
+    if (failure) throw failure.reason;
     return await input.projects.registerAssets({
       projectId: firstImport.projectId,
       assets: prepared.map(({ asset }) => asset),

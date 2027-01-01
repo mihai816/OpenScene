@@ -207,6 +207,10 @@
 .desktop-shell .desktop-shell__chat .agent-chat-log { min-block-size: 0; padding-block: var(--os-space-1); scrollbar-gutter: stable both-edges; }
 .app-page-stack { position: relative; }
 .app-page-stack > .desktop-navigation-error { position: absolute; z-index: 2; inset-block-start: var(--os-space-2); inset-inline: var(--os-space-3); display: flex; align-items: center; gap: var(--os-space-2); padding: 8px 12px; border: 1px solid var(--os-ui-danger); border-radius: var(--os-ui-radius-md); background: var(--os-ui-surface); color: var(--os-ui-fg); }
+.import-progress { position: absolute; z-index: 2; inset-block-start: var(--os-space-2); inset-inline: var(--os-space-3); display: flex; align-items: center; gap: var(--os-space-3); padding: 12px 16px; border: 1px solid var(--os-ui-border-strong); border-radius: var(--os-ui-radius-md); background: var(--os-ui-surface); color: var(--os-ui-fg); box-shadow: var(--shadow-panel); font-variant-numeric: tabular-nums; }
+.import-progress > progress { flex: 1 1 120px; min-inline-size: 60px; block-size: 10px; accent-color: var(--os-ui-fg); }
+.import-progress > :is(strong, span) { flex: 0 1 auto; font-size: var(--os-font-size-sm); }
+.import-progress + .desktop-navigation-error { inset-block-start: 72px; }
 .desktop-navigation-error > p { flex: 1 1 0; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
 .desktop-editor-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--os-space-1); margin-block-end: var(--os-space-3); padding-block-end: var(--os-space-3); border-block-end: 1px solid var(--os-ui-border); }
 .desktop-editor-modes .os-ui-button { min-inline-size: 0; padding-inline: var(--os-space-1); gap: var(--os-space-1); font-size: var(--os-font-size-sm); }

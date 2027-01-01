@@ -3,6 +3,8 @@ import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { resultAssetOriginKey, type MediaAsset, type ResultAssetOrigin, type UpdateAssetMetadataInput } from '../shared/timelineTypes';
+import type { AssetImportProgress } from '../shared/assetImportProgress';
+import type { CopyAssetFile } from './assetFileCopy';
 import { DEFAULT_ASSET_IMPORT_LIMITS, type AssetImportLimits } from './assetImportPolicy';
 import { importAssetBatch, type ImportAssetFromPathInput } from './assetImportTransaction';
 import type { ProjectStore } from './projectStore';
@@ -32,7 +34,8 @@ export class AssetLibraryStore {
   constructor(
     rootDirectory: string,
     private readonly projects: ProjectStore,
-    private readonly importLimits: AssetImportLimits = DEFAULT_ASSET_IMPORT_LIMITS
+    private readonly importLimits: AssetImportLimits = DEFAULT_ASSET_IMPORT_LIMITS,
+    private readonly copyFile?: CopyAssetFile
   ) {
     this.rootDirectory = resolve(rootDirectory);
   }
@@ -46,12 +49,14 @@ export class AssetLibraryStore {
     return firstAsset;
   }
 
-  async importMany(inputs: readonly ImportAssetFromPathInput[], now = new Date()): Promise<readonly MediaAsset[]> {
+  async importMany(inputs: readonly ImportAssetFromPathInput[], now = new Date(), onProgress?: (progress: AssetImportProgress) => void): Promise<readonly MediaAsset[]> {
     return importAssetBatch({
       rootDirectory: this.rootDirectory,
       projects: this.projects,
       imports: inputs,
       limits: this.importLimits,
+      ...(this.copyFile ? { copyFile: this.copyFile } : {}),
+      ...(onProgress ? { onProgress } : {}),
       now
     });
   }

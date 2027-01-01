@@ -3,6 +3,7 @@ import type { SpeechConnection, SpeechConfigure, SpeechProvider, SpeechVoice, Sp
 import { VIDEO_GENERATION_CHANNELS, type VideoGenerationConnection, type ConfigureVideoGeneration } from '../features/ai-video/shared/videoGeneration';
 import { GOOGLE_FLOW_CHANNELS, type GoogleFlowSettingsUpdate, type GoogleFlowStatus } from '../features/ai-video/shared/googleFlow';
 import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
+import type { AssetImportProgress } from '../shared/assetImportProgress';
 import { EXPORT_FOLDER_CHANNELS, type ExportFolderStatus } from '../shared/exportFolder';
 import { MUSIC_FOLDER_CHANNELS, type MusicFolderSong, type MusicFolderStatus, type UseMusicFolderSong } from '../features/music/shared/musicFolder';
 import { INSTAGRAM_SOUND_CHANNELS, type InstagramSoundListing, type InstagramSoundPreview, type ListInstagramSounds, type OpenInstagramSound, type PreviewInstagramSound } from '../features/music/shared/instagramSounds';
@@ -165,6 +166,7 @@ export interface VideoToolApi extends FootageSharingApi, ClipNotesApi {
   onProjectsChanged(listener: () => void): () => void;
   renameProject(input: { readonly projectId: string; readonly name: string }): Promise<ApiResponse<LocalProjectSnapshot>>;
   importProjectAssets(input: ImportProjectAssetsInput): Promise<ApiResponse<ImportProjectAssetsResult>>;
+  onAssetImportProgress(listener: (progress: AssetImportProgress) => void): () => void;
   importDroppedAssets(projectId: string, files: readonly File[]): Promise<ApiResponse<ImportProjectAssetsResult>>;
   updateAssetMetadata(input: UpdateAssetMetadataInput): Promise<ApiResponse<MediaAsset>>;
   detachVideoAudio(input: DetachVideoAudioInput): Promise<ApiResponse<DetachVideoAudioResult>>;
@@ -364,6 +366,11 @@ const videoTool: VideoToolApi = {
   renameProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectsRename, input) as Promise<ApiResponse<LocalProjectSnapshot>>,
   importProjectAssets: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImport, input) as Promise<ApiResponse<ImportProjectAssetsResult>>,
+  onAssetImportProgress: (listener) => {
+    const subscription = (_event: IpcRendererEvent, progress: AssetImportProgress): void => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.projectAssetsImportProgress, subscription);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.projectAssetsImportProgress, subscription);
+  },
   importDroppedAssets: (projectId, files) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectAssetsImportDropped, { projectId, filePaths: files.map(file => webUtils.getPathForFile(file)) }) as Promise<ApiResponse<ImportProjectAssetsResult>>,
   removeProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.projectAssetRemove, input) as Promise<ApiResponse<LocalProjectSnapshot>>,

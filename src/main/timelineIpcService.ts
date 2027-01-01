@@ -28,6 +28,7 @@ import {
   parseStarEditInput,
   parseUpdateAssetMetadataInput
 } from '../shared/timelineValidators';
+import type { AssetImportProgress } from '../shared/assetImportProgress';
 import { assertAssetSelectionCount, AssetImportValidationError, DEFAULT_ASSET_IMPORT_LIMITS } from './assetImportPolicy';
 import {
   AssetLibraryStore,
@@ -48,6 +49,8 @@ type NativeFileDialogResult = {
 };
 
 type TimelineIpcServiceDependencies = {
+  /** How far the files the user is adding are. */
+  readonly onImportProgress?: (progress: AssetImportProgress) => void;
   readonly onProjectsClosed?: (projectIds: readonly string[]) => void;
   readonly projects: ProjectStore;
   readonly assets: AssetLibraryStore;
@@ -284,7 +287,7 @@ export class TimelineIpcService {
     try {
       assertAssetSelectionCount(filePaths.length, DEFAULT_ASSET_IMPORT_LIMITS);
       const imports = filePaths.map((sourcePath) => this.createSelectedAssetInput(input.projectId, input.acceptedKinds, sourcePath));
-      const assets = await this.dependencies.assets.importMany(imports);
+      const assets = await this.dependencies.assets.importMany(imports, undefined, this.dependencies.onImportProgress);
       this.dependencies.onAssetsImported?.(input.projectId, assets);
       return ok({ assets });
     } catch (error: unknown) {
